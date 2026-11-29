@@ -170,6 +170,13 @@ Phase 4 draws an editor as a `<textarea>` that grows with its text, because
 its caret and selection are reliable in every engine; `contenteditable`,
 needed for coloured code, is a renderer change later.
 
+Phase 5's help while you type (design, *Help while you type*) proposes
+two additions to this decision and keeps it otherwise: a key table entry
+may carry a condition on the caret, such as Up only on the first line
+(#200), and an editor announces its syntax, worked out from its readtable,
+so the page can mark unmatched and matching delimiters on a layer behind
+the text area without a round trip for every move of the caret (#202).
+
 ### Known limits (review of #138–#143)
 
 - A `:set :text` the world sends in answer to a key (a newline inserted
