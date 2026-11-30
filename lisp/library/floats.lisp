@@ -190,8 +190,14 @@
 (defun sin (radians) (%sin (%real-argument radians)))
 (defun cos (radians) (%cos (%real-argument radians)))
 (defun tan (radians) (%tan (%real-argument radians)))
-(defun asin (number) (%asin (%real-argument number)))
-(defun acos (number) (%acos (%real-argument number)))
+;;; Outside -1 to 1 their results are complex (#204): said so, as for `sqrt`,
+;;; and not as the invalid operation the machine would signal.
+(defun %not-complex-outside-unit (name number)
+  (if (and (realp number) (> (abs number) 1))
+      (error "the result would be a complex number, which Quokka does not have" name number)))
+
+(defun asin (number) (%not-complex-outside-unit 'asin number) (%asin (%real-argument number)))
+(defun acos (number) (%not-complex-outside-unit 'acos number) (%acos (%real-argument number)))
 
 ;;; One argument, the angle whose tangent it is; two, the angle of the point
 ;;; (X, Y) — `atan2`, which knows which quadrant the point is in.
@@ -208,8 +214,11 @@
 ;;; `atanh` beyond ±1 — CL answers a complex number, which Quokka defers;
 ;;; here, as for `sqrt` of a negative, it is an error.
 (defun asinh (number) (%asinh (%real-argument number)))
-(defun acosh (number) (%acosh (%real-argument number)))
-(defun atanh (number) (%atanh (%real-argument number)))
+(defun acosh (number)
+  (if (and (realp number) (< number 1))
+      (error "the result would be a complex number, which Quokka does not have" 'acosh number))
+  (%acosh (%real-argument number)))
+(defun atanh (number) (%not-complex-outside-unit 'atanh number) (%atanh (%real-argument number)))
 
 ;;; `expt` with a float power: Rust's `pow`. An integer power goes by
 ;;; repeated squaring in `integers.lisp`, as SBCL's does, which is why

@@ -30,8 +30,18 @@
   (if value-p
       `(progn (%proclaim-special ',name)
               (if (boundp ',name) nil (setq ,name ,value))
+              ,@(%documentation-form name documentation)
               ',name)
       `(progn (%proclaim-special ',name) ',name)))
+
+;;; A variable's documentation string is kept on its property list when the
+;;; definition runs, wherever it is (#204): `documentation` used to find it
+;;; only in a definition recorded at the top level, and a `defvar` inside a
+;;; function, or a `values`, had none.
+(defun %documentation-form (name documentation)
+  (if (stringp documentation)
+      (list (list '%put (list 'quote name) ''%variable-documentation documentation))
+      nil))
 
 ;;; `(defparameter name value [documentation])`
 ;;;
@@ -41,6 +51,7 @@
   (%proclaim-special name)
   `(progn (%proclaim-special ',name)
           (setq ,name ,value)
+          ,@(%documentation-form name documentation)
           ',name))
 ;;; `(proclaim '(special *x*))` and `(declaim (special *x*))` — the same as
 ;;; `defvar` without a value (#62, part 5). Every other kind of
@@ -95,6 +106,7 @@
   (%proclaim-constant name)
   `(progn (%proclaim-constant ',name)
           (%define-constant ',name ,value)
+          ,@(%documentation-form name documentation)
           ',name))
 
 (defun %define-constant (name value)

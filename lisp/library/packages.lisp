@@ -353,17 +353,29 @@
 ;;; `(import symbols [package])` — make each present in PACKAGE. A different
 ;;; symbol of the same name already accessible is a conflict, inherited or
 ;;; not, and so are two of one name among SYMBOLS.
+;;; A conflict offers SBCL's two ways on (#204): leave the symbol out, or
+;;; import it shadowing the one already accessible.
 (defun import (symbols &optional (package *package*))
   (let ((package (%the-package package))
-        (symbols (%as-list symbols)))
+        (symbols (%as-list symbols))
+        (chosen nil))
     (dolist (symbol symbols)
-      (multiple-value-bind (found status) (find-symbol (symbol-name symbol) package)
-        (if (and status (not (eq found symbol)))
-            (%package-error package "importing that symbol would make two symbols of one name accessible")))
       (dolist (other symbols)
         (if (and (not (eq other symbol)) (string= (symbol-name other) (symbol-name symbol)))
             (%package-error package "two symbols of one name cannot be imported together"))))
-    (dolist (symbol symbols) (%make-present symbol package))
+    (dolist (symbol symbols)
+      (multiple-value-bind (found status) (find-symbol (symbol-name symbol) package)
+        (if (and status (not (eq found symbol)))
+            (restart-case
+                (%package-error package "importing that symbol would make two symbols of one name accessible")
+              (continue ()
+                :report "Leave the symbol out."
+                nil)
+              (shadowing-import-it ()
+                :report "Import it, shadowing the symbol of that name."
+                (shadowing-import (list symbol) package)))
+            (push symbol chosen))))
+    (dolist (symbol (reverse chosen)) (%make-present symbol package))
     t))
 
 ;;; `(shadowing-import symbols [package])` — make each present in PACKAGE and

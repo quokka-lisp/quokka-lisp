@@ -74,12 +74,23 @@
 ;;; something else. A chain of deftypes that never ends — `(deftype a () 'b)
 ;;; (deftype b () 'a)` — is an error after a hundred expansions; SBCL never
 ;;; returns from one.
+;;; A class object is a type specifier (CLHS 4.2.3); one with a proper name
+;;; means what its name means, which every function here knows how to read
+;;; (#204: `(coerce x (find-class 'vector))`). Asked only of a specifier
+;;; whose head is not a symbol, so a `typep` of a named type pays nothing.
+(defun %class-specifier (specifier)
+  (let ((name (and (%instance-wrapper specifier) (%class-name specifier))))
+    (if (and name (symbolp name) (eq (find-class name nil) specifier))
+        name
+        specifier)))
+
 (defun %expand-type (specifier)
   (do ((count 0 (+ count 1)))
       (nil)
     (let* ((head (if (consp specifier) (car specifier) specifier))
            (expander (and (symbolp head) (get head '%deftype))))
-      (cond ((null expander) (return specifier))
+      (cond ((null expander)
+             (return (if (symbolp head) specifier (%class-specifier specifier))))
             ((>= count 100) (error "a type specifier that expands without end" specifier))
             (t (setq specifier (funcall expander
                                         (if (consp specifier) specifier (list specifier))

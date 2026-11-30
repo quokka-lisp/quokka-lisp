@@ -937,6 +937,10 @@
   (let ((char (%skip-whitespace stream)))
     (cond ((null char) (error 'end-of-file "end of file inside a list"))
           ((eq char #\)) (reverse items))
+          ;; Skipped text is not checked: a dot anywhere in a list read
+          ;; under `*read-suppress*` is passed over, as in SBCL (#204).
+          ((and *read-suppress* (eq char #\.) (%dot-alone-p stream))
+           (%read-list-items stream items))
           ((and (eq char #\.) (%dot-alone-p stream))
            (if (null items) (error 'reader-error "a dot with nothing before it"))
            (%revappend items (%read-dotted-tail stream)))

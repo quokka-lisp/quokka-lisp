@@ -335,6 +335,21 @@
       (if (member symbol %special-operators :test #'eq) t nil)
       (error 'type-error "special-operator-p takes a symbol" symbol)))
 
+;;; CLHS makes `fboundp` true of a special operator, and leaves what
+;;; `symbol-function` returns for one to the implementation; SBCL returns a
+;;; function that signals when it is called, and so now does Quokka, whose
+;;; `symbol-function` signalled at once (#204). The compiler compiles a
+;;; special form before it looks at any function cell, so nothing else
+;;; changes. A special operator defined as a macro keeps its macro.
+(defun %special-operator-function (name)
+  (lambda (&rest arguments)
+    arguments
+    (error 'undefined-function :name name)))
+
+(dolist (name %special-operators)
+  (unless (or (macro-function name) (ignore-errors (symbol-function name)))
+    (%set-symbol-function name (%special-operator-function name))))
+
 ;;; A fresh cons, so no form in a file can be mistaken for the end of it.
 (defvar %end-of-input (list :end-of-input))
 
@@ -351,6 +366,17 @@
 ;;; when loading from a stream.
 (defvar *load-pathname* nil)
 (defvar *load-truename* nil)
+;;; The rest of CLHS's variables for loading and compiling files, with
+;;; SBCL's values. `load` reads none of them yet, and there is no
+;;; `compile-file` (it waits for file hosts). There are no pathnames either,
+;;; so `*default-pathname-defaults*` is nil where SBCL's is a pathname.
+(defvar *load-print* nil)
+(defvar *load-verbose* nil)
+(defvar *compile-print* nil)
+(defvar *compile-verbose* t)
+(defvar *compile-file-pathname* nil)
+(defvar *compile-file-truename* nil)
+(defvar *default-pathname-defaults* nil)
 
 (defun load (source)
   (let ((stream (if (stringp source)

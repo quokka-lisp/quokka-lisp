@@ -87,8 +87,11 @@
 ;;; a `finally` clause, which CLHS does not settle (the suite calls it an
 ;;; ANSI spec problem); Quokka's `loop` is SBCL's, and gives SBCL's answers,
 ;;; one step past the last value (#146).
+;;; `:negative-zero-is-similar-to-positive-zero`: SBCL's `sxhash` of 0.0 and
+;;; -0.0 differ, as Quokka's do (#204).
 (defvar *disabled-notes* '(:no-floating-point-underflow-by-default :nil-vectors-are-strings
-                           :loop-iteration-values-in-finally))
+                           :loop-iteration-values-in-finally
+                           :negative-zero-is-similar-to-positive-zero))
 
 (defun %prepare ()
   (dolist (name *cl-operator-names*)
@@ -545,6 +548,10 @@
     (cond ((null text) nil)
           ((search "a directive basic format does not have" text)
            (list "format-directive[tier-2:format]"))
+          ;; A function whose result would be complex, which the library says
+          ;; in these words (`floats.lisp`, #204).
+          ((search "would be a complex number, which Quokka does not have" text)
+           (list (%reason-for 'complex)))
           ;; `LOOP is undefined`, as the machine said it, or `The function
           ;; COMMON-LISP:LOOP is undefined.`, as the condition's report says it
           ;; since the machine's errors are conditions with names (#125).
@@ -778,6 +785,16 @@
 
 (defmacro classify-error (form)
   `(classify-error* (eval ',form)))
+
+;;; The suite's `compile-and-load` (its `compile-and-load.lsp`). Quokka has
+;;; no `compile-file`, so a file that a test file asks for is loaded from
+;;; source, from the directory of the file being run (#204: `format-r.lsp`
+;;; asks for `roman-numerals.lsp`, and its two tests saw an unbound table).
+(defun compile-and-load (name &key force)
+  force
+  (let* ((file regression-test::*file*)
+         (slash (position #\/ file :from-end t)))
+    (load (concatenate 'string (subseq file 0 (+ slash 1)) name))))
 
 (in-package :regression-test)
 

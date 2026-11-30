@@ -76,17 +76,32 @@
         (let ((string (%form-documentation kind (definition-form definition))))
           (when string (return string)))))))
 
+;;; For a function `t` and `function` are one documentation type, and for a
+;;; class `t` and `type`: CLHS's table gives each object one string.
+(defun %documentation-type (x doc-type)
+  (cond ((and (functionp x) (eq doc-type 'function)) t)
+        ((and (typep x 'class) (eq doc-type 'type)) t)
+        (t doc-type)))
+
+;;; The object's own string comes before a recorded definition's: a generic
+;;; function, a class or a variable keeps the one it was last given, and the
+;;; form a definition recorded is the first.
 (defun %documentation-of (x doc-type)
-  (multiple-value-bind (string found) (gethash (cons x doc-type) %documentation)
+  (multiple-value-bind (string found)
+      (gethash (cons x (%documentation-type x doc-type)) %documentation)
     (if found
         string
         (cond ((or (symbolp x) (and (consp x) (eq (car x) 'setf)))
-               (or (%recorded-documentation x (cdr (assoc doc-type %documentation-kinds)))
+               (or (and (eq doc-type 'variable) (symbolp x) (get x '%variable-documentation))
                    (and (eq doc-type 'function) (fboundp x)
-                        (%function-documentation (fdefinition x)))
+                        (typep (fdefinition x) 'generic-function)
+                        (%documentation-of (fdefinition x) t))
                    (and (member doc-type '(type structure)) (symbolp x)
                         (let ((class (find-class x nil)))
-                          (and class (typep class 'class) (%class-documentation class))))))
+                          (and class (typep class 'class) (%class-documentation class))))
+                   (%recorded-documentation x (cdr (assoc doc-type %documentation-kinds)))
+                   (and (eq doc-type 'function) (fboundp x)
+                        (%function-documentation (fdefinition x)))))
               ((functionp x)
                (and (member doc-type '(t function)) (%function-documentation x)))
               ((typep x 'class)
@@ -117,9 +132,11 @@
 ;;; CLHS: the string is the one asked for from now on. A class, a generic
 ;;; function and a method also keep it, so that their own readers see it.
 (defmethod (setf documentation) (new-value x doc-type)
-  (setf (gethash (cons x doc-type) %documentation) new-value)
+  (setf (gethash (cons x (%documentation-type x doc-type)) %documentation) new-value)
   (cond ((and (typep x 'class) (member doc-type '(t type)))
          (%set-class-documentation x new-value))
+        ((and (symbolp x) (eq doc-type 'variable))
+         (%put x '%variable-documentation new-value))
         ((and (symbolp x) (member doc-type '(type structure)) (find-class x nil)
               (typep (find-class x nil) 'class))
          (%set-class-documentation (find-class x nil) new-value)))

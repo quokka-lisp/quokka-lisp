@@ -120,9 +120,14 @@
          (if (zerop number)
              0
              (destructuring-bind (mantissa exponent sign) (%decode-double number)
-               (let* ((low (%ratio (- (* 2 mantissa) 1) (ash 1 (- 1 exponent))))
-                      (high (%ratio (+ (* 2 mantissa) 1) (ash 1 (- 1 exponent)))))
-                 (* sign (%simplest-between low high))))))
+               ;; A float with no fraction is the integer it is, as SBCL
+               ;; answers; the interval below has a denominator of
+               ;; 2^(1-exponent), which is no integer then (#204).
+               (if (>= exponent 0)
+                   (* sign (ash mantissa exponent))
+                   (let* ((low (%ratio (- (* 2 mantissa) 1) (ash 1 (- 1 exponent))))
+                          (high (%ratio (+ (* 2 mantissa) 1) (ash 1 (- 1 exponent)))))
+                     (* sign (%simplest-between low high)))))))
         (t (error 'type-error "rationalize wants a real number" number))))
 
 ;;; The rational with the smallest denominator in [LOW, HIGH], 0 < LOW <

@@ -170,7 +170,7 @@
     (:character . :codes) (:symbol . :symbols) (:keyword . :symbols) (:cons . :pairs)
     (:array . :arrays) (:structure . :tree) (:instance . :tree)
     (:compiled-function . :whole) (:function . :whole) (:hash-table . :whole)
-    (:random-state . :whole) (:pathname . :whole) (:logical-pathname . :whole)
+    (:pathname . :whole) (:logical-pathname . :whole)
     (:other . :whole)))
 
 (defun %shape (kind) (cdr (assoc kind %kinds)))
@@ -815,7 +815,9 @@
     ((standard-object) (%class-ctype (find-class 'standard-object)))
     ((compiled-function) (%kinds-ctype '(:compiled-function)))
     ((hash-table) (%kinds-ctype '(:hash-table)))
-    ((random-state) (%kinds-ctype '(:random-state)))
+    ;; Streams Quokka does not make yet: classes with no instances.
+    ((broadcast-stream concatenated-stream echo-stream file-stream synonym-stream two-way-stream)
+     (%empty-ctype))
     ((pathname) (%kinds-ctype '(:pathname :logical-pathname)))
     ((logical-pathname) (%kinds-ctype '(:logical-pathname)))
     ((package) (%structure-names-ctype '(%package)))

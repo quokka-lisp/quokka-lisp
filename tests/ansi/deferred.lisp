@@ -68,6 +68,11 @@
 ;;; signal a program-error; SBCL signals undefined-function, as Quokka does.
 (%follows-sbcl "same-as-sbcl" :class-04.error.3)
 
+;;; format.f.5, format.f.8: `(format nil "~2F" 1)` and `"~3@F"`, a width
+;;; too small for "1.0". SBCL prints "1." and "+1.", dropping the zero to
+;;; fit, as Quokka does; the suite expects "1.0" and "+1.0" (#204).
+(%follows-sbcl "same-as-sbcl" :format.f.5 :format.f.8)
+
 ;;; call-next-method.error.1 and .2: `call-next-method` with arguments for
 ;;; which other methods would apply. CLHS says an error "should be
 ;;; signaled"; SBCL does not check, and calls the next method of the

@@ -568,8 +568,15 @@
     (simple-vector (vector simple-array)) (bit-vector (vector))
     (simple-bit-vector (bit-vector simple-array)) (string (vector))
     (simple-string (string simple-array)) (hash-table (t)) (package (t))
-    (readtable (t)) (stream (t)) (string-stream (stream)) (random-state (t))
+    (readtable (t)) (stream (t)) (string-stream (stream))
+    ;; The other standard streams. Quokka makes none of them yet (they
+    ;; wait for file hosts and tier 2's streams), but CLHS names each a
+    ;; class, and a program may write a method on one (#204).
+    (broadcast-stream (stream)) (concatenated-stream (stream)) (echo-stream (stream))
+    (file-stream (stream)) (synonym-stream (stream)) (two-way-stream (stream))
     (pathname (t)) (logical-pathname (pathname))))
+;;; `random-state` is not here: it is a structure (`random.lisp`), as in
+;;; SBCL, and its class is the structure's.
 
 (defun %ensure-plain-class (name metaclass-name supers)
   (let ((class (or (gethash name %class-table)

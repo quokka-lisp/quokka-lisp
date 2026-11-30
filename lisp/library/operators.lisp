@@ -65,6 +65,13 @@
 ;;;
 ;;; The compiler no longer calls `macroexpand-1` (#53), so redefining it here
 ;;; cannot change how the compiler compiles itself.
+;;; CLHS's hook: the function that `macroexpand-1` calls a macro's expander
+;;; through, with the expander, the form and the environment. Its standard
+;;; value is `funcall`; another lets a program watch or change every
+;;; expansion. The compiler expands macros itself and does not consult it,
+;;; as SBCL's compiler does.
+(defvar *macroexpand-hook* 'funcall)
+
 (defun macroexpand-1 (form &optional environment)
   (cond ((symbolp form)
          (let ((definition (%environment-symbol-macro environment form)))
@@ -76,9 +83,13 @@
                                ;; A local function shadows a global macro.
                                ((%environment-function-p environment (car form)) nil)
                                (t (%macro-function (car form))))))
-           (if expander
-               (values (%expand expander form environment) t)
-               (values form nil))))
+           (cond ((null expander) (values form nil))
+                 ((or (eq *macroexpand-hook* 'funcall) (eq *macroexpand-hook* #'funcall))
+                  (values (%expand expander form environment) t))
+                 (t (values (funcall *macroexpand-hook*
+                                     (lambda (form environment) (%expand expander form environment))
+                                     form environment)
+                            t)))))
         (t (values form nil))))
 
 ;;; Expand until the head is no longer a macro, and say whether anything

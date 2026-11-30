@@ -222,8 +222,20 @@
 (defmacro define-setf-expander (name lambda-list &body body)
   (let ((hidden (gensym "SETF-EXPANDER")))
     `(progn
-       (defmacro ,hidden ,lambda-list ,@body)
+       (defmacro ,hidden ,lambda-list ,@(%expander-body name body))
        (%define-setf-expander ',name (%macro-function ',hidden)))))
+
+;;; BODY in a block named NAME, as CLHS gives a setf expander's body, with
+;;; its documentation string and declarations left in front (#204: `(return-
+;;; from my-assoc ...)` in an expander had no block to return from). Its own
+;;; walk, by recursion: `lists.lisp`, which has `%body-declarations` and
+;;; `do`, loads later.
+(defun %expander-body (name body)
+  (if (and (consp body)
+           (or (and (consp (car body)) (eq (car (car body)) 'declare))
+               (and (stringp (car body)) (consp (cdr body)))))
+      (cons (car body) (%expander-body name (cdr body)))
+      (list (cons 'block (cons name body)))))
 
 ;;; A lambda list without its `&environment VAR`, and VAR (a gensym if there
 ;;; was none), for long `defsetf`, whose lambda list is an ordinary one.

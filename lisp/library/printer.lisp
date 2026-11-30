@@ -898,7 +898,11 @@
              (write-char #\| out))
       (%print-cased name out)))
 
-(defun %current-case () (%readtable-case (%the-readtable *readtable*)))
+;;; Printing readably, a symbol is written for the standard readtable,
+;;; whose case is :upcase, whatever the current one's: SBCL does so, since
+;;; what is printed readably must read back in standard syntax (#204).
+(defun %current-case ()
+  (if *print-readably* :upcase (%readtable-case (%the-readtable *readtable*))))
 
 ;;; Where the symbol comes from, if `*package*` would not find it alone:
 ;;; `:` for a keyword, `#:` for no package at all, and otherwise the home

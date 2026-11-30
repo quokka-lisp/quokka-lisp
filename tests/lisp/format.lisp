@@ -129,3 +129,12 @@
 (format nil "~{~a:~10t~a~%~}" '(:a 1 :bb 2))
 (format nil "x~%ab~4T|")
 (with-output-to-string (s) (write-string "abc" s) (format s "~5T|"))
+
+;; ~R with no radix (#204): English, ordinals, Roman and old Roman.
+(format nil "~R|~R|~R|~R|~R" 0 7 13 1234 -1000002)
+(format nil "~:R|~:R|~:R|~:R|~:R|~:R|~:R" 0 1 2 12 20 21 1100)
+(format nil "~@R|~@R|~:@R|~:@R" 1994 3999 4 4999)
+(format nil "~R" (expt 10 60))
+;; ~:@C is ~:C, and a V parameter that is nil is no parameter.
+(format nil "~:@C|~:C|~:@C" #\a #\Space #\Newline)
+(format nil "~v[a~;b~;c~]" nil 1)

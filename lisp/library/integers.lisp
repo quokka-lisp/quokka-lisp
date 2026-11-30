@@ -22,8 +22,8 @@
 (defvar %limb-base 1073741824)          ; 2^30
 (defvar %limb-mask 1073741823)          ; 2^30 - 1
 
-(defvar most-positive-fixnum 4611686018427387903)
-(defvar most-negative-fixnum -4611686018427387904)
+(defconstant most-positive-fixnum 4611686018427387903)
+(defconstant most-negative-fixnum -4611686018427387904)
 
 ;;; ------------------------------------------------------------------------
 ;;; Taking integers apart and putting them back
@@ -501,13 +501,17 @@
 (defconstant boole-orc1 14)
 (defconstant boole-orc2 15)
 
+;;; Both integers are checked whatever OP is, as SBCL checks them, though
+;;; `boole-clr` and `boole-1` look at neither or one (#204).
 (defun boole (op a b)
+  (unless (integerp a) (error 'type-error :datum a :expected-type 'integer))
+  (unless (integerp b) (error 'type-error :datum b :expected-type 'integer))
   (case op
     (0 0) (1 -1) (2 a) (3 b) (4 (lognot a)) (5 (lognot b))
     (6 (logand a b)) (7 (logior a b)) (8 (logxor a b)) (9 (logeqv a b))
     (10 (lognand a b)) (11 (lognor a b)) (12 (logandc1 a b)) (13 (logandc2 a b))
     (14 (logorc1 a b)) (15 (logorc2 a b))
-    (t (error 'type-error "boole takes one of the sixteen boole- constants" op))))
+    (t (error 'type-error :datum op :expected-type '(integer 0 15)))))
 
 ;;; ------------------------------------------------------------------------
 ;;; Bit fields (#69)

@@ -86,10 +86,14 @@
         ((bit-vector-p sequence) :bit-vector)
         (t (%packed-kind (array-element-type sequence)))))
 
-;;; A vector of bytes or doubles is made as one (#153).
+;;; The kind of vector made for an upgraded ELEMENT-TYPE: a vector of bytes
+;;; or doubles is made as one (#153), and `(vector (unsigned-byte 1))` is a
+;;; bit vector (#204).
 (defun %packed-kind (element-type)
   (cond ((eq element-type 'double-float) :doubles)
         ((eq element-type %octet) :octets)
+        ((eq element-type 'bit) :bit-vector)
+        ((eq element-type 'character) :string)
         (t :vector)))
 
 ;;; The kind a type specifier asks for: `list`, `vector`, `string` and

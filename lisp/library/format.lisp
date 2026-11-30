@@ -223,10 +223,14 @@
       ;; With no radix, or a `V` radix that is nil, ~R prints English or
       ;; Roman numerals, which basic format does not have.
       ((char= c #\R)
-       (if (let ((radix (car (%format-directive-params directive))))
-             (if (eq radix :v) (car (%format-args-rest args)) radix))
-           (%format-integer directive stream args nil t)
-           (error "format: ~~R without a radix (English and Roman numerals) is a directive basic format does not have")))
+       (let ((radix (car (%format-directive-params directive))))
+         (cond ((and (eq radix :v) (null (car (%format-args-rest args))))
+                ;; `~vR` whose V is nil has no radix (#204): the nil is used
+                ;; up, and the number is written in words.
+                (%next-arg args)
+                (%format-words (%next-arg args) stream colon at))
+               (radix (%format-integer directive stream args nil t))
+               (t (%format-words (%next-arg args) stream colon at)))))
       ((char= c #\C) (%format-character (%next-arg args) stream colon at))
       ((char= c #\F) (%format-fixed directive stream args))
       ((char= c #\E) (%format-exponential directive stream args))
@@ -294,6 +298,106 @@
                              (t digits))))
             (%write-padded text stream mincol 1 0 padchar t))))))
 
+;;; ~R with no radix (#204): `~R` English, "one thousand two hundred
+;;; thirty-four"; `~:R` the ordinal, "...thirty-fourth"; `~@R` Roman numerals
+;;; up to 3999; `~:@R` old Roman, with no subtraction (IIII), up to 4999.
+;;; SBCL's words and limits: no "and", tens joined to ones by a hyphen, and
+;;; English up to the vigintillions. Anything but an integer is an error, as
+;;; in SBCL.
+(defun %format-words (n stream colon at)
+  (cond ((not (integerp n)) (error 'type-error :datum n :expected-type 'integer))
+        ((and colon at) (%format-roman n stream t))
+        (at (%format-roman n stream nil))
+        (colon (%format-ordinal n stream))
+        (t (%format-cardinal n stream))))
+
+(defvar %cardinal-ones
+  #("" "one" "two" "three" "four" "five" "six" "seven" "eight" "nine"))
+(defvar %cardinal-teens
+  #("ten" "eleven" "twelve" "thirteen" "fourteen" "fifteen" "sixteen" "seventeen"
+    "eighteen" "nineteen"))
+(defvar %cardinal-tens
+  #("" "" "twenty" "thirty" "forty" "fifty" "sixty" "seventy" "eighty" "ninety"))
+(defvar %ordinal-ones
+  #("" "first" "second" "third" "fourth" "fifth" "sixth" "seventh" "eighth" "ninth"))
+(defvar %ordinal-tens
+  #("" "tenth" "twentieth" "thirtieth" "fortieth" "fiftieth" "sixtieth" "seventieth"
+    "eightieth" "ninetieth"))
+;;; The name of each power of a thousand.
+(defvar %cardinal-periods
+  #("" " thousand" " million" " billion" " trillion" " quadrillion" " quintillion"
+    " sextillion" " septillion" " octillion" " nonillion" " decillion" " undecillion"
+    " duodecillion" " tredecillion" " quattuordecillion" " quindecillion" " sexdecillion"
+    " septendecillion" " octodecillion" " novemdecillion" " vigintillion"))
+
+(defun %format-cardinal (n stream)
+  (cond ((minusp n) (write-string "negative " stream) (%format-periods (- n) 0 n stream))
+        ((zerop n) (write-string "zero" stream))
+        (t (%format-periods n 0 n stream))))
+
+;;; N's groups of three digits from the most significant, each named with
+;;; its PERIOD, the power of a thousand it stands for.
+(defun %format-periods (n period whole stream)
+  (multiple-value-bind (beyond here) (truncate n 1000)
+    (when (> period 21)
+      (error "format: ~:D is too large to print in English" whole))
+    (unless (zerop beyond) (%format-periods beyond (+ period 1) whole stream))
+    (unless (zerop here)
+      (unless (zerop beyond) (write-char #\Space stream))
+      (%format-below-thousand here stream)
+      (write-string (aref %cardinal-periods period) stream))))
+
+(defun %format-below-thousand (n stream)
+  (multiple-value-bind (hundreds rest) (truncate n 100)
+    (when (plusp hundreds)
+      (write-string (aref %cardinal-ones hundreds) stream)
+      (write-string " hundred" stream)
+      (when (plusp rest) (write-char #\Space stream)))
+    (when (plusp rest)
+      (multiple-value-bind (tens ones) (truncate rest 10)
+        (cond ((> tens 1)
+               (write-string (aref %cardinal-tens tens) stream)
+               (when (plusp ones)
+                 (write-char #\- stream)
+                 (write-string (aref %cardinal-ones ones) stream)))
+              ((= tens 1) (write-string (aref %cardinal-teens ones) stream))
+              (t (write-string (aref %cardinal-ones ones) stream)))))))
+
+;;; The cardinal of everything above the last two digits, and those two as
+;;; an ordinal.
+(defun %format-ordinal (n stream)
+  (when (minusp n) (write-string "negative " stream))
+  (let ((number (abs n)))
+    (multiple-value-bind (top bottom) (truncate number 100)
+      (unless (zerop top) (%format-cardinal (- number bottom) stream))
+      (when (and (plusp top) (plusp bottom)) (write-char #\Space stream))
+      (multiple-value-bind (tens ones) (truncate bottom 10)
+        (cond ((= bottom 12) (write-string "twelfth" stream))
+              ((= tens 1)
+               (write-string (aref %cardinal-teens ones) stream)
+               (write-string "th" stream))
+              ((and (zerop tens) (plusp ones)) (write-string (aref %ordinal-ones ones) stream))
+              ((and (zerop ones) (plusp tens)) (write-string (aref %ordinal-tens tens) stream))
+              ((plusp bottom)
+               (write-string (aref %cardinal-tens tens) stream)
+               (write-char #\- stream)
+               (write-string (aref %ordinal-ones ones) stream))
+              ((plusp number) (write-string "th" stream))
+              (t (write-string "zeroth" stream)))))))
+
+;;; Roman numerals, each value as often as it fits, largest first; the new
+;;; style also has the subtracting pairs, CM, CD, XC, XL, IX, IV.
+(defun %format-roman (n stream old)
+  (unless (and (> n 0) (< n (if old 5000 4000)))
+    (error "format: ~D cannot be written in ~:[~;old ~]Roman numerals" n old))
+  (dolist (pair (if old
+                    '((1000 . "M") (500 . "D") (100 . "C") (50 . "L") (10 . "X") (5 . "V") (1 . "I"))
+                    '((1000 . "M") (900 . "CM") (500 . "D") (400 . "CD") (100 . "C") (90 . "XC")
+                      (50 . "L") (40 . "XL") (10 . "X") (9 . "IX") (5 . "V") (4 . "IV") (1 . "I"))))
+    (do () ((< n (car pair)))
+      (write-string (cdr pair) stream)
+      (setq n (- n (car pair))))))
+
 ;;; DIGITS with COMMACHAR between groups of INTERVAL, counted from the right.
 (defun %group-digits (digits commachar interval)
   (let ((out nil) (count 0))
@@ -309,10 +413,13 @@
 ;;; writes. Since every Latin-1 character has a name (#70), `:` asks whether
 ;;; the character prints first, as SBCL does: `~:C` of `a` is `a`, not
 ;;; `LATIN_SMALL_LETTER_A`.
+;;; `~:@C` is `~:C`, which CLHS lets an implementation follow with how to
+;;; type the character; SBCL adds nothing, and neither does Quokka.
 (defun %format-character (char stream colon at)
-  (cond (at (prin1 char stream))
-        ((and colon (or (not (graphic-char-p char)) (eql char #\Space)) (char-name char))
+  (cond ((and colon (or (not (graphic-char-p char)) (eql char #\Space)) (char-name char))
          (write-string (char-name char) stream))
+        (colon (write-char char stream))
+        (at (prin1 char stream))
         (t (write-char char stream))))
 
 ;;; ~P: "s" unless the argument is 1. `:` uses the previous argument again;
@@ -344,8 +451,10 @@
               (%run-items (first clauses) stream args)
               (%next-arg args)))
       (t (let* ((given (car (%format-directive-params directive)))
+                ;; A `V` whose argument is nil is a parameter not given
+                ;; (CLHS 22.3), so the selector is the next argument.
                 (n (cond ((null given) (%next-arg args))
-                         ((eq given :v) (%next-arg args))
+                         ((eq given :v) (let ((v (%next-arg args))) (if v v (%next-arg args))))
                          ((eq given :count) (%args-left args))
                          (t given)))
                 (clause (cond ((and (integerp n) (>= n 0) (< n (length clauses))
@@ -605,8 +714,15 @@
       (%params directive args '(nil nil nil 1 nil #\Space nil))
     (let ((x (%float-argument directive stream args)))
       (when x
-        (%fit-float-text (%exponential-text x d e k exptchar (%format-directive-at directive))
-                         stream w overflowchar padchar)))))
+        (let* ((at (%format-directive-at directive))
+               (text (%exponential-text x d e k exptchar at)))
+          ;; With a width and no D, the zero written after the point when
+          ;; the digits need no fraction goes if that makes it fit, as in
+          ;; SBCL: (format nil "~5E" 1) is "1.e+0" (#204).
+          (when (and w (null d) (> k 0) (> (length text) w)
+                     (<= (length (if (zerop x) "0" (%float-digits x))) k))
+            (setq text (%exponential-text x (- k 1) e k exptchar at)))
+          (%fit-float-text text stream w overflowchar padchar))))))
 
 (defun %exponential-text (x d e k exptchar at)
   (multiple-value-bind (digits exponent)

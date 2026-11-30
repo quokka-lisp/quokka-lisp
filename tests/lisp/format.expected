@@ -93,3 +93,9 @@ BB:       2
 => "x
 ab  |"
 => "abc  |"
+=> "zero|seven|thirteen|one thousand two hundred thirty-four|negative one million two"
+=> "zeroth|first|second|twelfth|twentieth|twenty-first|one thousand one hundredth"
+=> "MCMXCIV|MMMCMXCIX|IIII|MMMMDCCCCLXXXXVIIII"
+=> "one novemdecillion"
+=> "a|Space|Newline"
+=> "b"
