@@ -9,25 +9,25 @@ A test can need several things.
 
 | group | pass | fail | escaped | timeout | needs tier 1 | needs later | total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| cons | 1589 | 0 | 0 | 0 | 0 | 133 | 1722 |
-| sequences | 2773 | 0 | 0 | 0 | 0 | 514 | 3287 |
-| strings | 408 | 0 | 0 | 0 | 0 | 101 | 509 |
-| arrays | 1124 | 0 | 0 | 0 | 0 | 166 | 1290 |
-| characters | 143 | 0 | 0 | 0 | 0 | 116 | 259 |
-| symbols | 135 | 0 | 0 | 0 | 0 | 1010 | 1145 |
-| packages | 444 | 0 | 0 | 0 | 0 | 56 | 500 |
-| numbers | 605 | 0 | 0 | 0 | 0 | 839 | 1444 |
-| reader | 499 | 0 | 0 | 0 | 0 | 76 | 575 |
-| printer | 1585 | 0 | 0 | 0 | 0 | 861 | 2446 |
-| data-and-control-flow | 1280 | 0 | 0 | 0 | 0 | 148 | 1428 |
-| eval-and-compile | 284 | 0 | 0 | 0 | 0 | 34 | 318 |
-| iteration | 99 | 0 | 0 | 0 | 0 | 744 | 843 |
-| hash-tables | 119 | 0 | 0 | 0 | 0 | 48 | 167 |
-| structures | 75 | 0 | 0 | 0 | 0 | 41 | 116 |
-| types-and-classes | 416 | 0 | 0 | 0 | 0 | 98 | 514 |
-| objects | 754 | 0 | 0 | 0 | 0 | 89 | 843 |
-| conditions | 236 | 0 | 0 | 0 | 0 | 97 | 333 |
-| **all** | **12568** | **0** | **0** | **0** | **0** | **5171** | **17739** |
+| cons | 1828 | 0 | 0 | 9 | 0 | 45 | 1882 |
+| sequences | 3136 | 2 | 0 | 97 | 0 | 52 | 3287 |
+| strings | 458 | 0 | 0 | 2 | 0 | 49 | 509 |
+| arrays | 1323 | 0 | 0 | 13 | 0 | 20 | 1356 |
+| characters | 220 | 0 | 0 | 17 | 0 | 22 | 259 |
+| symbols | 1117 | 2 | 0 | 1 | 0 | 25 | 1145 |
+| packages | 488 | 2 | 0 | 6 | 0 | 4 | 500 |
+| numbers | 958 | 13 | 0 | 155 | 0 | 318 | 1444 |
+| reader | 636 | 1 | 0 | 16 | 0 | 12 | 665 |
+| printer | 1820 | 17 | 0 | 141 | 0 | 468 | 2446 |
+| data-and-control-flow | 1374 | 7 | 0 | 5 | 0 | 42 | 1428 |
+| eval-and-compile | 292 | 0 | 0 | 1 | 0 | 25 | 318 |
+| iteration | 829 | 0 | 0 | 0 | 0 | 14 | 843 |
+| hash-tables | 150 | 2 | 0 | 0 | 0 | 15 | 167 |
+| structures | 102 | 0 | 0 | 0 | 0 | 14 | 116 |
+| types-and-classes | 459 | 62 | 0 | 8 | 0 | 50 | 579 |
+| objects | 800 | 2 | 0 | 1 | 0 | 60 | 863 |
+| conditions | 670 | 0 | 0 | 1 | 0 | 2 | 673 |
+| **all** | **16660** | **110** | **0** | **473** | **0** | **1237** | **18480** |
 
 ## Tier-1 gaps, by how many tests each blocks
 
@@ -38,131 +38,102 @@ A test can need several things.
 
 | needs | tests |
 | --- | ---: |
-| `LOOP[tier-2:loop]` | 4530 |
-| `RANDOM[tier-2:random]` | 568 |
-| `reader[#C]` | 522 |
-| `LOGICAL-PATHNAME[tier-2:pathnames-and-files]` | 407 |
-| `MAKE-RANDOM-STATE[tier-2:random]` | 406 |
-| `MAKE-PATHNAME[tier-2:pathnames-and-files]` | 394 |
-| `COMPLEX[deferred:complex-numbers]` | 190 |
-| `PPRINT-LOGICAL-BLOCK[tier-2:pretty-printer]` | 141 |
-| `format-directive[tier-2:format]` | 132 |
-| `PPRINT-NEWLINE[tier-2:pretty-printer]` | 73 |
-| `DOCUMENTATION[tier-2:clos]` | 66 |
+| `reader[#C]` | 520 |
+| `LOGICAL-PATHNAME[tier-2:pathnames-and-files]` | 396 |
+| `MAKE-PATHNAME[tier-2:pathnames-and-files]` | 384 |
+| `COMPLEX[deferred:complex-numbers]` | 166 |
+| `format-directive[tier-2:format]` | 150 |
+| `PPRINT-LOGICAL-BLOCK[tier-2:pretty-printer]` | 133 |
+| `PPRINT-NEWLINE[tier-2:pretty-printer]` | 65 |
 | `note[NIL-VECTORS-ARE-STRINGS]` | 63 |
-| `REALPART[deferred:complex-numbers]` | 55 |
-| `PATHNAME[tier-2:pathnames-and-files]` | 47 |
-| `WITH-OPEN-STREAM[tier-2:streams]` | 40 |
-| `PPRINT-TABULAR[tier-2:pretty-printer]` | 39 |
-| `PPRINT-INDENT[tier-2:pretty-printer]` | 38 |
-| `IMAGPART[deferred:complex-numbers]` | 35 |
-| `LOOP-FINISH[tier-2:loop]` | 35 |
-| `COPY-PPRINT-DISPATCH[tier-2:pretty-printer]` | 34 |
-| `PPRINT-FILL[tier-2:pretty-printer]` | 31 |
-| `COMPLEXP[deferred:complex-numbers]` | 29 |
-| `PPRINT-LINEAR[tier-2:pretty-printer]` | 29 |
-| `PPRINT-TAB[tier-2:pretty-printer]` | 29 |
-| `WITH-OPEN-FILE[tier-2:streams]` | 28 |
-| `SET-PPRINT-DISPATCH[tier-2:pretty-printer]` | 26 |
-| `COMPILE-FILE[deferred:compile-file]` | 25 |
-| `MAKE-TWO-WAY-STREAM[tier-2:streams]` | 25 |
-| `PPRINT-POP[tier-2:pretty-printer]` | 23 |
-| `PHASE[deferred:complex-numbers]` | 21 |
-| `UPGRADED-COMPLEX-PART-TYPE[deferred:complex-numbers]` | 21 |
-| `RANDOM-STATE-P[tier-2:random]` | 19 |
-| `PPRINT-EXIT-IF-LIST-EXHAUSTED[tier-2:pretty-printer]` | 18 |
+| `PATHNAME[tier-2:pathnames-and-files]` | 37 |
+| `REALPART[deferred:complex-numbers]` | 35 |
+| `PPRINT-TABULAR[tier-2:pretty-printer]` | 31 |
+| `PPRINT-INDENT[tier-2:pretty-printer]` | 30 |
+| `IMAGPART[deferred:complex-numbers]` | 27 |
+| `COPY-PPRINT-DISPATCH[tier-2:pretty-printer]` | 26 |
+| `PPRINT-FILL[tier-2:pretty-printer]` | 23 |
+| `COMPLEXP[deferred:complex-numbers]` | 21 |
+| `PPRINT-LINEAR[tier-2:pretty-printer]` | 21 |
+| `PPRINT-TAB[tier-2:pretty-printer]` | 21 |
+| `WITH-OPEN-FILE[tier-2:streams]` | 20 |
+| `MAKE-TWO-WAY-STREAM[tier-2:streams]` | 18 |
+| `SET-PPRINT-DISPATCH[tier-2:pretty-printer]` | 18 |
+| `COMPILE-FILE[deferred:compile-file]` | 17 |
 | `reader[#P]` | 17 |
-| `MAKE-BROADCAST-STREAM[tier-2:streams]` | 16 |
-| `CIS[deferred:complex-numbers]` | 14 |
-| `CONJUGATE[deferred:complex-numbers]` | 13 |
-| `PPRINT[tier-2:pretty-printer]` | 13 |
-| `STEP[tier-2:environment]` | 13 |
-| `PPRINT-DISPATCH[tier-2:pretty-printer]` | 12 |
-| `TIME[tier-2:environment]` | 12 |
-| `TRACE[tier-2:environment]` | 12 |
-| `UNTRACE[tier-2:environment]` | 12 |
-| `WITH-COMPILATION-UNIT[deferred:compile-file]` | 12 |
+| `PPRINT-POP[tier-2:pretty-printer]` | 15 |
+| `PHASE[deferred:complex-numbers]` | 13 |
+| `UPGRADED-COMPLEX-PART-TYPE[deferred:complex-numbers]` | 13 |
 | `sbcl[same-as-sbcl]` | 12 |
-| `COMPILE-FILE-PATHNAME[deferred:compile-file]` | 10 |
-| `DELETE-FILE[tier-2:pathnames-and-files]` | 10 |
-| `NAMESTRING[tier-2:pathnames-and-files]` | 10 |
-| `APROPOS-LIST[tier-2:environment]` | 9 |
-| `APROPOS[tier-2:environment]` | 9 |
-| `BROADCAST-STREAM-STREAMS[tier-2:streams]` | 9 |
-| `CLEAR-INPUT[tier-2:streams]` | 9 |
-| `CLOSE[tier-2:streams]` | 9 |
-| `CONCATENATED-STREAM-STREAMS[tier-2:streams]` | 9 |
-| `DECODE-UNIVERSAL-TIME[tier-2:environment]` | 9 |
-| `DIRECTORY-NAMESTRING[tier-2:pathnames-and-files]` | 9 |
-| `DIRECTORY[tier-2:pathnames-and-files]` | 9 |
-| `DRIBBLE[tier-2:environment]` | 9 |
-| `ECHO-STREAM-INPUT-STREAM[tier-2:streams]` | 9 |
-| `ECHO-STREAM-OUTPUT-STREAM[tier-2:streams]` | 9 |
-| `ENCODE-UNIVERSAL-TIME[tier-2:environment]` | 9 |
-| `ENOUGH-NAMESTRING[tier-2:pathnames-and-files]` | 9 |
-| `ENSURE-DIRECTORIES-EXIST[tier-2:pathnames-and-files]` | 9 |
-| `FILE-AUTHOR[tier-2:pathnames-and-files]` | 9 |
-| `FILE-LENGTH[tier-2:streams]` | 9 |
-| `FILE-NAMESTRING[tier-2:pathnames-and-files]` | 9 |
-| `FILE-POSITION[tier-2:streams]` | 9 |
-| `FILE-STRING-LENGTH[tier-2:streams]` | 9 |
-| `FILE-WRITE-DATE[tier-2:pathnames-and-files]` | 9 |
-| `FUNCTION-KEYWORDS[tier-2:clos]` | 9 |
-| `GET-DECODED-TIME[tier-2:environment]` | 9 |
-| `GET-INTERNAL-REAL-TIME[tier-2:environment]` | 9 |
-| `GET-INTERNAL-RUN-TIME[tier-2:environment]` | 9 |
-| `GET-UNIVERSAL-TIME[tier-2:environment]` | 9 |
-| `HOST-NAMESTRING[tier-2:pathnames-and-files]` | 9 |
-| `INSPECT[tier-2:environment]` | 9 |
-| `INTERACTIVE-STREAM-P[tier-2:streams]` | 9 |
-| `LISP-IMPLEMENTATION-TYPE[tier-2:environment]` | 9 |
-| `LISP-IMPLEMENTATION-VERSION[tier-2:environment]` | 9 |
-| `LISTEN[tier-2:streams]` | 9 |
-| `LOAD-LOGICAL-PATHNAME-TRANSLATIONS[tier-2:pathnames-and-files]` | 9 |
-| `LOGICAL-PATHNAME-TRANSLATIONS[tier-2:pathnames-and-files]` | 9 |
-| `LONG-SITE-NAME[tier-2:environment]` | 9 |
-| `MACHINE-INSTANCE[tier-2:environment]` | 9 |
-| `MACHINE-TYPE[tier-2:environment]` | 9 |
-| `MACHINE-VERSION[tier-2:environment]` | 9 |
-| `MAKE-CONCATENATED-STREAM[tier-2:streams]` | 9 |
-| `MAKE-ECHO-STREAM[tier-2:streams]` | 9 |
-| `MAKE-SYNONYM-STREAM[tier-2:streams]` | 9 |
-| `MERGE-PATHNAMES[tier-2:pathnames-and-files]` | 9 |
-| `OPEN-STREAM-P[tier-2:streams]` | 9 |
-| `OPEN[tier-2:streams]` | 9 |
-| `PARSE-NAMESTRING[tier-2:pathnames-and-files]` | 9 |
-| `PATHNAME-DEVICE[tier-2:pathnames-and-files]` | 9 |
-| `PATHNAME-DIRECTORY[tier-2:pathnames-and-files]` | 9 |
-| `PATHNAME-HOST[tier-2:pathnames-and-files]` | 9 |
-| `PATHNAME-MATCH-P[tier-2:pathnames-and-files]` | 9 |
-| `PATHNAME-NAME[tier-2:pathnames-and-files]` | 9 |
-| `PATHNAME-TYPE[tier-2:pathnames-and-files]` | 9 |
-| `PATHNAME-VERSION[tier-2:pathnames-and-files]` | 9 |
-| `PATHNAMEP[tier-2:pathnames-and-files]` | 9 |
-| `PROBE-FILE[tier-2:pathnames-and-files]` | 9 |
-| `READ-BYTE[tier-2:streams]` | 9 |
-| `READ-CHAR-NO-HANG[tier-2:streams]` | 9 |
-| `READ-LINE[tier-2:streams]` | 9 |
-| `READ-SEQUENCE[tier-2:streams]` | 9 |
-| `RENAME-FILE[tier-2:pathnames-and-files]` | 9 |
-| `ROOM[tier-2:environment]` | 9 |
-| `SHORT-SITE-NAME[tier-2:environment]` | 9 |
-| `SLEEP[tier-2:environment]` | 9 |
-| `SOFTWARE-TYPE[tier-2:environment]` | 9 |
-| `SOFTWARE-VERSION[tier-2:environment]` | 9 |
-| `STREAM-ELEMENT-TYPE[tier-2:streams]` | 9 |
-| `STREAM-EXTERNAL-FORMAT[tier-2:streams]` | 9 |
-| `SYNONYM-STREAM-SYMBOL[tier-2:streams]` | 9 |
-| `TRANSLATE-LOGICAL-PATHNAME[tier-2:pathnames-and-files]` | 9 |
-| `TRANSLATE-PATHNAME[tier-2:pathnames-and-files]` | 9 |
-| `TRUENAME[tier-2:pathnames-and-files]` | 9 |
-| `TWO-WAY-STREAM-INPUT-STREAM[tier-2:streams]` | 9 |
-| `TWO-WAY-STREAM-OUTPUT-STREAM[tier-2:streams]` | 9 |
-| `USER-HOMEDIR-PATHNAME[tier-2:pathnames-and-files]` | 9 |
-| `WILD-PATHNAME-P[tier-2:pathnames-and-files]` | 9 |
-| `WRITE-BYTE[tier-2:streams]` | 9 |
-| `WRITE-SEQUENCE[tier-2:streams]` | 9 |
-| `Y-OR-N-P[tier-2:streams]` | 9 |
-| `YES-OR-NO-P[tier-2:streams]` | 9 |
-| `ED[tier-2:environment]` | 8 |
+| `PPRINT-EXIT-IF-LIST-EXHAUSTED[tier-2:pretty-printer]` | 10 |
+| `MAKE-BROADCAST-STREAM[tier-2:streams]` | 9 |
 | `note[NO-FLOATING-POINT-UNDERFLOW-BY-DEFAULT]` | 8 |
+| `CIS[deferred:complex-numbers]` | 6 |
+| `PPRINT[tier-2:pretty-printer]` | 6 |
+| `CONJUGATE[deferred:complex-numbers]` | 5 |
+| `note[LOOP-ITERATION-VALUES-IN-FINALLY]` | 5 |
+| `PPRINT-DISPATCH[tier-2:pretty-printer]` | 4 |
+| `STEP[tier-2:environment]` | 4 |
+| `TRACE[tier-2:environment]` | 4 |
+| `UNTRACE[tier-2:environment]` | 4 |
+| `WITH-COMPILATION-UNIT[deferred:compile-file]` | 4 |
+| `COMPILE-FILE-PATHNAME[deferred:compile-file]` | 2 |
+| `DELETE-FILE[tier-2:pathnames-and-files]` | 2 |
+| `MAKE-CONCATENATED-STREAM[tier-2:streams]` | 2 |
+| `MAKE-ECHO-STREAM[tier-2:streams]` | 2 |
+| `MAKE-SYNONYM-STREAM[tier-2:streams]` | 2 |
+| `NAMESTRING[tier-2:pathnames-and-files]` | 2 |
+| `OPEN[tier-2:streams]` | 2 |
+| `APROPOS-LIST[tier-2:environment]` | 1 |
+| `APROPOS[tier-2:environment]` | 1 |
+| `BROADCAST-STREAM-STREAMS[tier-2:streams]` | 1 |
+| `CONCATENATED-STREAM-STREAMS[tier-2:streams]` | 1 |
+| `DIRECTORY-NAMESTRING[tier-2:pathnames-and-files]` | 1 |
+| `DIRECTORY[tier-2:pathnames-and-files]` | 1 |
+| `DRIBBLE[tier-2:environment]` | 1 |
+| `ECHO-STREAM-INPUT-STREAM[tier-2:streams]` | 1 |
+| `ECHO-STREAM-OUTPUT-STREAM[tier-2:streams]` | 1 |
+| `ENOUGH-NAMESTRING[tier-2:pathnames-and-files]` | 1 |
+| `ENSURE-DIRECTORIES-EXIST[tier-2:pathnames-and-files]` | 1 |
+| `FILE-AUTHOR[tier-2:pathnames-and-files]` | 1 |
+| `FILE-LENGTH[tier-2:streams]` | 1 |
+| `FILE-NAMESTRING[tier-2:pathnames-and-files]` | 1 |
+| `FILE-POSITION[tier-2:streams]` | 1 |
+| `FILE-STRING-LENGTH[tier-2:streams]` | 1 |
+| `FILE-WRITE-DATE[tier-2:pathnames-and-files]` | 1 |
+| `FUNCTION-KEYWORDS[tier-2:clos]` | 1 |
+| `HOST-NAMESTRING[tier-2:pathnames-and-files]` | 1 |
+| `INSPECT[tier-2:environment]` | 1 |
+| `LISP-IMPLEMENTATION-TYPE[tier-2:environment]` | 1 |
+| `LISP-IMPLEMENTATION-VERSION[tier-2:environment]` | 1 |
+| `LOAD-LOGICAL-PATHNAME-TRANSLATIONS[tier-2:pathnames-and-files]` | 1 |
+| `LOGICAL-PATHNAME-TRANSLATIONS[tier-2:pathnames-and-files]` | 1 |
+| `LONG-SITE-NAME[tier-2:environment]` | 1 |
+| `MACHINE-INSTANCE[tier-2:environment]` | 1 |
+| `MACHINE-TYPE[tier-2:environment]` | 1 |
+| `MACHINE-VERSION[tier-2:environment]` | 1 |
+| `MERGE-PATHNAMES[tier-2:pathnames-and-files]` | 1 |
+| `PARSE-NAMESTRING[tier-2:pathnames-and-files]` | 1 |
+| `PATHNAME-DEVICE[tier-2:pathnames-and-files]` | 1 |
+| `PATHNAME-DIRECTORY[tier-2:pathnames-and-files]` | 1 |
+| `PATHNAME-HOST[tier-2:pathnames-and-files]` | 1 |
+| `PATHNAME-MATCH-P[tier-2:pathnames-and-files]` | 1 |
+| `PATHNAME-NAME[tier-2:pathnames-and-files]` | 1 |
+| `PATHNAME-TYPE[tier-2:pathnames-and-files]` | 1 |
+| `PATHNAME-VERSION[tier-2:pathnames-and-files]` | 1 |
+| `PATHNAMEP[tier-2:pathnames-and-files]` | 1 |
+| `PROBE-FILE[tier-2:pathnames-and-files]` | 1 |
+| `RENAME-FILE[tier-2:pathnames-and-files]` | 1 |
+| `ROOM[tier-2:environment]` | 1 |
+| `SHORT-SITE-NAME[tier-2:environment]` | 1 |
+| `SOFTWARE-TYPE[tier-2:environment]` | 1 |
+| `SOFTWARE-VERSION[tier-2:environment]` | 1 |
+| `STREAM-EXTERNAL-FORMAT[tier-2:streams]` | 1 |
+| `SYNONYM-STREAM-SYMBOL[tier-2:streams]` | 1 |
+| `TRANSLATE-LOGICAL-PATHNAME[tier-2:pathnames-and-files]` | 1 |
+| `TRANSLATE-PATHNAME[tier-2:pathnames-and-files]` | 1 |
+| `TRUENAME[tier-2:pathnames-and-files]` | 1 |
+| `TWO-WAY-STREAM-INPUT-STREAM[tier-2:streams]` | 1 |
+| `TWO-WAY-STREAM-OUTPUT-STREAM[tier-2:streams]` | 1 |
+| `USER-HOMEDIR-PATHNAME[tier-2:pathnames-and-files]` | 1 |
+| `WILD-PATHNAME-P[tier-2:pathnames-and-files]` | 1 |

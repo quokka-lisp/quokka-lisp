@@ -138,6 +138,8 @@ macro_rules! tier1_cases {
 }
 
 tier1_cases! {
+    loop_macro => "loop",
+    random_time_documentation => "random-time-documentation",
     packed_arrays => "packed-arrays",
     specials => "specials",
     read_line => "read-line",
@@ -421,7 +423,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 2475 :REPLACED 1791)".into())],
+        [Outcome::Value("(:FORMS 2628 :REPLACED 1915)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -845,7 +847,10 @@ fn the_debugger_has_levels_and_restarts() {
             "a SIMPLE-TYPE-ERROR: The value of V is 1, which is not of type STRING.",
             "  0: [STORE-VALUE] Supply a new value for V.\n  1: [ABORT      ] Return to the top level.\n",
         ),
-        "0] store-value\nEnter a form for a new value of V: \"ok\"\n=> \"ok\"\n\n".to_string(),
+        // One blank line before the banner, as after every value above: the
+        // extra one went when a typed line began to put the console back at
+        // its first column (#146).
+        "0] store-value\nEnter a form for a new value of V: \"ok\"\n=> \"ok\"\n".to_string(),
         banner("a SIMPLE-ERROR: odd: 11", top),
         "\n0: (HALF 11)\n!! error\n".to_string(),
     ]
@@ -1118,6 +1123,23 @@ fn each_process_has_its_own_bindings() {
     assert_eq!(
         out,
         "=> T\n=> *X*\n=> (:MAIN :GLOBAL)\n=> (:MAIN :THREAD)\n=> 2\n=> :GLOBAL\n=> NIL\n=> :GLOBAL\n=> :INNER\n"
+    );
+}
+
+/// `y-or-n-p` and `yes-or-no-p` (#146) ask on `*query-io*` until the answer
+/// is one they know, in any case and with spaces around it.
+#[test]
+fn a_question_is_asked_until_it_is_answered() {
+    let out = run_compiled_typing(
+        "(y-or-n-p \"Go on, ~A?\" \"then\") (yes-or-no-p)",
+        &["maybe", " Y ", "y", "No"],
+    );
+    assert_eq!(
+        out,
+        "Go on, then? (y or n) maybe\nPlease type \"y\" for yes or \"n\" for no.\n\
+         Go on, then? (y or n)  Y \n=> T\n\
+         (yes or no) y\nPlease type \"yes\" for yes or \"no\" for no.\n\
+         (yes or no) No\n=> NIL\n"
     );
 }
 

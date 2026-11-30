@@ -118,3 +118,14 @@
 (format nil (concatenate 'string "~{~" (string #\Newline) "~}") nil)
 ;; ~F of a value that rounds to zeros.
 (format nil "~3F|~4F|~5F" 0.000001d0 0.000001d0 0.000001d0)
+
+;; Tabulation, ~T (#146): to a column, past it by an increment, relative
+;; with ~@T, and from where a string stream already is.
+(format nil "ab~2T|")
+(format nil "abcd~2,3T|")
+(format nil "abcd~2,0T|")
+(format nil "ab~3@T|")
+(format nil "ab~3,4@T|")
+(format nil "~{~a:~10t~a~%~}" '(:a 1 :bb 2))
+(format nil "x~%ab~4T|")
+(with-output-to-string (s) (write-string "abc" s) (format s "~5T|"))

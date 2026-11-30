@@ -8,9 +8,7 @@
 
 (in-package :regression-test)
 
-(%deferred "tier-2:loop" :loop :loop-finish)
-
-(%deferred "tier-2:clos" :function-keywords :documentation)
+(%deferred "tier-2:clos" :function-keywords)
 
 (%deferred "tier-2:streams"
   :open :close :with-open-file :with-open-stream :read-line :read-byte :write-byte
@@ -21,7 +19,7 @@
   :file-length :file-position :file-string-length :listen :clear-input :clear-output
   :finish-output :force-output :interactive-stream-p :open-stream-p :input-stream-p
   :output-stream-p :stream-element-type :stream-external-format :read-char-no-hang
-  :read-sequence :write-sequence :y-or-n-p :yes-or-no-p)
+  :read-sequence :write-sequence)
 
 (%deferred "tier-2:pretty-printer"
   :pprint :pprint-dispatch :set-pprint-dispatch :copy-pprint-dispatch :pprint-fill
@@ -45,13 +43,10 @@
 (%deferred "deferred:compile-file" :compile-file :compile-file-pathname :with-compilation-unit)
 
 (%deferred "tier-2:environment"
-  :get-universal-time :get-decoded-time :decode-universal-time :encode-universal-time
-  :get-internal-real-time :get-internal-run-time :sleep :room :ed :inspect :dribble
-  :apropos :apropos-list :time :trace :untrace :step :machine-type :machine-version
+  :room :ed :inspect :dribble
+  :apropos :apropos-list :trace :untrace :step :machine-type :machine-version
   :machine-instance :software-type :software-version :lisp-implementation-type
   :lisp-implementation-version :short-site-name :long-site-name)
-
-(%deferred "tier-2:random" :random :make-random-state :random-state-p)
 
 ;;; Tests where SBCL, the oracle, gives the answer Quokka gives and the suite
 ;;; expects another (#81). Each was checked by running the test's form in

@@ -165,7 +165,7 @@ The subset grows in three tiers, each the minimum needed to unlock a phase. ANSI
 | --- | --- | --- |
 | Tier 0 | Runs the compiler · phase 0 | 22 of 25 special operators; `defmacro` with full lambda lists; fixnums, conses, symbols; strings, vectors, hash tables; `defstruct`, `error`, `handler-case` |
 | Tier 1 | Self-hosting core · phase 2 | All 25 special operators; `setf` expanders, packages; reader, printer (with `*print-circle*`, #64), `eval`, `load`; sequences, basic `format`; double floats, bignums, ratios (decided by #59); arrays of any rank, fill pointers, adjustable and displaced arrays, bit vectors (pulled from tier 2 by #67) |
-| Tier 2 | Runs the environment · phases 3–5 | CLOS generic functions; live class redefinition; conditions, restarts, debugger; `loop`, full `format`, streams; pathnames over file hosts. After phase 4: `loop`, the rest of `format` and pathnames are still to come (#146) |
+| Tier 2 | Runs the environment · phases 3–5 | CLOS generic functions; live class redefinition; conditions, restarts, debugger; `loop`, full `format`, streams; pathnames over file hosts. Phase 5 step C (#146) brought `loop` (a port of MIT LOOP), `~T`, `random`, the clock functions, `documentation` and `y-or-n-p`; the rest of `format` and pathnames are still to come |
 | Deferred | Until someone needs it | Complex numbers, the full MOP, pretty-print dispatch, `compile-file` and fasls |
 
 Tier 0 is the first target: it is everything the phase 0 interpreter must support, which is why the compiler's own source is written to stay inside it.

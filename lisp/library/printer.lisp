@@ -28,12 +28,15 @@
 ;;;
 ;;; The second half of #42. Two kinds: a string output stream, which collects
 ;;; characters (backwards, in a list) until `get-output-stream-string` takes
-;;; them; and the console, which sends each write to the host. Each remembers
-;;; whether the last thing written ended a line, which is all `fresh-line`
-;;; needs.
+;;; them; and the console, which sends each write to the host. A string
+;;; stream remembers whether the last thing written ended a line, which is
+;;; all `fresh-line` needs, and works out its column, for `format`'s `~T`
+;;; (#146), from its characters when asked. The console cannot look back at
+;;; what it sent, so it keeps its column as it writes; its writes are host
+;;; requests, which cost far more than the counting.
 
 (defstruct %string-output-stream chars count fresh closed)
-(defstruct %console-stream fresh errors)
+(defstruct %console-stream column errors)
 
 ;;; `close` of a string stream (`gray-streams.lisp`, which is loaded before
 ;;; these structures exist and so cannot `setf` their slots): it is closed
@@ -53,7 +56,10 @@
     (setf (%string-output-stream-count stream) 0)
     string))
 
-(defvar *standard-output* (make-%console-stream :fresh t))
+;;; The console stream standard output starts as, kept by name so that
+;;; `%console-line-typed` can reach it however `*standard-output*` is bound.
+(defvar %standard-console (make-%console-stream :column 0))
+(defvar *standard-output* %standard-console)
 
 ;;; The other standard streams (#71). CLHS has a stream for the terminal,
 ;;; one each for errors, tracing and the debugger, and one for questions to
@@ -63,13 +69,13 @@
 ;;; from them reads the console (`%input-stream`, #131): they are a console
 ;;; stream of their own, `%console-io`, so that `*standard-output*` is not an
 ;;; input stream, as in SBCL.
-(defvar %console-io (make-%console-stream :fresh t))
+(defvar %console-io (make-%console-stream :column 0))
 (defvar *terminal-io* %console-io)
 ;;; `*error-output*` is a console stream of its own, whose writes are the
 ;;; host request `%write-error-console`: a host keeps what is said about a
 ;;; program apart from what the program says, as a terminal's standard
 ;;; error is apart from its standard output (#110).
-(defvar %error-console (make-%console-stream :fresh t :errors t))
+(defvar %error-console (make-%console-stream :column 0 :errors t))
 (defvar *error-output* %error-console)
 (defvar *trace-output* *standard-output*)
 (defvar *debug-io* %console-io)
@@ -100,7 +106,8 @@
                (if (%console-stream-errors stream)
                    (%write-error-console text)
                    (%write-console text)))
-             (setf (%console-stream-fresh stream) (eq (aref string (- end 1)) #\Newline)))
+             (setf (%console-stream-column stream)
+                   (%column-after string start end (%console-stream-column stream))))
             ((%string-output-stream-p stream)
              (setf (%string-output-stream-chars stream)
                    (%push-chars string start end (%string-output-stream-chars stream)))
@@ -115,10 +122,46 @@
       (%push-chars string (+ start 1) end (cons (aref string start) chars))
       chars))
 
+;;; The column after writing characters START to END of STRING at COLUMN:
+;;; what follows the last newline among them, or COLUMN moved on by all of
+;;; them. A tab or a wide character counts as one column, as in SBCL.
+;;; A function that calls itself in tail position rather than a `do`, which
+;;; costs some fifty steps to enter, on every write (#161's lesson).
+(defun %column-after (string start end column)
+  (%column-scan string start (- end 1) end column))
+
+(defun %column-scan (string start i end column)
+  (cond ((< i start) (+ column (- end start)))
+        ((eq (aref string i) #\Newline) (- end i 1))
+        (t (%column-scan string start (- i 1) end column))))
+
 (defun %fresh-p (stream)
-  (cond ((%console-stream-p stream) (%console-stream-fresh stream))
+  (cond ((%console-stream-p stream) (eql (%console-stream-column stream) 0))
         ((%string-output-stream-p stream) (%string-output-stream-fresh stream))
         (t (stream-start-line-p stream))))
+
+;;; The person typed a line at the console and pressed Enter, which the
+;;; terminal showed: the cursor is at the start of a line the world did not
+;;; write, so every console stream is at column 0. Without this a `~&`
+;;; after a question left a blank line under the answer.
+(defun %console-line-typed ()
+  (setf (%console-stream-column %standard-console) 0)
+  (setf (%console-stream-column %console-io) 0)
+  (setf (%console-stream-column %error-console) 0))
+
+;;; How many characters of CHARS, a string stream's, newest first, come
+;;; before the first newline: the stream's column.
+(defun %chars-column (chars n)
+  (if (or (null chars) (eq (car chars) #\Newline))
+      n
+      (%chars-column (cdr chars) (+ n 1))))
+
+;;; How far along its line STREAM is, or nil if it cannot say (a Gray
+;;; stream that does not track it).
+(defun %output-column (stream)
+  (cond ((%console-stream-p stream) (%console-stream-column stream))
+        ((%string-output-stream-p stream) (%chars-column (%string-output-stream-chars stream) 0))
+        (t (stream-line-column stream))))
 
 (defun write-string (string &optional stream &key (start 0) end)
   (%stream-write (%output-stream stream) string start (if end end (length string)))

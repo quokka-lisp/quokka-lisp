@@ -145,6 +145,8 @@
 - [Waiting that parks](part-13-presentations/101-waiting-that-parks.md)
 - [A value cell for each process](part-13-presentations/102-a-value-cell-for-each-process.md)
 - [Bytes and doubles](part-13-presentations/103-bytes-and-doubles.md)
+- [LOOP](part-13-presentations/104-loop.md)
+- [A beginner's first pages](part-13-presentations/105-a-beginners-first-pages.md)
 
 # Looking ahead
 

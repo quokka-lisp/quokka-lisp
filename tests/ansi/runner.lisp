@@ -83,8 +83,12 @@
 ;;; test carrying one is reported as needing it, a deferred reason (#74).
 ;;; `:nil-vectors-are-strings`: SBCL's `(vector nil)` is not a string, and
 ;;; Quokka follows SBCL (#77), as ansi-test's own setup does for OpenMCL and
-;;; ECL.
-(defvar *disabled-notes* '(:no-floating-point-underflow-by-default :nil-vectors-are-strings))
+;;; ECL. `:loop-iteration-values-in-finally`: what a `for` variable holds in
+;;; a `finally` clause, which CLHS does not settle (the suite calls it an
+;;; ANSI spec problem); Quokka's `loop` is SBCL's, and gives SBCL's answers,
+;;; one step past the last value (#146).
+(defvar *disabled-notes* '(:no-floating-point-underflow-by-default :nil-vectors-are-strings
+                           :loop-iteration-values-in-finally))
 
 (defun %prepare ()
   (dolist (name *cl-operator-names*)

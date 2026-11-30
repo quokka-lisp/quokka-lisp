@@ -9,8 +9,9 @@
 ;;;;
 ;;;; 1. "Basic" is `~A ~S ~D ~B ~O ~X ~nR ~C ~% ~& ~| ~~ ~P ~* ~[ ~{ ~( ~? ~^`
 ;;;;    and tilde-newline, with parameters as numbers, 'c, V and #. English
-;;;;    and Roman numerals, tabulation, justification and the pretty
-;;;;    printer's directives wait for tier 2. The float directives `~F ~E ~G
+;;;;    and Roman numerals, justification and the pretty printer's
+;;;;    directives wait for tier 2. Tabulation, `~T`, came in phase 5
+;;;;    (#146), once the library's streams kept their column. The float directives `~F ~E ~G
 ;;;;    ~$` came with floats (step M, #17), at the end of this file.
 ;;;; 2. Control strings are interpreted, every time. Compiling literal ones,
 ;;;;    as SBCL does, is #58, for a later phase.
@@ -183,6 +184,31 @@
         (write-string item stream)
         (%run-directive item stream args))))
 
+;;; `~colnum,colincT` moves to column COLNUM, or past it to the next
+;;; COLNUM + k*COLINC; `~colrel,colinc@T` moves COLREL columns on, and then
+;;; to a multiple of COLINC. Both as SBCL's `format-absolute-tab` and
+;;; `format-relative-tab` do, and both write two spaces to a stream that
+;;; cannot say its column, which is what CLHS says to do at worst. `~:T`
+;;; tabulates within a pretty printer's logical block, and so does nothing
+;;; until there is one (tier 2), as in SBCL on an ordinary stream.
+(defun %format-tab (directive stream args colon at)
+  (let* ((params (%params directive args '(1 1)))
+         (first (car params))
+         (increment (cadr params))
+         (column (%output-column stream)))
+    (cond (colon nil)
+          (at (%write-spaces stream (if (and column (> increment 0))
+                                        (- (* (ceiling (+ column first) increment) increment)
+                                           column)
+                                        first)))
+          ((null column) (write-string "  " stream))
+          ((< column first) (%write-spaces stream (- first column)))
+          ((> increment 0)
+           (%write-spaces stream (- increment (rem (- column first) increment)))))))
+
+(defun %write-spaces (stream n)
+  (dotimes (i n) (write-char #\Space stream)))
+
 (defun %run-directive (directive stream args)
   (let ((c (%format-directive-char directive))
         (colon (%format-directive-colon directive))
@@ -213,6 +239,7 @@
            (fresh-line stream)
            (dotimes (i (- n 1)) (terpri stream)))))
       ((char= c #\|) (dotimes (i (car (%params directive args '(1)))) (write-char (code-char 12) stream)))
+      ((char= c #\T) (%format-tab directive stream args colon at))
       ((char= c #\~) (dotimes (i (car (%params directive args '(1)))) (write-char #\~ stream)))
       ((char= c #\P) (%format-plural stream args colon at))
       ((char= c #\*) (%format-goto directive args colon at))

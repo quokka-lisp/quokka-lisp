@@ -185,6 +185,7 @@
             (progn (setf (%string-input-stream-string stream) line)
                    (setf (%string-input-stream-position stream) 0)
                    (setf (%string-input-stream-end stream) (length line))
+                   (%console-line-typed)
                    t)
             nil))
       nil))

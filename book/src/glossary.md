@@ -859,6 +859,9 @@ Quokka has no equivalent and will eventually need one. ([Further reading](furthe
 <a id="quote"></a>
 **Quote.** `'x` reads as the list `(quote x)` — ordinary structure, not syntax. The evaluator later treats `quote` as "give me this rather than running it", which is how a program says *data* rather than *code*. ([8](part-2-reading-and-running/08-text-becomes-structure.md))
 
+<a id="random-state"></a>
+**Random state.** The state of a pseudorandom number generator: `random` draws from one and advances it, so two copies of a state give the same numbers. Quokka's generator is xoshiro128**, four 32-bit words; a world starts with the same `*random-state*` each time, and `(make-random-state t)` seeds a fresh one from the host's clock. ([105](part-13-presentations/105-a-beginners-first-pages.md))
+
 <a id="ratchet-in-testing"></a>
 **Ratchet (in testing).** A baseline that may only improve: the list of tests that pass is committed, and a change that makes one of them fail is refused, while a change that makes more pass updates the list. Quokka's ansi-test run is one. ([49](part-6-self-hosting/49-ansi-test.md))
 
@@ -1162,6 +1165,9 @@ type refers to it; only whoever holds the object does. See [gensym](#gensym).
 
 <a id="unit-in-the-last-place-ulp"></a>
 **Unit in the last place (ulp).** The gap between a floating-point number and the next one, and so the smallest error a result can have. Most C libraries promise their logarithms and hyperbolic functions to within one ulp, not exactly, which is why two of them can disagree in the last digit. ([56](part-6-self-hosting/56-small-functions.md))
+
+<a id="universal-time"></a>
+**Universal time.** Common Lisp's count of seconds since the start of 1900, Greenwich time. The host gives the time in milliseconds since 1970, and `get-universal-time` adds the seventy years between. ([105](part-13-presentations/105-a-beginners-first-pages.md))
 
 <a id="unwinding"></a>
 **Unwinding.** Discarding frames until one matches, running any cleanups passed on the way. The third half-step of the machine, and what every non-local exit is made of. ([14](part-2-reading-and-running/14-leaving-early.md))

@@ -185,7 +185,7 @@
        (cons 'readtable (lambda (x) (readtablep x)))
        (cons 'stream (lambda (x) (streamp x)))
        (cons 'string-stream (lambda (x) (%string-stream-p x)))
-       (cons 'random-state (lambda (x) x nil))
+       (cons 'random-state (lambda (x) (random-state-p x)))
        (cons 'pathname (lambda (x) x nil))
        (cons 'logical-pathname (lambda (x) x nil))
        (cons 'structure-object (lambda (x) (if (%structure-layout x) t nil)))

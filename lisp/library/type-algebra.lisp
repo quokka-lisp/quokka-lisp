@@ -963,7 +963,49 @@
   ;; `equal` may still differ, since `(member "abc")` and another `(member
   ;; "abc")`, or two `(member (a b c))` with different lists in them, name
   ;; different objects.
-  (if (eq type-1 type-2)
-      (values t t)
-      (let ((answer (catch '%unknown-type (multiple-value-list (%subtypep type-1 type-2)))))
-        (values (first answer) (second answer)))))
+  (cond ((eq type-1 type-2) (values t t))
+        ;; Everything is a subtype of t, and nil of everything.
+        ((or (eq type-2 t) (null type-1)) (values t t))
+        ((and (%standard-specifier-p type-1) (%standard-specifier-p type-2))
+         ;; Two symbols, the commonest question, by `eq` tables; anything
+         ;; else by its specifiers under `equal`.
+         (let* ((table (if (and (symbolp type-1) (symbolp type-2))
+                           (or (gethash type-1 %standard-symbol-subtypes)
+                               (setf (gethash type-1 %standard-symbol-subtypes)
+                                     (make-hash-table :test 'eq)))
+                           %standard-subtypes))
+                (key (if (eq table %standard-subtypes) (cons type-1 type-2) type-2))
+                (known (gethash key table)))
+           (if known
+               (values (car known) (cdr known))
+               (multiple-value-bind (subtype-p certain) (%subtypep-in-full type-1 type-2)
+                 (setf (gethash key table) (cons subtype-p certain))
+                 (values subtype-p certain)))))
+        (t (%subtypep-in-full type-1 type-2))))
+
+(defun %subtypep-in-full (type-1 type-2)
+  (let ((answer (catch '%unknown-type (multiple-value-list (%subtypep type-1 type-2)))))
+    (values (first answer) (second answer))))
+
+;;; The answers for specifiers that cannot change meaning, remembered (#146).
+;;; A program may not define a `COMMON-LISP` symbol as a type or a class
+;;; (CLHS 11.1.2.1.2), so a specifier made only of such symbols, numbers and
+;;; characters names the same set for as long as the world lives, and its
+;;; answer never needs forgetting. That is every type `loop` asks about, and
+;;; the algebra costs tens of thousands of steps a question: one `loop`
+;;; expansion asked it a quarter of a million steps' worth. A string is left
+;;; out, since `(member "a")` and another `(member "a")` are different sets.
+(defvar %standard-subtypes (make-hash-table :test 'equal))
+(defvar %standard-symbol-subtypes (make-hash-table :test 'eq))
+
+;;; `%common-lisp-package` is made by the library's last file
+;;; (`packages.lisp`); until then nothing is cached.
+(defun %standard-specifier-p (specifier)
+  (cond ((symbolp specifier)
+         (and (boundp '%common-lisp-package)
+              (eq (symbol-package specifier) (symbol-value '%common-lisp-package))))
+        ((consp specifier)
+         (and (%standard-specifier-p (car specifier))
+              (or (null (cdr specifier))
+                  (%standard-specifier-p (cdr specifier)))))
+        (t (or (numberp specifier) (characterp specifier)))))

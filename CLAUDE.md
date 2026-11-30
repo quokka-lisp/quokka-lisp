@@ -1070,6 +1070,33 @@ double is boxed on reading), `%array-kind` 6 and 7; the upgraded type
 `(unsigned-byte 8)` is always the list in `%octet` (`arrays.lisp`), compared
 by `eq` in the type algebra; every float type upgrades to `double-float`.
 Rebuild `(:FORMS 2475 :REPLACED 1791)`.
+**Phase 5 step C, the follow-a-book library, is done** (#146; book chapters
+104–105). **`loop` is a port of MIT LOOP** from SBCL 2.6.10's
+`src/code/loop.lisp` (`lisp/library/loop.lisp`, after `conditions.lisp`): the
+MIT and Symbolics notices stay at its head (README *Licence*), and every
+change from SBCL's file is listed at the top. Its bare accessor names
+(`vars`, `prologue`, `universe`, …) live in `QUOKKA`. **`subtypep` remembers
+answers for specifiers made only of `COMMON-LISP` symbols, numbers and
+characters** (`%standard-subtypes`, `%standard-symbol-subtypes`): those can
+never change meaning (CLHS 11.1.2.1.2), so the cache is never emptied; a
+`loop` expansion asked for 250,000 steps of `subtypep` before it. **`~T`**:
+a console stream keeps its column (`%console-stream-column`, set to 0 when a
+console line is read, `%console-line-typed`); a string stream keeps its
+`fresh` flag and counts its column back from its characters only when
+asked (`%output-column`), since counting on every write made `format` 5%
+dearer. **`random`** is xoshiro128** (`random.lisp`), the step written over
+the fixnum primitives; `*random-state*` starts the same in every world.
+**The clock** (`time.lisp`): `get-universal-time`, decoding and encoding in
+Greenwich time unless a zone is given, `get-internal-real-time` (ms,
+`internal-time-units-per-second` 1000), `time`. **`documentation`**
+(`documentation.lisp`) reads `(setf documentation)`'s table, then the
+recorded definition's form, then the CLOS object's slot; the system's own
+definitions are not recorded, so `car` has none until #151. `y-or-n-p`,
+`yes-or-no-p` on `*query-io*`. The build's Rust reader has **no `#x`
+syntax**: write library constants in decimal. **Before naming a `%`
+helper, search `lisp/`**: step C hit two clashes (`%stream-column`,
+`%common-lisp-package`), one of which silently broke packages.
+Rebuild `(:FORMS 2628 :REPLACED 1915)`.
 Phase 2's scope was
 **all of tier 1** (Carsten's call): the phase ends when tier 1 is complete and
 measured *and* the compiled compiler reproduces itself byte for byte. The

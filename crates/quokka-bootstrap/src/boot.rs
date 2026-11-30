@@ -148,6 +148,10 @@ pub const LIBRARY: &[(&str, &str)] = &[
         include_str!("../../../lisp/library/ratios.lisp"),
     ),
     (
+        "random.lisp",
+        include_str!("../../../lisp/library/random.lisp"),
+    ),
+    (
         "types.lisp",
         include_str!("../../../lisp/library/types.lisp"),
     ),
@@ -189,9 +193,14 @@ pub const LIBRARY: &[(&str, &str)] = &[
         "conditions.lisp",
         include_str!("../../../lisp/library/conditions.lisp"),
     ),
+    ("loop.lisp", include_str!("../../../lisp/library/loop.lisp")),
     (
         "definitions.lisp",
         include_str!("../../../lisp/library/definitions.lisp"),
+    ),
+    (
+        "documentation.lisp",
+        include_str!("../../../lisp/library/documentation.lisp"),
     ),
     (
         "frames.lisp",
@@ -209,6 +218,7 @@ pub const LIBRARY: &[(&str, &str)] = &[
         "channels.lisp",
         include_str!("../../../lisp/library/channels.lisp"),
     ),
+    ("time.lisp", include_str!("../../../lisp/library/time.lisp")),
     ("eval.lisp", include_str!("../../../lisp/library/eval.lisp")),
     (
         "ui-records.lisp",
