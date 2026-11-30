@@ -13,11 +13,15 @@
 ;;;; bordeaux-threads, whose SBCL backend is these functions — reads the
 ;;;; same. They are in the package `QUOKKA-THREAD` (`packages.lisp`).
 ;;;;
-;;;; Waiting is a loop that yields until what it waits for has happened: the
-;;;; scheduler is round robin, so a waiting thread costs a turn's worth of
-;;;; steps each time round, 150 to 650 as measured, charged to whatever
-;;;; form is running. A hundred threads waiting on a mutex made a loop
-;;;; thirty times slower; parking a waiter in the scheduler is #147.
+;;;; A thread that waits **parks** (#147): it names what it waits for, tests
+;;;; whether that has happened, and if not leaves the scheduler's ring of
+;;;; runnable processes until whoever makes it happen wakes every process
+;;;; waiting for it (`%wait-until`). A parked thread costs nothing. Until
+;;;; #147 waiting was a loop that yielded, which cost 150 to 650 steps a
+;;;; turn, charged to whatever form was running: a hundred threads waiting
+;;;; on a mutex made a loop thirty times slower, and a world with a waiting
+;;;; thread in it was never idle. When every process is parked, none will
+;;;; ever be woken, and the main process is told: a `thread-deadlock`.
 ;;;; A primitive is one step and no switch falls inside one, so
 ;;;; `%compare-and-swap-svref` is atomic, and the locks are built on it.
 
@@ -50,6 +54,15 @@
   (:report (lambda (condition stream)
              (format stream "The thread ~S did not finish normally."
                      (thread-name (thread-error-thread condition))))))
+
+;;; Every process is parked, waiting for another, so none will ever be woken
+;;; (#147). Signalled in the main thread, whose wait the machine ends to say
+;;; so. SBCL signals a condition of this name when threads wait for each
+;;; other's mutexes in a cycle.
+(define-condition thread-deadlock (thread-error) ()
+  (:report (lambda (condition stream)
+             (declare (ignore condition))
+             (format stream "Deadlock: every thread is waiting for another, and none can go on."))))
 
 ;;; A new thread that calls FUNCTION with ARGUMENTS (one argument may be
 ;;; given bare), as SBCL's `make-thread`. It starts when the scheduler next
@@ -90,18 +103,27 @@
         (%console-input (make-string-input-stream "")))
     (declare (special %code %constants %constant-count %constant-table
                       %pending-name %toplevel-form %references))
-    (let ((*standard-input* %console-input)
-          (unhandled nil))
-      (restart-case
-          (handler-bind ((error (lambda (condition) (setq unhandled condition))))
-            (setf (thread-values thread) (multiple-value-list (apply function arguments))))
-        (abort ()
-          :report "Terminate this thread."
-          (setf (thread-ended-by thread) (or unhandled :aborted))
-          (when unhandled
-            (format *error-output* "~&; thread ~S ended: ~A~%"
-                    (thread-name thread) (%condition-text unhandled)))
-          nil)))))
+    (unwind-protect
+         (let ((*standard-input* %console-input)
+               (unhandled nil))
+           (restart-case
+               (handler-bind ((error (lambda (condition) (setq unhandled condition))))
+                 (setf (thread-values thread) (multiple-value-list (apply function arguments))))
+             (abort ()
+               :report "Terminate this thread."
+               (setf (thread-ended-by thread) (or unhandled :aborted))
+               (when unhandled
+                 (format *error-output* "~&; thread ~S ended: ~A~%"
+                         (thread-name thread) (%condition-text unhandled)))
+               nil)))
+      ;; A thread that ends holding the console — a debugger in it
+      ;; terminated — lets it go, and whoever waits for it may take it.
+      (%release-console-of (%current-process)))))
+
+(defun %release-console-of (process)
+  (when (eq (svref %console-owner 0) process)
+    (setf (svref %console-owner 0) nil)
+    (%process-wake %console-owner)))
 
 ;;; The thread running now. The main process, which the host's calls run
 ;;; in, gets a thread object the first time anyone asks.
@@ -144,21 +166,63 @@
 
 (defun thread-yield () (%process-yield))
 
-;;; Yield until TEST, a function, says yes. While the main process waits
-;;; like this, a background thread may read the console (`%await-console`):
-;;; the main process is not reading it, and a thread it waits for may need
-;;; to, as a thread stopped in the debugger does.
-;;; A thread may be ended while it waits, whatever region it waits in: the
-;;; yield is where the machine can end it, and the cleanups around the wait
-;;; then run whole.
-(defun %wait-until (test)
-  (if (and %threads-made (%process-main-p (%current-process)))
-      (let ((outer %main-waiting))
-        (unwind-protect
-             (progn (setq %main-waiting t)
-                    (do () ((funcall test)) (%with-interrupts (thread-yield))))
-          (setq %main-waiting outer)))
-      (do () ((funcall test)) (%with-interrupts (thread-yield)))))
+;;; Wait until TEST, a function, says yes, and answer t; or, with TIMEOUT in
+;;; seconds, answer nil once that long has passed and TEST still says no
+;;; (#147). The thread parks between tests, and runs again when another
+;;; process wakes ON (`%process-wake`): whoever changes what TEST looks at
+;;; must wake whatever its waiters wait on. The waiting begins before the
+;;; first test, so a change that falls between a test and the park is not
+;;; missed: its wake-up makes the park return at once.
+;;;
+;;; While the main process waits like this, a background thread may read
+;;; the console (`%await-console`): the main process is not reading it, and
+;;; a thread it waits for may need to, as a thread stopped in the debugger
+;;; does. A thread may be ended while it waits, whatever region it waits in:
+;;; the park is where the machine can end it, and the cleanups around the
+;;; wait then run whole.
+(defun %wait-until (test &key on timeout)
+  (let ((deadline (and timeout (%deadline timeout))))
+    (if (and %threads-made (%process-main-p (%current-process)))
+        (let ((outer %main-waiting))
+          (unwind-protect
+               (progn (setq %main-waiting t)
+                      (%process-wake %console-owner)
+                      (%park-until test on deadline))
+            (setq %main-waiting outer)))
+        (%park-until test on deadline))))
+
+(defun %park-until (test on deadline)
+  (%process-wait on)
+  (unwind-protect
+       (do () ((funcall test) t)
+         (let ((woken (%with-interrupts
+                        (if deadline (%process-park deadline) (%process-park)))))
+           (cond ((eq woken :deadlock)
+                  (error 'thread-deadlock :thread (current-thread)))
+                 ;; The host's timer: the time is up. One last look.
+                 ((stringp woken) (return (funcall test))))))
+    (%process-stop-waiting)))
+
+;;; The time, as the host tells it, in milliseconds since 1970: the machine
+;;; has no clock of its own, and never will (`docs/processes.md`).
+(defun %now () (values (parse-integer (%current-time))))
+
+;;; The host time SECONDS from now, a real number of them.
+(defun %deadline (seconds)
+  (unless (and (realp seconds) (not (minusp seconds)))
+    (error 'type-error :datum seconds :expected-type '(real 0)))
+  (+ (%now) (values (ceiling (* seconds 1000)))))
+
+;;; CLHS: wait SECONDS, and answer nil. The process sleeps on the host's
+;;; timer, and the others run meanwhile; a world with nothing else to do is
+;;; idle while it sleeps.
+(defun sleep (seconds)
+  (let ((deadline (%deadline seconds)))
+    (%process-wait nil)
+    (unwind-protect
+         (do () ((stringp (%with-interrupts (%process-park deadline)))))
+      (%process-stop-waiting))
+    nil))
 
 ;;; The console is the main process's. A background thread that wants a
 ;;; line waits until the main process is itself waiting, and the console is
@@ -167,7 +231,8 @@
 (defun %await-console ()
   (let ((me (%current-process)))
     (unless (or (%process-main-p me) (eq (svref %console-owner 0) me))
-      (%wait-until (lambda () (and %main-waiting (%take-console me)))))))
+      (%wait-until (lambda () (and %main-waiting (%take-console me)))
+                   :on %console-owner))))
 
 (defun %take-console (me)
   (let ((owner (svref %console-owner 0)))
@@ -177,17 +242,19 @@
 
 ;;; Let the console go after a line, unless the reader holds it for longer.
 (defun %release-console ()
-  (when (and (not %holding-console) (eq (svref %console-owner 0) (%current-process)))
-    (setf (svref %console-owner 0) nil)))
+  (unless %holding-console
+    (%release-console-of (%current-process))))
 
 ;;; Wait for THREAD to end, and return its values. A thread that did not
-;;; finish — an error ended it, or it was terminated — gives DEFAULT if one
-;;; was given, and otherwise is a `join-thread-error`, as in SBCL.
+;;; finish — an error ended it, or it was terminated — or did not end within
+;;; TIMEOUT seconds gives DEFAULT if one was given, and otherwise is a
+;;; `join-thread-error`, as in SBCL. The machine wakes whoever waits for a
+;;; process when it ends.
 (defun join-thread (thread &key (default nil default-p) timeout)
-  (%no-timeout timeout 'join-thread)
   (when (eq thread (current-thread))
     (error 'join-thread-error :thread thread))
-  (%wait-until (lambda () (not (thread-alive-p thread))))
+  (%wait-until (lambda () (not (thread-alive-p thread)))
+               :on (thread-process thread) :timeout timeout)
   (if (and (eq (%process-state (thread-process thread)) :finished)
            (null (thread-ended-by thread)))
       (values-list (thread-values thread))
@@ -216,21 +283,25 @@
 (defun mutex-owner (mutex) (svref (mutex-cell mutex) 0))
 
 ;;; Take MUTEX, waiting while another thread has it; with WAITP false, give
-;;; up at once instead and return nil. Taking a mutex one already holds is
-;;; an error, as in SBCL, since it would wait for ever.
+;;; up at once instead and return nil, and with TIMEOUT give up after that
+;;; many seconds. Taking a mutex one already holds is an error, as in SBCL,
+;;; since it would wait for ever.
 (defun grab-mutex (mutex &key (waitp t) timeout)
-  (%no-timeout timeout 'grab-mutex)
   (let ((me (current-thread)))
     (when (eq (mutex-owner mutex) me)
       (error "~S is already held by this thread." mutex))
     (if waitp
-        (progn (%wait-until (lambda () (null (%compare-and-swap-svref (mutex-cell mutex) 0 nil me))))
-               t)
+        (%wait-until (lambda () (null (%compare-and-swap-svref (mutex-cell mutex) 0 nil me)))
+                     :on mutex :timeout timeout)
         (null (%compare-and-swap-svref (mutex-cell mutex) 0 nil me)))))
 
+;;; Let MUTEX go, and wake whoever waits for it: all of them, each of which
+;;; tries to take it, and all but one park again.
 (defun release-mutex (mutex &key (if-not-owner :punt))
   (if (eq (mutex-owner mutex) (current-thread))
-      (progn (setf (svref (mutex-cell mutex) 0) nil) t)
+      (progn (setf (svref (mutex-cell mutex) 0) nil)
+             (%process-wake mutex)
+             t)
       (if (eq if-not-owner :error)
           (error "~S is not held by this thread." mutex)
           nil)))
@@ -263,13 +334,6 @@
            (progn ,@body)
            (with-mutex (,m :wait-p ,wait-p) ,@body)))))
 
-;;; A wait with a time limit needs a clock, and the machine has none yet
-;;; (`docs/processes.md`). Taking the argument and waiting for ever made
-;;; code written for SBCL hang without a word; it is refused instead.
-(defun %no-timeout (timeout operation)
-  (when timeout
-    (error "~S cannot take a :timeout yet: Quokka has no clock to wait by." operation)))
-
 ;;; A wait queue: threads waiting to be told that something has changed,
 ;;; each with a token the notifier sets. The mutex given to `condition-wait`
 ;;; is held by whoever changes the queue, as SBCL's protocol has it.
@@ -278,20 +342,22 @@
   name
   (waiters nil))
 
-;;; Release MUTEX, wait until notified, and take MUTEX again. A thread
-;;; ended while it waits takes its token out of the queue, or the next
-;;; notification would go to it and be lost.
+;;; Release MUTEX, wait until notified, and take MUTEX again; answer t, or
+;;; nil if TIMEOUT seconds passed first, as SBCL's does. A thread ended
+;;; while it waits, or that stopped waiting at its timeout, takes its token
+;;; out of the queue, or the next notification would go to it and be lost.
 (defun condition-wait (queue mutex &key timeout)
-  (%no-timeout timeout 'condition-wait)
-  (let ((token (vector nil)))
+  (let ((token (vector nil))
+        (notified nil))
     (%without-interrupts
       (setf (waitqueue-waiters queue) (append (waitqueue-waiters queue) (list token)))
       (release-mutex mutex)
-      (unwind-protect (%wait-until (lambda () (svref token 0)))
+      (unwind-protect
+           (setq notified (%wait-until (lambda () (svref token 0)) :on token :timeout timeout))
         (unless (svref token 0)
           (setf (waitqueue-waiters queue) (remove token (waitqueue-waiters queue)))))
       (grab-mutex mutex))
-    t))
+    (and notified t)))
 
 ;;; Wake N of the threads waiting on QUEUE, the longest-waiting first.
 (defun condition-notify (queue &optional (n 1))
@@ -300,7 +366,9 @@
   (%without-interrupts
     (dotimes (i n)
       (let ((token (pop (waitqueue-waiters queue))))
-        (when token (setf (svref token 0) t)))))
+        (when token
+          (setf (svref token 0) t)
+          (%process-wake token)))))
   nil)
 
 (defun condition-broadcast (queue)

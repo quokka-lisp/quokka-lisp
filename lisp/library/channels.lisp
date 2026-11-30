@@ -134,7 +134,10 @@
     (setf (svref (%waiter-selection w) 0) w))
   (setf (%waiter-value w) value)
   (setf (%waiter-ok w) ok)
-  (setf (%waiter-done w) t))
+  (setf (%waiter-done w) t)
+  ;; Its thread parks on the waiter, or on the selection if it is a
+  ;; select's (#147).
+  (%process-wake (or (%waiter-selection w) w)))
 
 ;;; Stop waiting with W, whose thread is leaving: if no partner completed
 ;;; it, it never will. The lock is held. A value a partner handed to a
@@ -156,7 +159,7 @@
              (%with-channels
                (setq result (funcall try))
                (unless result (setq w (funcall enqueue))))
-             (when w (%wait-until (lambda () (%waiter-done w)))))
+             (when w (%wait-until (lambda () (%waiter-done w)) :on w)))
         (when (and w (not (eq (%waiter-done w) t)))
           (%with-channels (%cancel w)))))
     (or result w)))
@@ -341,7 +344,7 @@
                                     (channel-senders (second arm)))
                                 (%make-waiter (fourth arm) selection arm)))
                  (setq waited t)))
-             (when waited (%wait-until (lambda () (svref selection 0)))))
+             (when waited (%wait-until (lambda () (svref selection 0)) :on selection)))
         (when (and waited (not (%waiter-p (svref selection 0))))
           (%with-channels
             (unless (svref selection 0) (setf (svref selection 0) :cancelled))))))

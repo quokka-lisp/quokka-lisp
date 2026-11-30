@@ -143,6 +143,7 @@ pub(crate) const SUBTAG_HEADER: u64 = 31 << SUBTAG_SHIFT;
 // `nil` and `t` were singletons until they became static symbols; only the
 // unbound marker is left, and it is not a Lisp object at all.
 const SINGLETON_UNBOUND: u64 = 2;
+const SINGLETON_NO_CELL: u64 = 3;
 
 const fn singleton<'h>(which: u64) -> Value<'h> {
     Value(
@@ -225,6 +226,15 @@ impl<'h> Value<'h> {
     /// Never visible to Lisp code: reading an unbound variable signals rather
     /// than returning this.
     pub const UNBOUND: Value<'h> = singleton(SINGLETON_UNBOUND);
+
+    /// Marks a process's value cell for a special variable that the process
+    /// has not bound, so that it sees the global value (`crate::binding`).
+    ///
+    /// Not [`Self::UNBOUND`], which a binding can hold: after
+    /// `(let ((*x* 1)) (makunbound '*x*) ...)` the process's `*x*` is
+    /// unbound, and the global value must not show through. Never visible
+    /// to Lisp either.
+    pub const NO_CELL: Value<'h> = singleton(SINGLETON_NO_CELL);
 
     /// Reinterpret a raw word as a value.
     ///

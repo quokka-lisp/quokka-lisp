@@ -310,6 +310,17 @@ impl Quokka {
         self.heap.live_words().min(u32::MAX as usize) as u32
     }
 
+    /// How many milliseconds until a process sleeping on a timer is due,
+    /// or -1 if none sleeps (#147): an idle world with a sleeper in it must
+    /// be run again then, and the page sets a timeout for it. The world has
+    /// no clock of its own; the time is the page's.
+    pub fn next_timer(&mut self) -> f64 {
+        match host::earliest_timer(&mut self.heap) {
+            Some((_, deadline)) => deadline.saturating_sub(now()) as f64,
+            None => -1.0,
+        }
+    }
+
     /// Is a line, or a program, still running? An idle program is running.
     pub fn busy(&self) -> bool {
         self.doing != Doing::Nothing
@@ -433,6 +444,11 @@ impl Quokka {
             // host with nobody at one (#131). The environment's listener
             // is the console in the page, through its own stream (#141).
             Request::ReadConsole(_) => Ok(None),
+            Request::CurrentTime => Ok(Some(now().to_string())),
+            // A sleeping process waits until its time; the page asks when
+            // that is (`next_timer`) and runs the world again then.
+            Request::Timer(deadline) if now() < deadline => return None,
+            Request::Timer(_) => Ok(Some(String::new())),
             Request::AwaitEvent => match self.events.pop_front() {
                 Some(event) => Ok(Some(event)),
                 // The environment waits for the person; the read-eval-print
@@ -442,6 +458,29 @@ impl Quokka {
             },
         })
     }
+}
+
+/// The time in milliseconds since the Unix epoch: the page's clock, which is
+/// what a world asks for with `%current-time` and what its timers are
+/// measured in (#147).
+#[cfg(target_arch = "wasm32")]
+fn now() -> u64 {
+    js_date_now() as u64
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = Date, js_name = now)]
+    fn js_date_now() -> f64;
+}
+
+/// Natively, for the tests, the computer's clock.
+#[cfg(not(target_arch = "wasm32"))]
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 /// The editor an `:edit` event is for, as the text of its record number;

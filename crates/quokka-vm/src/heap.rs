@@ -181,8 +181,12 @@ pub mod symbol {
     /// `if` is special because the symbol `IF` is, and a slot read beats
     /// comparing names on every form evaluated.
     pub const SPECIAL: usize = 4;
+    /// Which cell of each process's bindings vector holds this symbol's
+    /// value in that process, a fixnum; `nil` until the symbol is first
+    /// bound dynamically (#175, `crate::binding`).
+    pub const CELL: usize = 6;
     /// How many slots a symbol has.
-    pub const SLOTS: usize = 6;
+    pub const SLOTS: usize = 7;
 }
 
 /// The namespaces a symbol can be interned in.
@@ -449,6 +453,15 @@ pub enum ObjectType {
     /// nothing else, since no object is of type `nil` (#77). **Not traced.**
     /// CLHS 15.1.2.2 makes it a string; see `crate::array`.
     NilVector = 71,
+    /// A simple array of `(unsigned-byte 8)`: the count in raw slot 0, then
+    /// the bytes, eight to a word, as a packed string keeps its characters
+    /// (#153). **Not traced.** Images, sounds, file contents and network
+    /// data are made of these. See `crate::array`.
+    ByteVector = 72,
+    /// A simple array of `double-float`: one double's 64 bits a word, with no
+    /// box, so a slot is the count (#153). **Not traced.** Reading an element
+    /// makes a box; storing one takes the number out of its box.
+    DoubleVector = 73,
     /// An IEEE 754 double, its 64 bits in raw slot 0. **Not traced.**
     ///
     /// Boxed because a double needs all 64 bits of a word and three are the
@@ -507,6 +520,8 @@ impl ObjectType {
             69 => DoubleFloat,
             70 => BitVector,
             71 => NilVector,
+            72 => ByteVector,
+            73 => DoubleVector,
             _ => return None,
         })
     }
@@ -563,6 +578,12 @@ pub enum Register {
     /// one: all the registers above are that process's, cached, and a
     /// switch stores them into it and loads another's (`crate::process`).
     Process,
+    /// The running process's bindings vector: its own value cell for each
+    /// special variable it has bound, or `nil` before it binds any
+    /// (#175, `crate::binding`). Saved and loaded with the others, so a
+    /// switch between processes changes this one word and touches no
+    /// binding.
+    Bindings,
 }
 
 /// An object header word, as stored in the heap.
@@ -641,6 +662,8 @@ struct Storage {
     /// The running process, or `nil`. A root like the rest, and the way to
     /// every other process, round the ring.
     process: u64,
+    /// The running process's bindings vector, or `nil` (#175). A root.
+    bindings: u64,
     /// System symbols the machine needs by name, remembered once found
     /// (see [`Mutation::cached_symbol`]): a vector, or `nil` until the first
     /// lookup. A root, so the collector forwards it; but only a cache, so an
@@ -689,6 +712,10 @@ struct Storage {
     /// Counts the uninterned symbols `gensym` has made, so each gets a
     /// distinct name. Not a `Value`, so the collector does not touch it.
     gensym_counter: u64,
+    /// How many special variables have a cell index: the next symbol bound
+    /// dynamically for the first time gets this one (#175,
+    /// `crate::binding`).
+    cell_count: u64,
     /// How many collections have happened. Torture mode uses it to vary the
     /// padding, so no object can land where it was.
     collections: u64,
@@ -1304,6 +1331,14 @@ impl<'h> Mutation<'h> {
         self.new_symbol(&format!("G{n}"))
     }
 
+    /// The next special variable's cell index (#175): every process's
+    /// bindings vector has, or will grow, a cell at it.
+    pub fn next_cell_index(&mut self) -> usize {
+        let n = self.storage.cell_count;
+        self.storage.cell_count += 1;
+        n as usize
+    }
+
     /// Is this a symbol object?
     ///
     /// `nil` and `t` answer yes, as Common Lisp requires, because they are
@@ -1341,6 +1376,7 @@ impl<'h> Mutation<'h> {
             Register::Operands => self.storage.operands,
             Register::Request => self.storage.request,
             Register::Process => self.storage.process,
+            Register::Bindings => self.storage.bindings,
         })
     }
 
@@ -1357,6 +1393,7 @@ impl<'h> Mutation<'h> {
             Register::Operands => &mut self.storage.operands,
             Register::Request => &mut self.storage.request,
             Register::Process => &mut self.storage.process,
+            Register::Bindings => &mut self.storage.bindings,
         };
         *slot = v.bits();
         if matches!(which, Register::Operands) {
@@ -1580,6 +1617,7 @@ impl Heap {
                 operands: Value::NIL.bits(),
                 request: Value::NIL.bits(),
                 process: Value::NIL.bits(),
+                bindings: Value::NIL.bits(),
                 symbol_cache: Value::NIL.bits(),
                 symbol_index: Value::NIL.bits(),
                 pc: 0,
@@ -1598,6 +1636,7 @@ impl Heap {
                 live_after: 0,
                 sequence: 0,
                 gensym_counter: 0,
+                cell_count: 0,
                 static_end: 0,
                 dynamic_start: 0,
             },
@@ -1917,6 +1956,7 @@ impl Heap {
         self.storage.operands = forward(from, &mut to, static_end, self.storage.operands);
         self.storage.request = forward(from, &mut to, static_end, self.storage.request);
         self.storage.process = forward(from, &mut to, static_end, self.storage.process);
+        self.storage.bindings = forward(from, &mut to, static_end, self.storage.bindings);
         self.storage.symbol_cache = forward(from, &mut to, static_end, self.storage.symbol_cache);
         self.storage.symbol_index = forward(from, &mut to, static_end, self.storage.symbol_index);
 

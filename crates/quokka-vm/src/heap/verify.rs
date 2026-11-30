@@ -213,7 +213,7 @@ impl Heap {
         let s = &self.storage;
         for root in [
             s.root, s.obarray, s.control, s.env, s.value, s.stack, s.unwind, s.values, s.function,
-            s.operands, s.request, s.process,
+            s.operands, s.request, s.process, s.bindings,
         ] {
             check(root, usize::MAX)?;
         }
@@ -341,7 +341,7 @@ impl Heap {
                 && words[at + HEADER_WORDS] <= ((header.slots - 1) as u64) * per_word as u64
         };
         match header.object_type {
-            ObjectType::Symbol => header.slots > symbol::HOME,
+            ObjectType::Symbol => header.slots > symbol::CELL,
             ObjectType::HashTable => header.slots >= crate::hash::SLOTS,
             ObjectType::Function => header.slots >= crate::code::function::SLOTS,
             ObjectType::ArrayHeader => header.slots >= crate::array::SLOTS,
@@ -355,6 +355,7 @@ impl Heap {
             ObjectType::DoubleFloat | ObjectType::NilVector => header.slots >= 1,
             ObjectType::PackedString => counted(8),
             ObjectType::BitVector => counted(64),
+            ObjectType::ByteVector => counted(8),
             _ => true,
         }
     }

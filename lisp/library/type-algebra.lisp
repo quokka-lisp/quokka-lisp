@@ -451,7 +451,8 @@
 ;;; finite set of patterns names one by one, so some single pattern must
 ;;; have a `*` there too.
 
-(defvar %array-element-types '(t character bit nil))
+;;; `%octet`, `(unsigned-byte 8)`, is one list (`arrays.lisp`), compared by `eq`.
+(defvar %array-element-types (list t 'character 'bit nil %octet 'double-float))
 
 (defun %all-arrays ()
   (let ((result nil))
@@ -698,17 +699,25 @@
                                                                 (member kind '(:integer :character)))))))))))))
 
 ;;; The upgraded element type of SPECIFIER, by the algebra: the first of
-;;; nil, bit, character that holds it, or t (CLHS 15.1.2.1). The common
-;;; names are answered at once, since `make-array` asks.
+;;; nil, bit, character, (unsigned-byte 8) and double-float that holds it,
+;;; or t (CLHS 15.1.2.1). The common names are answered at once, since
+;;; `make-array` asks. SBCL has more specialised arrays — `(unsigned-byte
+;;; 4)` is its own there, `(unsigned-byte 8)` here — and an upgrade only
+;;; has to be a supertype, so both are right. Quokka has one float format,
+;;; so every float type upgrades to double-float.
 (defun upgraded-array-element-type (type &optional environment)
   environment
   (cond ((eq type t) t)
         ((member type '(character base-char standard-char)) 'character)
         ((eq type 'bit) 'bit)
         ((null type) nil)
+        ((equal type %octet) %octet)
+        ((eq type 'double-float) 'double-float)
         ((subtypep type nil) nil)
         ((subtypep type 'bit) 'bit)
         ((subtypep type 'character) 'character)
+        ((subtypep type %octet) %octet)
+        ((subtypep type 'double-float) 'double-float)
         (t t)))
 
 ;;; `make-array` and its relatives specialise by this, so an element type
@@ -716,9 +725,13 @@
 ;;; `upgraded-array-element-type` says.
 (defun %element-kind (type)
   (let ((upgraded (upgraded-array-element-type type)))
-    (cond ((null upgraded) :nil)
+    ;; The general kind first: it is nearly every array made.
+    (cond ((eq upgraded t) :t)
+          ((null upgraded) :nil)
           ((eq upgraded 'character) :character)
           ((eq upgraded 'bit) :bit)
+          ((eq upgraded %octet) :octet)
+          ((eq upgraded 'double-float) :double)
           (t :t))))
 
 ;;; Arrays of ELEMENT-TYPE (a specifier or `*`) fitting PATTERN, simple

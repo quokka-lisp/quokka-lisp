@@ -84,6 +84,12 @@
   (cond ((listp sequence) :list)
         ((stringp sequence) :string)
         ((bit-vector-p sequence) :bit-vector)
+        (t (%packed-kind (array-element-type sequence)))))
+
+;;; A vector of bytes or doubles is made as one (#153).
+(defun %packed-kind (element-type)
+  (cond ((eq element-type 'double-float) :doubles)
+        ((eq element-type %octet) :octets)
         (t :vector)))
 
 ;;; The kind a type specifier asks for: `list`, `vector`, `string` and
@@ -99,6 +105,9 @@
           ((member head '(bit-vector simple-bit-vector)) :bit-vector)
           ((and (eq head 'vector) (consp type) (consp (cdr type)) (eq (car (cdr type)) 'bit))
            :bit-vector)
+          ((and (member head '(vector array simple-array)) (consp type) (consp (cdr type))
+                (not (eq (car (cdr type)) '*)))
+           (%packed-kind (upgraded-array-element-type (car (cdr type)))))
           ((member head '(vector simple-vector array simple-array)) :vector)
           (t (error 'type-error "not a sequence type Quokka knows" type)))))
 
@@ -107,6 +116,8 @@
   (cond ((eq kind :list) items)
         (t (let ((out (cond ((eq kind :string) (make-string (length items)))
                             ((eq kind :bit-vector) (%make-bit-vector (length items)))
+                            ((eq kind :octets) (%make-byte-vector (length items)))
+                            ((eq kind :doubles) (%make-double-vector (length items)))
                             (t (make-array (length items)))))
                  (i 0))
              (dolist (item items out)
@@ -160,7 +171,8 @@
               (make-list size :initial-element
                          (cond (initial-p initial-element)
                                ((eq kind :string) (aref (make-string 1) 0))
-                               ((eq kind :bit-vector) 0)
+                               ((or (eq kind :bit-vector) (eq kind :octets)) 0)
+                               ((eq kind :doubles) (float 0))
                                (t nil))))))
 
 (defun concatenate (result-type &rest sequences)

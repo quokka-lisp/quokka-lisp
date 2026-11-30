@@ -481,6 +481,8 @@
           (cond ((subtypep type 'list) :list)
                 ((subtypep type 'string) :string)
                 ((subtypep type 'bit-vector) :bit-vector)
+                ((subtypep type (list 'vector %octet)) :octets)
+                ((subtypep type '(vector double-float)) :doubles)
                 ((subtypep type '(vector t)) :vector)
                 (t (error 'type-error "not a sequence type of one kind" type)))))))
 

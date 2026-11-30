@@ -221,10 +221,12 @@ fn the_encoding_is_stable() {
     // number moves whenever a symbol grows a slot. It went from 6 to 7
     // when symbols gained `HOME` for the keyword namespace — another
     // format change, caught here rather than in a mysteriously wrong
-    // image six months from now.
+    // image six months from now. And from 7 to 8 when they gained `CELL`,
+    // each process's value cell for a special variable (#175).
     assert_eq!(Value::NIL.bits(), 0b011);
-    assert_eq!(Value::T.bits(), (7 << 3) | 0b011);
+    assert_eq!(Value::T.bits(), (8 << 3) | 0b011);
     assert_eq!(Value::UNBOUND.bits(), (2 << 8) | 0b101);
+    assert_eq!(Value::NO_CELL.bits(), (3 << 8) | 0b101);
     assert_eq!(Value::character('A').bits(), (65 << 8) | (1 << 3) | 0b101);
     assert_eq!(Value::fixnum(1).unwrap().bits(), 2);
     assert_eq!(Value::fixnum(-1).unwrap().bits(), u64::MAX - 1);

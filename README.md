@@ -445,3 +445,10 @@ actually says.
 
 MIT. See [`LICENSE`](LICENSE). The brand assets in `assets/` are covered by the
 same licence.
+
+`lisp/library/loop.lisp` is a port of MIT LOOP, taken from SBCL. Portions of
+LOOP are Copyright (c) 1986 by the Massachusetts Institute of Technology, and
+portions are Copyright (c) 1989, 1990, 1991, 1992 by Symbolics, Inc. Copying
+and distribution of that file is by permission of M.I.T. and of Symbolics,
+under the notices at its head, which allow use, copying, modification and
+distribution without fee; SBCL's changes to it are in the public domain.

@@ -18,7 +18,7 @@ structure-accessor 15
 make-instance 1468
 make-instance-10-slots 2899
 make-structure 26
-make-text-record 7827
+make-text-record 7837
 class-of-instance 16
 class-of-structure 52
 typep-class 361
@@ -32,5 +32,5 @@ position-in-string 1160
 format-number 3221
 prin1-symbol 4132
 intern-found 2537
-vector-push-extend 46173
+vector-push-extend 44881
 extend-text-40 4158

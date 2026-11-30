@@ -36,11 +36,15 @@ pub(crate) struct Scalars {
     /// The running process (#34), appended for the same reason. Format
     /// version 10.
     pub process: u64,
+    /// The running process's bindings vector, and how many special
+    /// variables have a cell index (#175). Format version 12.
+    pub bindings: u64,
+    pub cell_count: u64,
 }
 
 impl Scalars {
     /// How many `u64`s a `Scalars` occupies in an image header.
-    pub const WORDS: usize = 20;
+    pub const WORDS: usize = 22;
 
     /// In the order they are written. Changing this order changes the format.
     pub fn to_words(self) -> [u64; Scalars::WORDS] {
@@ -65,6 +69,8 @@ impl Scalars {
             self.static_end,
             self.request,
             self.process,
+            self.bindings,
+            self.cell_count,
         ]
     }
 
@@ -91,6 +97,8 @@ impl Scalars {
             static_end: w[17],
             request: w[18],
             process: w[19],
+            bindings: w[20],
+            cell_count: w[21],
         }
     }
 }
@@ -119,6 +127,8 @@ impl Heap {
             operands: s.operands,
             request: s.request,
             process: s.process,
+            bindings: s.bindings,
+            cell_count: s.cell_count,
             pc: s.pc as u64,
             sp: s.sp as u64,
             fp: s.fp as u64,
@@ -169,6 +179,7 @@ impl Heap {
                 operands: s.operands,
                 request: s.request,
                 process: s.process,
+                bindings: s.bindings,
                 symbol_cache: Value::NIL.bits(),
                 symbol_index: Value::NIL.bits(),
                 pc: s.pc as usize,
@@ -193,6 +204,7 @@ impl Heap {
                 live_after: 0,
                 sequence: s.sequence,
                 gensym_counter: s.gensym_counter,
+                cell_count: s.cell_count,
                 static_end: s.static_end as usize,
                 dynamic_start: s.static_end as usize,
             },

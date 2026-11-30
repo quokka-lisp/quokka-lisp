@@ -128,6 +128,9 @@
           steps = Math.min(5_000_000, Math.max(1000, Math.round(steps * scale)));
           // A timer, so the browser paints and takes input between slices.
           setTimeout(pump, 0);
+        } else if (vm.busy() && vm.next_timer() >= 0) {
+          // The line sleeps on a timer (#147): run it again when it is due.
+          setTimeout(pump, vm.next_timer());
         } else {
           snapshot = vm.save();
           stop.disabled = true;

@@ -140,6 +140,12 @@
 - [Editing a form in the browser](part-12-display/99-editing-a-form-in-the-browser.md)
 - [Drawing](part-12-display/100-drawing.md)
 
+# Part XIII · Presentations and commands
+
+- [Waiting that parks](part-13-presentations/101-waiting-that-parks.md)
+- [A value cell for each process](part-13-presentations/102-a-value-cell-for-each-process.md)
+- [Bytes and doubles](part-13-presentations/103-bytes-and-doubles.md)
+
 # Looking ahead
 
 - [The environment, on paper](looking-ahead/the-environment-on-paper.md)

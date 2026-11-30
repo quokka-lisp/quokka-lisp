@@ -251,6 +251,10 @@ impl<'a, 'h> Vm<'a, 'h> {
         // process was running when the last one ended is put away first,
         // with its registers, and the main process's are the ones replaced.
         crate::process::focus_main(mc);
+        // A computation given up while it waited leaves its waiting behind.
+        if let Some(main) = crate::process::main(mc) {
+            crate::process::stop_waiting(mc, main);
+        }
         // Whatever was in progress is being discarded, and if it had special
         // variables bound — a computation its driver gave up on — their old
         // values come back now, before its stack is thrown away (#40).
@@ -967,6 +971,8 @@ impl<'a, 'h> Vm<'a, 'h> {
             Some("%DISPLAY")
         } else if index == primitives::index(primitives::Prim::AwaitEvent) {
             Some("%AWAIT-EVENT")
+        } else if index == primitives::index(primitives::Prim::CurrentTime) {
+            Some("%CURRENT-TIME")
         } else {
             None
         };
@@ -976,7 +982,7 @@ impl<'a, 'h> Vm<'a, 'h> {
             // the next step picks the answer up (`resume_request`). See
             // `crate::host` for why this is a request and not a call. Each
             // takes a string, but `%await-event`, which takes nothing.
-            let wanted = usize::from(kind != "%AWAIT-EVENT");
+            let wanted = usize::from(kind != "%AWAIT-EVENT" && kind != "%CURRENT-TIME");
             if args.len() != wanted {
                 return Some(self.fail(EvalError::WrongArgumentCount {
                     name: kind,
@@ -1015,6 +1021,9 @@ impl<'a, 'h> Vm<'a, 'h> {
         }
         if index == primitives::index(primitives::Prim::ProcessTerminate) {
             return Some(self.terminate_process(args, tail));
+        }
+        if index == primitives::index(primitives::Prim::ProcessPark) {
+            return Some(self.park(args, tail));
         }
         if index == primitives::index(primitives::Prim::Error) {
             let Some((datum, rest)) = args.split_first() else {
@@ -1124,12 +1133,13 @@ impl<'a, 'h> Vm<'a, 'h> {
 
     /// Bind SYMBOL dynamically to VALUE: a record holding its old value,
     /// which `UNMARK` and the unwinder put back. `DBIND` and `DBIND-SYMBOL`.
+    /// The value goes into the running process's own cell for the symbol
+    /// (`crate::binding`, #175), and the record keeps what that cell held.
     fn bind_special(&mut self, symbol: Value<'h>, value: Value<'h>) {
-        let old = self.mc.slot(symbol, crate::heap::symbol::VALUE);
         self.push_mark(mark::SPECIAL, symbol, 0);
+        let old = crate::binding::bind(self.mc, symbol, value);
         let at = self.mc.mp();
         self.mc.stack_set(at + mark::SAVED, old);
-        self.mc.set_slot(symbol, crate::heap::symbol::VALUE, value);
     }
 
     /// Push a record, remembering where to carry on if an unwind finds it.
@@ -1776,7 +1786,7 @@ impl<'a, 'h> Vm<'a, 'h> {
         if self.mark_slot(at, mark::KIND).as_fixnum() == Some(mark::SPECIAL) {
             let symbol = self.mark_slot(at, mark::DATUM);
             let old = self.mark_slot(at, mark::SAVED);
-            self.mc.set_slot(symbol, crate::heap::symbol::VALUE, old);
+            crate::binding::unbind(self.mc, symbol, old);
         }
     }
 
@@ -1950,7 +1960,7 @@ impl Vm<'_, '_> {
             }
             Op::Gref => match self.symbol(decoded.a) {
                 Ok(s) => {
-                    let v = self.mc.slot(s, symbol::VALUE);
+                    let v = crate::binding::value(self.mc, s);
                     if v == Value::UNBOUND {
                         let name = self.mc.symbol_name(s);
                         return self.fail_with(EvalError::UnboundVariable(name), Culprit::Name(s));
@@ -1962,7 +1972,7 @@ impl Vm<'_, '_> {
             Op::Gset => match self.symbol(decoded.a) {
                 Ok(s) => {
                     let v = self.pop();
-                    self.mc.set_slot(s, symbol::VALUE, v);
+                    crate::binding::set(self.mc, s, v);
                     self.push_fresh(v);
                 }
                 Err(e) => return self.fail(e),
@@ -2328,6 +2338,10 @@ impl Steppable for Vm<'_, '_> {
         if self.mc.register(Register::Process) == Value::NIL {
             return self.step_here();
         }
+        let running = self.mc.register(Register::Process);
+        if crate::process::parked(self.mc, running) {
+            return self.leave_parked();
+        }
         self.deliver_termination();
         let transition = self.step_here();
         match transition {
@@ -2368,6 +2382,11 @@ impl<'h> Vm<'_, 'h> {
         self.error = None;
         self.halted = false;
         crate::process::end(self.mc, state, result);
+        // Whoever waits for this process to end (`join-thread`) waits for
+        // the process object itself.
+        let ended = self.mc.register(Register::Process);
+        crate::process::stop_waiting(self.mc, ended);
+        crate::process::wake(self.mc, ended);
     }
 
     /// Switch to the next process that can run, and carry on in it. If none
@@ -2377,7 +2396,7 @@ impl<'h> Vm<'_, 'h> {
     fn give_way(&mut self, ended: bool) -> Transition {
         let leaving = self.mc.register(Register::Process);
         let transition = if let Some(next) = crate::process::next_runnable(self.mc) {
-            crate::process::switch_to(self.mc, next);
+            crate::process::resume(self.mc, next);
             // A process that ended just gives way. One that asked the host
             // something ends the slice as well, though another can run: the
             // host answers between slices, and carrying on here made the
@@ -2395,12 +2414,45 @@ impl<'h> Vm<'_, 'h> {
             if ended {
                 crate::process::focus_main(self.mc);
             }
-            Transition::Block
+            // Nothing else can run. If someone waits on the host, the host
+            // must answer; if not, the main process is parked, and the next
+            // step finds out whether that is a deadlock (`leave_parked`).
+            if crate::process::host_is_asked(self.mc) {
+                Transition::Block
+            } else {
+                Transition::Continue
+            }
         };
         if ended {
             crate::process::unlink(self.mc, leaving);
         }
         transition
+    }
+
+    /// The running process is parked (#147): let another run. If none can
+    /// and someone waits on the host, the machine blocks for the host to
+    /// answer. If none can and nobody waits on the host, every process is
+    /// parked waiting for another, and none will ever be woken: a
+    /// **deadlock**. The main process is then woken with `:deadlock`, which
+    /// its wait signals as an error, so the person sees what happened rather
+    /// than a world that stopped. A deadlock among background threads while
+    /// the main process waits on the host — for the next event, say — is
+    /// not found: an event may yet wake one of them.
+    fn leave_parked(&mut self) -> Transition {
+        if let Some(next) = crate::process::next_runnable(self.mc) {
+            crate::process::resume(self.mc, next);
+            return Transition::Continue;
+        }
+        if crate::process::host_is_asked(self.mc) {
+            return Transition::Block;
+        }
+        let Some(main) = crate::process::main(self.mc) else {
+            return Transition::Block;
+        };
+        let deadlock = self.mc.intern_keyword("DEADLOCK");
+        crate::process::give_wake_up(self.mc, main, deadlock);
+        crate::process::resume(self.mc, main);
+        Transition::Continue
     }
 
     /// Let the next process that can run have a turn, if one can: the end
@@ -2410,7 +2462,7 @@ impl<'h> Vm<'_, 'h> {
             return;
         }
         if let Some(next) = crate::process::next_runnable(self.mc) {
-            crate::process::switch_to(self.mc, next);
+            crate::process::resume(self.mc, next);
         }
     }
 
@@ -2442,12 +2494,7 @@ impl<'h> Vm<'_, 'h> {
             // request is answered with nothing, not dropped, because it may
             // not be safe to end yet and it then carries on from the call
             // (`host::withdraw`).
-            self.mc
-                .set_slot(target, crate::process::TERMINATE, Value::T);
-            if target != self.mc.register(Register::Process) {
-                let request = self.mc.slot(target, crate::process::REQUEST);
-                crate::host::withdraw(self.mc, request);
-            }
+            crate::process::tell_to_end(self.mc, target);
         }
         let answer = if told { Value::T } else { Value::NIL };
         if tail {
@@ -2482,7 +2529,7 @@ impl<'h> Vm<'_, 'h> {
         let deferred = self
             .mc
             .cached_symbol(crate::heap::symbol_cache::INTERRUPTS_DEFERRED, DEFERRED);
-        let value = self.mc.slot(deferred, crate::heap::symbol::VALUE);
+        let value = crate::binding::value(self.mc, deferred);
         if value != Value::NIL && value != Value::UNBOUND {
             return;
         }
@@ -2518,6 +2565,58 @@ impl<'h> Vm<'_, 'h> {
             at = prev;
         }
         false
+    }
+
+    /// `(%process-park [deadline])`: wait to be woken (#147).
+    ///
+    /// A process that has a wake-up already spends it and goes on at once,
+    /// answering it: `t`, or `:deadlock`. Otherwise it parks, and answers
+    /// nil when it runs again; the scheduler passes it over until another
+    /// process wakes it (`Vm::step`, `leave_parked`). With DEADLINE, a time
+    /// in the host's milliseconds (`%current-time`), it asks the host to
+    /// wake it then instead, a `%TIMER` request, and answers the host's
+    /// reply: a string when the time has come, nil when a wake-up came
+    /// first and gave up the request (`process::give_wake_up`).
+    ///
+    /// Its caller tests again, whatever it answers, whether what it waits
+    /// for has happened: a wake-up says only that it may have.
+    fn park(&mut self, args: &[Value<'h>], tail: bool) -> Transition {
+        if args.len() > 1 {
+            return self.fail(EvalError::WrongArgumentCount {
+                name: "%PROCESS-PARK",
+                wanted: 1,
+                got: args.len(),
+            });
+        }
+        if let Some(deadline) = args.first() {
+            if !matches!(deadline.as_fixnum(), Some(n) if n >= 0) {
+                return self.fail(EvalError::WrongType {
+                    name: "%PROCESS-PARK",
+                    wanted: "a time in milliseconds, a fixnum",
+                });
+            }
+        }
+        let me = crate::process::current(self.mc);
+        let wake = self.mc.slot(me, crate::process::WAKE);
+        let answer = if wake != Value::NIL {
+            self.mc.set_slot(me, crate::process::WAKE, Value::NIL);
+            wake
+        } else if let Some(&deadline) = args.first() {
+            let request = crate::host::make_request(self.mc, "%TIMER", deadline, tail);
+            self.mc.set_register(Register::Request, request);
+            return Transition::Block;
+        } else {
+            // Parked from the next step on, which gives way.
+            self.mc.set_slot(me, crate::process::PARKED, Value::T);
+            Value::NIL
+        };
+        if tail {
+            self.mc.set_register(Register::Values, Value::UNBOUND);
+            self.do_return(answer)
+        } else {
+            self.push_fresh(answer);
+            Transition::Continue
+        }
     }
 
     /// `(%process-yield)`: let the next process that can run have its turn
@@ -2606,7 +2705,10 @@ fn drive(
             // which only ever asks still reaches the budget.
             Status::Blocked { steps } => {
                 spent += steps.max(1);
-                if !answer(heap, host, &mut spent) {
+                // A process that asked for something not due yet — a timer —
+                // ends the slice like any request (#174), and the others go
+                // on running; only when nothing can run is there nothing to do.
+                if !answer(heap, host, &mut spent) && !can_run(heap) {
                     return Err(EvalError::Blocked);
                 }
             }
@@ -2634,9 +2736,7 @@ pub fn end_background_processes(heap: &mut crate::heap::Heap) {
             if mc.slot(process, crate::process::MAIN) == Value::NIL
                 && crate::process::alive(mc, process)
             {
-                mc.set_slot(process, crate::process::TERMINATE, Value::T);
-                let request = mc.slot(process, crate::process::REQUEST);
-                crate::host::withdraw(mc, request);
+                crate::process::tell_to_end(mc, process);
             }
         }
     });
@@ -2669,6 +2769,8 @@ fn wind_down(
     let told = heap.mutate(|mc| match crate::process::main(mc) {
         Some(main) => {
             mc.set_slot(main, crate::process::TERMINATE, Value::T);
+            // Parked, it would never run to end (#147).
+            crate::process::give_wake_up(mc, main, Value::T);
             true
         }
         None => false,
@@ -2720,17 +2822,26 @@ fn wind_down(
 /// failed, so without this it would run out mid-session. Only a line: the
 /// end of the input renews nothing, or a program reading it in a loop could
 /// never be stopped.
+///
+/// A timer is answered once its time has come; if nothing else can be
+/// answered and nothing can run, the host waits for the first (#147).
 fn answer(heap: &mut crate::heap::Heap, host: &mut dyn crate::host::Host, spent: &mut u64) -> bool {
-    if let Some(crate::host::Request::ReadConsole(prompt)) = crate::host::pending(heap) {
-        let mains = heap.mutate(|mc| crate::process::main_is_asking(mc));
-        let line = host.read_line(&prompt);
-        if line.is_some() && mains {
-            *spent = 0;
+    let now = host.now();
+    if let Some((at, request)) = crate::host::next_due(heap, now) {
+        if let crate::host::Request::ReadConsole(prompt) = &request {
+            let mains = crate::host::is_mains(heap, at);
+            let line = host.read_line(prompt);
+            if line.is_some() && mains {
+                *spent = 0;
+            }
+            return crate::host::reply_in_order(heap, at, Ok(line));
         }
-        crate::host::complete_line(heap, line)
-    } else {
-        crate::host::serve(heap, host)
+        return crate::host::serve_request(heap, host, at, request);
     }
+    if can_run(heap) {
+        return false;
+    }
+    crate::host::serve_timer(heap, host)
 }
 
 /// Call the global function `name` with one argument — whatever is in the
@@ -2799,8 +2910,8 @@ pub fn handler_marks<'h>(
         Some(n) if n >= 0 => n as usize,
         _ => usize::MAX,
     };
-    let mut cluster = mc.slot(clusters, symbol::VALUE);
-    let mut floor_value = mc.slot(floor, symbol::VALUE);
+    let mut cluster = crate::binding::value(mc, clusters);
+    let mut floor_value = crate::binding::value(mc, floor);
     let mut hidden_from = usize::MAX;
     let mut found: Vec<(i64, usize, Value<'h>)> = Vec::new();
     let mut at = mc.mp();
@@ -2815,12 +2926,12 @@ pub fn handler_marks<'h>(
                     if visible && cluster != Value::UNBOUND {
                         found.push((1, at, cluster));
                     }
-                    cluster = saved;
+                    cluster = crate::binding::outer(mc, clusters, saved);
                 } else if bound == floor {
                     if visible && place(floor_value) != usize::MAX {
                         hidden_from = place(floor_value);
                     }
-                    floor_value = saved;
+                    floor_value = crate::binding::outer(mc, floor, saved);
                 }
             }
             _ => {}

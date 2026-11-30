@@ -43,23 +43,34 @@
 ;;; implementation *upgrade* any other element type to `t` (15.1.2.1), as
 ;;; SBCL does for most. Element type `nil` is its own kind (#77): an array
 ;;; that can hold nothing. CLHS 15.1.2.2 makes it a string; SBCL does not,
-;;; and neither does Quokka (`array.rs` says more).
+;;; and neither does Quokka (`array.rs` says more). Bytes and doubles are
+;;; kept packed (#153): pictures, sounds and files are made of the one, and
+;;; drawing and signals of the other.
+;;;
+;;; The upgraded type `(unsigned-byte 8)` is always this one list, so that
+;;; the type algebra can compare element types with `eq`.
+(defvar %octet '(unsigned-byte 8))
+
 (defun %element-kind (type)
   (cond ((null type) :nil)
         ((member type '(character base-char standard-char extended-char)) :character)
         ((or (eq type 'bit) (equal type '(unsigned-byte 1)) (equal type '(integer 0 1))
              (equal type '(mod 2)))
          :bit)
+        ((or (equal type %octet) (equal type '(integer 0 255)) (equal type '(mod 256))) :octet)
+        ((member type '(double-float single-float short-float long-float float)) :double)
         (t :t)))
 
 (defun upgraded-array-element-type (type &optional environment)
   environment
   (let ((kind (%element-kind type)))
-    (cond ((eq kind :character) 'character) ((eq kind :bit) 'bit) ((eq kind :nil) nil) (t t))))
+    (cond ((eq kind :character) 'character) ((eq kind :bit) 'bit) ((eq kind :nil) nil)
+          ((eq kind :octet) %octet) ((eq kind :double) 'double-float) (t t))))
 
 (defun array-element-type (array)
   (let ((kind (%array-kind (%storage (%check-array array)))))
-    (cond ((eql kind 2) 'character) ((eql kind 3) 'bit) ((eql kind 5) nil) (t t))))
+    (cond ((eql kind 1) t) ((eql kind 2) 'character) ((eql kind 3) 'bit) ((eql kind 5) nil)
+          ((eql kind 6) %octet) ((eql kind 7) 'double-float) (t t))))
 
 ;;; ------------------------------------------------------------------------
 ;;; Dimensions
@@ -125,7 +136,8 @@
 
 ;;; A fresh simple array of N elements of KIND, each INITIAL if one is given.
 (defun %make-simple (kind n initial initial-p)
-  (cond ((eq kind :nil)
+  (cond ((eq kind :t) (%make-vector n initial))
+        ((eq kind :nil)
          (if (and initial-p (> n 0))
              (error 'type-error "an array of element type nil holds no element" initial))
          (%make-nil-vector n))
@@ -136,6 +148,11 @@
            (if (and initial-p (not (eql initial 0)))
                (dotimes (i n) (setf (aref bits i) initial)))
            bits))
+        ((or (eq kind :octet) (eq kind :double))
+         (let ((packed (if (eq kind :octet) (%make-byte-vector n) (%make-double-vector n))))
+           (if initial-p
+               (dotimes (i n) (%set-aref packed i initial)))
+           packed))
         (t (%make-vector n initial))))
 
 ;;; Fill SIMPLE, in row-major order, from CONTENTS: nested sequences as deep

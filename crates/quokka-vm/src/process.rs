@@ -26,10 +26,9 @@
 //! finishes. What a program does with processes — threads, locks, waiting —
 //! is Lisp (`lisp/library/threads.lisp`).
 
-use crate::heap::{symbol, Mutation, ObjectType, Register};
+use crate::heap::{Mutation, ObjectType, Register};
 use crate::host::request;
 use crate::value::Value;
-use crate::vm::mark;
 
 /// Whether the process can run: `ALIVE`, or how it ended.
 pub const STATE: usize = 0;
@@ -67,8 +66,24 @@ pub const MP: usize = 15;
 /// `%process-terminate` asks, and the machine acts at the process's next
 /// step at which ending is safe (`Vm::step`).
 pub const TERMINATE: usize = 16;
+/// The `Bindings` register: the process's own value cells for the special
+/// variables it has bound (#175, `crate::binding`).
+pub const BINDINGS: usize = 17;
+/// What the process waits for (#147): the object some other process will
+/// name to `%process-wake` when what it waits for may have happened, or
+/// `nil` when it waits for nothing.
+pub const WAIT: usize = 18;
+/// The **wake-up**, kept until the process next parks: `nil`, `t` when
+/// another process woke it, or `:deadlock` when the machine found every
+/// process parked and woke the main one to say so. A wake-up that arrives
+/// before the process has parked is not lost: it makes the next park
+/// return at once. This is the *permit* of Java's `LockSupport.park`.
+pub const WAKE: usize = 19;
+/// `t` while the process is parked: it has nothing to do until it is woken,
+/// and the scheduler passes it over.
+pub const PARKED: usize = 20;
 /// How many slots.
-pub const SLOTS: usize = 17;
+pub const SLOTS: usize = 21;
 
 /// Running, or able to run.
 pub const ALIVE: i64 = 0;
@@ -190,15 +205,100 @@ fn waits<'h>(mc: &Mutation<'h>, record: Value<'h>) -> bool {
         && mc.symbol_is(mc.slot(record, request::STATE), request::WAITING)
 }
 
-/// Can P run now: alive, and not waiting for the host?
+/// Can P run now: alive, not waiting for the host, and not parked?
 pub fn runnable<'h>(mc: &Mutation<'h>, p: Value<'h>) -> bool {
-    alive(mc, p) && waiting(mc, p).is_none()
+    alive(mc, p) && waiting(mc, p).is_none() && !parked(mc, p)
+}
+
+/// Is P parked, waiting for another process to wake it (#147)? A process
+/// that has been woken is not, though it has not run since.
+pub fn parked<'h>(mc: &Mutation<'h>, p: Value<'h>) -> bool {
+    mc.slot(p, PARKED) != Value::NIL && mc.slot(p, WAKE) == Value::NIL
 }
 
 /// The first process after the running one, round the ring, that can run;
 /// `None` if no other can.
 pub fn next_runnable<'h>(mc: &Mutation<'h>) -> Option<Value<'h>> {
     ring(mc).into_iter().skip(1).find(|p| runnable(mc, *p))
+}
+
+/// Switch to P because the scheduler chose it: it can run, and if it was
+/// parked it has been woken, so it is parked no longer. A host's switch to
+/// the main process (`focus_main`) is not a choice, and leaves it parked.
+pub fn resume<'h>(mc: &mut Mutation<'h>, p: Value<'h>) {
+    switch_to(mc, p);
+    mc.set_slot(p, PARKED, Value::NIL);
+}
+
+/// P begins to wait for OBJECT (#147): any wake-up it had is spent, and from
+/// now on a `wake` of OBJECT wakes it. It goes on running, to test whether
+/// what it waits for has already happened, and parks if it has not.
+/// Waiting begins *before* the test, so that whatever happens after the
+/// test cannot be missed.
+pub fn wait_for<'h>(mc: &mut Mutation<'h>, p: Value<'h>, object: Value<'h>) {
+    mc.set_slot(p, WAIT, object);
+    mc.set_slot(p, WAKE, Value::NIL);
+}
+
+/// P waits for nothing any more.
+pub fn stop_waiting<'h>(mc: &mut Mutation<'h>, p: Value<'h>) {
+    mc.set_slot(p, WAIT, Value::NIL);
+    mc.set_slot(p, WAKE, Value::NIL);
+    mc.set_slot(p, PARKED, Value::NIL);
+}
+
+/// Give P a wake-up, if it has none: it runs again if it was parked, and its
+/// next park returns at once if it was not. A process sleeping on the host's
+/// timer is given up sleeping (`host::withdraw`).
+pub fn give_wake_up<'h>(mc: &mut Mutation<'h>, p: Value<'h>, why: Value<'h>) {
+    if mc.slot(p, WAKE) == Value::NIL {
+        mc.set_slot(p, WAKE, why);
+    }
+    let record = if p == mc.register(Register::Process) {
+        mc.register(Register::Request)
+    } else {
+        mc.slot(p, REQUEST)
+    };
+    if waits(mc, record) && mc.symbol_is(mc.slot(record, request::KIND), "%TIMER") {
+        crate::host::withdraw(mc, record);
+    }
+}
+
+/// Wake every process waiting for OBJECT, and answer how many there were.
+///
+/// A walk of the ring, as choosing the next process to run is: one step
+/// whose length grows with the number of processes, not with anything a
+/// program can make grow faster. Every waiter is woken and tests again
+/// whether what it waits for has happened (a *broadcast*, in the language
+/// of condition variables): waking only one is cheaper, but a woken waiter
+/// ended before it could act would take the wake-up with it, and the
+/// others would wait for ever.
+pub fn wake<'h>(mc: &mut Mutation<'h>, object: Value<'h>) -> usize {
+    let mut woken = 0;
+    for p in ring(mc) {
+        if alive(mc, p) && mc.slot(p, WAIT) == object && mc.slot(p, WAIT) != Value::NIL {
+            give_wake_up(mc, p, Value::T);
+            woken += 1;
+        }
+    }
+    woken
+}
+
+/// Tell P to end (#34): at its next step at which that is safe it unwinds
+/// to its base. If it was waiting — parked, on a timer, or on any other
+/// host request — it is given up waiting, so that it runs again and can.
+pub fn tell_to_end<'h>(mc: &mut Mutation<'h>, p: Value<'h>) {
+    mc.set_slot(p, TERMINATE, Value::T);
+    give_wake_up(mc, p, Value::T);
+    if p != mc.register(Register::Process) {
+        let record = mc.slot(p, REQUEST);
+        crate::host::withdraw(mc, record);
+    }
+}
+
+/// Is any process waiting for the host?
+pub fn host_is_asked(mc: &Mutation<'_>) -> bool {
+    waiting_request(mc).is_some()
 }
 
 /// A request some process is waiting on, for the host to answer: the
@@ -210,6 +310,29 @@ pub fn waiting_request<'h>(mc: &Mutation<'h>) -> Option<Value<'h>> {
         return waits(mc, running).then_some(running);
     }
     ring(mc).into_iter().find_map(|p| waiting(mc, p))
+}
+
+/// Every request a process is waiting on, the running process's first, then
+/// round the ring: the order the host answers them in when it can answer
+/// any ([`crate::host::next_due`]).
+pub fn waiting_requests_in_ring_order<'h>(mc: &Mutation<'h>) -> Vec<Value<'h>> {
+    if !is(mc, mc.register(Register::Process)) {
+        let running = mc.register(Register::Request);
+        return if waits(mc, running) {
+            vec![running]
+        } else {
+            Vec::new()
+        };
+    }
+    ring(mc)
+        .into_iter()
+        .filter_map(|p| waiting(mc, p))
+        .collect()
+}
+
+/// The request P is waiting on, if the host has not answered it.
+pub fn request_of<'h>(mc: &Mutation<'h>, p: Value<'h>) -> Option<Value<'h>> {
+    waiting(mc, p)
 }
 
 /// Can some process run now? With no processes, whether the one computation
@@ -248,30 +371,18 @@ pub fn waiting_requests<'h>(mc: &Mutation<'h>) -> Vec<Value<'h>> {
         .collect()
 }
 
-/// Is the request the host will answer next the main process's, or the only
-/// computation's when there are no processes? Only a line the person typed
-/// for the main process renews the host's step budget (`vm::answer`): a
-/// background thread reading lines must not keep a runaway form alive.
-pub fn main_is_asking(mc: &Mutation<'_>) -> bool {
-    match main(mc) {
-        None => true,
-        Some(main) => waiting(mc, main).is_some() && waiting(mc, main) == waiting_request(mc),
-    }
-}
-
 /// Make P the running process, if it is not already: the running one's
-/// bindings swapped out and its registers stored, P's registers loaded and
-/// its bindings swapped in.
+/// registers stored, P's loaded. Its special bindings come with them, in
+/// its bindings vector (#175): a switch costs the same however many
+/// bindings either process has open.
 pub fn switch_to<'h>(mc: &mut Mutation<'h>, p: Value<'h>) {
     let running = mc.register(Register::Process);
     if running == p || !is(mc, running) || !is(mc, p) {
         return;
     }
-    swap_bindings(mc, false);
     save(mc, running);
     load(mc, p);
     mc.set_register(Register::Process, p);
-    swap_bindings(mc, true);
 }
 
 /// Make the main process the running one: what a host call runs in.
@@ -291,6 +402,7 @@ fn save<'h>(mc: &mut Mutation<'h>, p: Value<'h>) {
         (FUNCTION, mc.register(Register::Function)),
         (OPERANDS, mc.register(Register::Operands)),
         (REQUEST, mc.register(Register::Request)),
+        (BINDINGS, mc.register(Register::Bindings)),
         (PC, fixnum(mc.pc() as i64)),
         (SP, fixnum(mc.sp() as i64)),
         (FP, fixnum(mc.fp() as i64)),
@@ -318,6 +430,7 @@ fn load<'h>(mc: &mut Mutation<'h>, p: Value<'h>) {
         (FUNCTION, Register::Function),
         (OPERANDS, Register::Operands),
         (REQUEST, Register::Request),
+        (BINDINGS, Register::Bindings),
     ] {
         let v = mc.slot(p, slot);
         mc.set_register(register, v);
@@ -330,44 +443,6 @@ fn load<'h>(mc: &mut Mutation<'h>, p: Value<'h>) {
     mc.set_sp(if sp == usize::MAX { 0 } else { sp });
     mc.set_fp(if fp == usize::MAX { 0 } else { fp });
     mc.set_mp(mp);
-}
-
-/// Exchange each special binding's value in the running process's records
-/// with its symbol's: from the innermost record outwards when the process
-/// is leaving (INWARD false), from the outermost inwards when it arrives.
-fn swap_bindings(mc: &mut Mutation<'_>, inward: bool) {
-    let stack = mc.register(Register::Operands);
-    if !stack.is_object() || mc.header(stack).object_type != ObjectType::Vector {
-        return;
-    }
-    let slots = mc.header(stack).slots;
-    let mut records = Vec::new();
-    let mut at = mc.mp();
-    // Each record's PREV is below it, which `Heap::verify` cannot see but
-    // every push makes true; a chain that does not go down is not followed.
-    while at != usize::MAX && at + mark::SIZE <= slots {
-        if mc.slot(stack, at + mark::KIND).as_fixnum() == Some(mark::SPECIAL) {
-            records.push(at);
-        }
-        let prev = index(mc.slot(stack, at + mark::PREV));
-        if prev != usize::MAX && prev >= at {
-            break;
-        }
-        at = prev;
-    }
-    if inward {
-        records.reverse();
-    }
-    for at in records {
-        let symbol = mc.slot(stack, at + mark::DATUM);
-        if !mc.is_symbol(symbol) {
-            continue;
-        }
-        let kept = mc.slot(stack, at + mark::SAVED);
-        let now = mc.slot(symbol, symbol::VALUE);
-        mc.set_slot(symbol, symbol::VALUE, kept);
-        mc.set_slot(stack, at + mark::SAVED, now);
-    }
 }
 
 /// Take P, which has ended and is not running, out of the ring: a process
@@ -404,6 +479,7 @@ pub fn end<'h>(mc: &mut Mutation<'h>, state: i64, result: Value<'h>) {
     mc.set_register(Register::Function, Value::NIL);
     mc.set_register(Register::Value, Value::NIL);
     mc.set_register(Register::Values, Value::UNBOUND);
+    mc.set_register(Register::Bindings, Value::NIL);
     mc.set_sp(0);
     mc.set_fp(0);
     mc.set_mp(usize::MAX);

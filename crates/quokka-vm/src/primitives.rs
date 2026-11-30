@@ -230,6 +230,13 @@ pub enum Prim {
     AwaitEvent = 170,
     FrameCallee = 171,
     WriteErrorConsole = 172,
+    ProcessWait = 173,
+    ProcessStopWaiting = 174,
+    ProcessWake = 175,
+    ProcessPark = 176,
+    CurrentTime = 177,
+    MakeByteVector = 178,
+    MakeDoubleVector = 179,
 }
 
 impl Prim {
@@ -804,6 +811,36 @@ const TABLE: &[(Prim, &str, Arity)] = &[
         "%WRITE-ERROR-CONSOLE",
         Arity::Exactly(1),
     ),
+    // ---- waiting (phase 5 step B, #147) ----------------------------------
+    //
+    // A process that waits for something another process will do parks in
+    // the scheduler instead of polling (`crate::process`): it says what it
+    // waits for, tests whether that has happened, and parks if not; whoever
+    // makes it happen wakes every process waiting for that object. Parking
+    // changes which process runs, so it is intercepted; with a deadline it
+    // also asks the host to wake it then, a `%TIMER` request. The machine
+    // has no clock and never will (`docs/processes.md`): the time is
+    // something the host is asked, `%current-time`, in milliseconds.
+    (Prim::ProcessWait, "%PROCESS-WAIT", Arity::Exactly(1)),
+    (
+        Prim::ProcessStopWaiting,
+        "%PROCESS-STOP-WAITING",
+        Arity::Exactly(0),
+    ),
+    (Prim::ProcessWake, "%PROCESS-WAKE", Arity::Exactly(1)),
+    (Prim::ProcessPark, "%PROCESS-PARK", Arity::AtLeast(0)),
+    (Prim::CurrentTime, "%CURRENT-TIME", Arity::Exactly(0)),
+    // ---- packed arrays (phase 5 step B, #153) ----------------------------
+    //
+    // Vectors of `(unsigned-byte 8)` and of `double-float`, kept packed as
+    // SBCL keeps them (`crate::array`): `make-array` makes them by these
+    // when the element type upgrades to one of the two.
+    (Prim::MakeByteVector, "%MAKE-BYTE-VECTOR", Arity::Exactly(1)),
+    (
+        Prim::MakeDoubleVector,
+        "%MAKE-DOUBLE-VECTOR",
+        Arity::Exactly(1),
+    ),
 ];
 
 /// The Lisp function an arithmetic primitive hands over to when its fixnum
@@ -1049,10 +1086,26 @@ pub fn call_slice<'h>(
             operator: "%UNWIND-TO-HANDLER",
             detail: "is intercepted by the machine and should never be called here",
         }),
-        Prim::ProcessYield | Prim::ProcessTerminate => Err(EvalError::Fault {
-            operator: name,
-            detail: "is intercepted by the machine and should never be called here",
-        }),
+        Prim::ProcessWait => {
+            let p = crate::process::current(mc);
+            crate::process::wait_for(mc, p, args[0]);
+            Ok(Value::NIL)
+        }
+        Prim::ProcessStopWaiting => {
+            let p = crate::process::current(mc);
+            crate::process::stop_waiting(mc, p);
+            Ok(Value::NIL)
+        }
+        Prim::ProcessWake => {
+            let woken = crate::process::wake(mc, args[0]);
+            Ok(Value::fixnum(woken as i64).expect("a count of processes is a fixnum"))
+        }
+        Prim::ProcessYield | Prim::ProcessTerminate | Prim::ProcessPark | Prim::CurrentTime => {
+            Err(EvalError::Fault {
+                operator: name,
+                detail: "is intercepted by the machine and should never be called here",
+            })
+        }
         Prim::MakeProcess => make_process(mc, args[0]),
         Prim::CurrentProcess => Ok(crate::process::current(mc)),
         Prim::ProcessState => {
@@ -1400,6 +1453,8 @@ pub fn call_slice<'h>(
         }
         Prim::MakeBitVector => crate::array::make_bits(mc, args[0]),
         Prim::MakeNilVector => crate::array::make_nil_vector(mc, args[0]),
+        Prim::MakeByteVector => crate::array::make_bytes(mc, args[0]),
+        Prim::MakeDoubleVector => crate::array::make_doubles(mc, args[0]),
         Prim::MakeRatio => {
             // Only `%ratio` should call this, with a ratio already in lowest
             // terms — but what the slots hold is trusted by everything that
@@ -1732,7 +1787,7 @@ pub fn call_slice<'h>(
                         "a symbol that is not a constant: nil, t and keywords keep their values",
                 });
             }
-            let value = mc.slot(args[0], symbol::VALUE);
+            let value = crate::binding::value(mc, args[0]);
             match prim {
                 Prim::Boundp => Ok(boolean(value != Value::UNBOUND)),
                 Prim::SymbolValue if value == Value::UNBOUND => {
@@ -1741,11 +1796,11 @@ pub fn call_slice<'h>(
                 }
                 Prim::SymbolValue => Ok(value),
                 Prim::Makunbound => {
-                    mc.set_slot(args[0], symbol::VALUE, Value::UNBOUND);
+                    crate::binding::set(mc, args[0], Value::UNBOUND);
                     Ok(args[0])
                 }
                 _ => {
-                    mc.set_slot(args[0], symbol::VALUE, args[1]);
+                    crate::binding::set(mc, args[0], args[1]);
                     Ok(args[1])
                 }
             }

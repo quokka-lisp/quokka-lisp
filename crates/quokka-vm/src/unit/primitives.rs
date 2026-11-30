@@ -206,7 +206,14 @@ fn the_table_order_is_pinned() {
             "%DISPLAY",
             "%AWAIT-EVENT",
             "%FRAME-CALLEE",
-            "%WRITE-ERROR-CONSOLE"
+            "%WRITE-ERROR-CONSOLE",
+            "%PROCESS-WAIT",
+            "%PROCESS-STOP-WAITING",
+            "%PROCESS-WAKE",
+            "%PROCESS-PARK",
+            "%CURRENT-TIME",
+            "%MAKE-BYTE-VECTOR",
+            "%MAKE-DOUBLE-VECTOR"
         ]
     );
 }

@@ -108,7 +108,14 @@ pub const MAGIC: u64 = u64::from_le_bytes(*b"QUOKKA\0\0");
 /// the running one, appended to the scalars.
 ///
 /// **Version 11** (#34): a process has a slot more, the request to end it.
-pub const FORMAT_VERSION: u64 = 11;
+///
+/// **Version 12** (#147, #175, #153), one batch of changes before anyone
+/// keeps a world: a symbol has a slot more, its cell index, and a process
+/// its bindings vector, with a register and a counter for them in the
+/// scalars (per-process value cells); a process parks on a wait object
+/// (waiting in the scheduler); and two new object types, packed arrays of
+/// bytes and of doubles.
+pub const FORMAT_VERSION: u64 = 12;
 
 /// Words before the heap's own: magic, version, length, checksum, scalars,
 /// and how much machine the image needs.

@@ -112,8 +112,10 @@ pub fn lookup<'h>(mc: &Mutation<'h>, env: Value<'h>, name: Value<'h>) -> Option<
     if let Some((scope, slot)) = find(mc, env, VARIABLE, name) {
         return Some(mc.slot(scope, slot));
     }
-    // Globals live in the symbol's own value cell, which #4 already gave us.
-    let global = mc.slot(name, symbol::VALUE);
+    // Globals live in the symbol's own value cell, which #4 already gave us;
+    // a special variable the running process has bound, in its own cell
+    // (#175), since compiled code that binds one may call the interpreter.
+    let global = crate::binding::value(mc, name);
     if global == Value::UNBOUND {
         None
     } else {
@@ -158,6 +160,6 @@ pub fn assign<'h>(mc: &mut Mutation<'h>, env: Value<'h>, name: Value<'h>, value:
     if let Some((scope, slot)) = find(mc, env, VARIABLE, name) {
         mc.set_slot(scope, slot, value);
     } else {
-        mc.set_slot(name, symbol::VALUE, value);
+        crate::binding::set(mc, name, value);
     }
 }

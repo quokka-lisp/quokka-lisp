@@ -134,14 +134,37 @@ pub trait Host {
         None
     }
 
-    // Note: there is deliberately no `should_yield` or clock method here.
+    /// Answer a [`Request::CurrentTime`]: the time, in milliseconds since
+    /// the Unix epoch (#147). By default there is no clock, and it is
+    /// always the epoch.
+    ///
+    /// This is the only way the time reaches a world. The machine has no
+    /// clock and never will: the core builds for a target that has none
+    /// (rule 2); the same image run for the same steps must give the same
+    /// result (the fixpoint and every step count rest on it); and a world
+    /// saved mid-computation and loaded next week must not hold a stale
+    /// time. So the time is an answer the host gives, like a file's text.
+    fn now(&mut self) -> u64 {
+        0
+    }
+
+    /// Wait until the time, in [`Self::now`]'s milliseconds, is DEADLINE:
+    /// what the driver does when every process is waiting and the first to
+    /// be able to go on is one sleeping on a [`Request::Timer`]. By default
+    /// it returns at once, so a host with no clock lets a sleeping process
+    /// go on as soon as nothing else can run, which is what a test wants.
+    fn sleep_until(&mut self, deadline: u64) {
+        let _ = deadline;
+    }
+
+    // Note: there is deliberately no `should_yield` method here.
     //
     // Rule 4 says the VM must be able to yield, and something has to decide when
     // a slice ends. Three shapes were considered: the VM polling the host, the
     // host setting a wall-clock deadline the VM watches, or the caller passing a
     // step budget. The budget won — see the module docs on `crate::slice` for
-    // the reasoning. It needs nothing from the host, which is why this trait
-    // stays as small as it is.
+    // the reasoning. It needs nothing from the host. The clock above is for
+    // what a program asks, never for when a slice ends.
 }
 
 /// A host that discards output and has no files. Useful in unit tests.
@@ -222,6 +245,16 @@ pub enum Request {
     /// `None`) by a host that will never have one; a host with a screen may
     /// leave it waiting, and answer the others ([`waiting`], [`answer`]).
     AwaitEvent,
+    /// The time, in milliseconds since the Unix epoch. Made by
+    /// `%current-time` (#147). Answered with the number as text.
+    CurrentTime,
+    /// Wake the process when the time, in [`Request::CurrentTime`]'s
+    /// milliseconds, is the deadline given. Made by `%process-park` with a
+    /// deadline: what `sleep` and every wait with a `:timeout` come to.
+    /// Answered with an empty string once the time has come, and not
+    /// before ([`next_due`]); a process woken first gives it up, and the
+    /// host finds it answered (`host::withdraw`).
+    Timer(u64),
 }
 
 /// Make a waiting request record. Called by the VM when it intercepts a
@@ -265,7 +298,14 @@ fn decode<'h>(mc: &Mutation<'h>, record: Value<'h>) -> Option<Request> {
     if mc.symbol_is(kind, "%AWAIT-EVENT") {
         return Some(Request::AwaitEvent);
     }
+    if mc.symbol_is(kind, "%CURRENT-TIME") {
+        return Some(Request::CurrentTime);
+    }
     let argument = mc.slot(record, request::ARGUMENT);
+    if mc.symbol_is(kind, "%TIMER") {
+        let deadline = argument.as_fixnum().and_then(|n| u64::try_from(n).ok())?;
+        return Some(Request::Timer(deadline));
+    }
     // Every other kind takes a string, which the machine checked when it
     // made the request; an image could hold anything (rule 10).
     if !(argument.is_object() && mc.header(argument).object_type.is_string()) {
@@ -401,16 +441,103 @@ pub fn complete_line(heap: &mut Heap, line: Option<String>) -> bool {
     })
 }
 
-/// Answer the pending request through a synchronous [`Host`], if there is one.
-/// Returns whether there was.
+/// Every waiting request, in the order [`pending`] shows them: the running
+/// process's first, then round the ring.
+fn in_order<'h>(mc: &Mutation<'h>) -> Vec<Value<'h>> {
+    crate::process::waiting_requests_in_ring_order(mc)
+        .into_iter()
+        .filter(|record| decode(mc, *record).is_some())
+        .collect()
+}
+
+/// The first request, in the order [`pending`] shows them, that a host can
+/// answer at the time NOW: any request but a [`Request::Timer`] whose time
+/// has not come. With its place, for [`reply_in_order`].
+pub fn next_due(heap: &mut Heap, now: u64) -> Option<(usize, Request)> {
+    heap.mutate(|mc| {
+        in_order(mc)
+            .into_iter()
+            .filter_map(|record| decode(mc, record))
+            .enumerate()
+            .find(|(_, request)| !matches!(request, Request::Timer(t) if *t > now))
+    })
+}
+
+/// The timer whose time comes first, with its place in [`next_due`]'s
+/// order, if any process is sleeping.
+pub fn earliest_timer(heap: &mut Heap) -> Option<(usize, u64)> {
+    heap.mutate(|mc| {
+        in_order(mc)
+            .into_iter()
+            .filter_map(|record| decode(mc, record))
+            .enumerate()
+            .filter_map(|(at, request)| match request {
+                Request::Timer(t) => Some((at, t)),
+                _ => None,
+            })
+            .min_by_key(|(_, t)| *t)
+    })
+}
+
+/// Is the request at place AT in [`next_due`]'s order the main process's,
+/// or the only computation's when there are no processes?
+pub fn is_mains(heap: &mut Heap, at: usize) -> bool {
+    heap.mutate(|mc| {
+        let Some(record) = in_order(mc).get(at).copied() else {
+            return false;
+        };
+        match crate::process::main(mc) {
+            None => true,
+            Some(main) => crate::process::request_of(mc, main) == Some(record),
+        }
+    })
+}
+
+/// Answer the request at place AT in [`next_due`]'s order. Returns whether
+/// there was one.
+pub fn reply_in_order(
+    heap: &mut Heap,
+    at: usize,
+    reply: Result<Option<String>, HostError>,
+) -> bool {
+    heap.mutate(|mc| {
+        let Some(record) = in_order(mc).get(at).copied() else {
+            return false;
+        };
+        fill(mc, record, reply);
+        true
+    })
+}
+
+/// Answer, through a synchronous [`Host`], the first request that can be
+/// answered now ([`next_due`]). Returns whether there was one.
 ///
 /// The whole of what "asynchronous" costs a native host: one call between
 /// slices. The protocol permits the answer to come later; this host simply
-/// has it now.
+/// has it now. A timer is answered only once its time has come, so a
+/// process that sleeps does not hold up the others; when nothing else can
+/// run, [`serve_timer`] waits for it.
 pub fn serve(heap: &mut Heap, host: &mut dyn Host) -> bool {
-    let Some(request) = pending(heap) else {
+    let now = host.now();
+    let Some((at, request)) = next_due(heap, now) else {
         return false;
     };
+    serve_request(heap, host, at, request)
+}
+
+/// Wait for the first timer's time through HOST, and answer it: for when
+/// every process is waiting and the next to go on is one that sleeps.
+/// Returns whether any process was sleeping.
+pub fn serve_timer(heap: &mut Heap, host: &mut dyn Host) -> bool {
+    let Some((at, deadline)) = earliest_timer(heap) else {
+        return false;
+    };
+    host.sleep_until(deadline);
+    reply_in_order(heap, at, Ok(Some(String::new())))
+}
+
+/// Answer REQUEST, at place AT in [`next_due`]'s order, through HOST.
+pub fn serve_request(heap: &mut Heap, host: &mut dyn Host, at: usize, request: Request) -> bool {
     let reply = match request {
         Request::ReadSource(name) => host.read_source(&name),
         Request::WriteConsole(text) => {
@@ -423,7 +550,7 @@ pub fn serve(heap: &mut Heap, host: &mut dyn Host) -> bool {
         }
         Request::ReadConsole(prompt) => {
             let line = host.read_line(&prompt);
-            return complete_line(heap, line);
+            return reply_in_order(heap, at, Ok(line));
         }
         Request::Display(message) => {
             host.display(&message);
@@ -431,8 +558,10 @@ pub fn serve(heap: &mut Heap, host: &mut dyn Host) -> bool {
         }
         Request::AwaitEvent => {
             let event = host.await_event();
-            return complete_line(heap, event);
+            return reply_in_order(heap, at, Ok(event));
         }
+        Request::CurrentTime => Ok(host.now().to_string()),
+        Request::Timer(_) => Ok(String::new()),
     };
-    complete(heap, reply)
+    reply_in_order(heap, at, reply.map(Some))
 }

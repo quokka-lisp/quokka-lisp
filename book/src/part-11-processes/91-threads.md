@@ -36,6 +36,11 @@ scheduler that costs the waiting thread a few steps each time round, which
 is cheap while there are few threads, and needs no machinery for putting a
 process to sleep and waking it.
 
+*Later:* it cost 150 to 650 steps a turn, charged to whatever form was
+running, and a world with a waiting thread in it was never idle. Since
+phase 5 a waiting thread parks in the scheduler until it is woken
+(chapter 101), and the `grab-mutex` below waits that way.
+
 ## A thread's base
 
 Every thread starts in the same function, which sets up what a thread needs

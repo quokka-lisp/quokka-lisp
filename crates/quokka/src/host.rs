@@ -50,6 +50,24 @@ impl Host for NativeHost {
         }
     }
 
+    /// The computer's clock, for a world that asks the time (#147): in
+    /// milliseconds since the Unix epoch, which is what its timers are set
+    /// by.
+    fn now(&mut self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64)
+    }
+
+    /// Every process is waiting, and the first that can go on is asleep:
+    /// wait with it. Between slices, so no step budget is held up.
+    fn sleep_until(&mut self, deadline: u64) {
+        let now = self.now();
+        if deadline > now {
+            std::thread::sleep(std::time::Duration::from_millis(deadline - now));
+        }
+    }
+
     /// A source file, for a world that asks by name.
     ///
     /// Only one under a directory this world was granted ([`permitted`]),

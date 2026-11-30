@@ -1,0 +1,60 @@
+=> DOUBLE-FLOAT
+=> *BYTES*
+=> #(7 7 7 7 7)
+=> (UNSIGNED-BYTE 8)
+=> (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (5))
+=> (UNSIGNED-BYTE 8)
+=> (UNSIGNED-BYTE 8)
+=> (UNSIGNED-BYTE 8)
+=> 255
+=> #(7 7 255 7 7)
+!! type-error
+!! type-error
+!! type-error
+=> 1000
+=> T
+=> T
+=> T
+=> NIL
+=> NIL
+=> T
+=> NIL
+=> NIL
+=> T
+=> T
+=> #(7 255)
+=> (UNSIGNED-BYTE 8)
+=> #(7 7 255 7 7)
+=> (UNSIGNED-BYTE 8)
+=> (UNSIGNED-BYTE 8)
+=> #(1 2 3)
+=> (UNSIGNED-BYTE 8)
+=> #(2 3 4)
+=> #(1 2 3)
+=> #(0 0 0)
+=> 2
+=> 283
+=> #(1 2 3)
+=> #(9 9 9)
+=> (#(0 3 6 9 12 15 18 21 24 27) (UNSIGNED-BYTE 8) 10)
+=> #2A((1 2) (3 4))
+=> *DOUBLES*
+=> #(0.0 0.0 0.0)
+=> DOUBLE-FLOAT
+=> (SIMPLE-ARRAY DOUBLE-FLOAT (3))
+=> DOUBLE-FLOAT
+=> 1.5
+!! type-error
+!! type-error
+=> #(1.5 0.0 0.0)
+=> T
+=> T
+=> #(1.0 2.0 3.0)
+=> DOUBLE-FLOAT
+=> #2A((1.0 2.0) (3.0 4.0))
+=> 1.0
+=> T
+!! type-error
+=> T
+=> NIL
+=> (:FOUND :FOUND)

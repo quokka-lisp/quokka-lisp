@@ -963,7 +963,7 @@ call themselves in tail position (`%same-key-p`, `%cached-cell`,
 slot vector once. **Entering a `do` costs about fifty steps** (a block and
 a tagbody) before it has looked at anything; a tail call is a jump. A
 generic call is 221 steps, an accessor 375, `make-instance` 1,728.
-Rebuild `(:FORMS 2468 :REPLACED 1786)`.
+Rebuild `(:FORMS 2468 :REPLACED 1786)` then.
 **The review's leftovers are finished before phase 5 goes on** (Carsten,
 28 Nov 2026). `%check-generic-lambda-list` holds a `defgeneric` to CLHS
 3.4.2; a slot is not named `t` or by a keyword; `compute-restarts` and
@@ -1039,6 +1039,37 @@ text in the image (#151). **The step benchmark is a standing test**
 cheaper run `STEPS_UPDATE=1 cargo test -p quokka-bootstrap --test steps` and
 commit `tests/steps/baseline.txt`. An image moves to a new format through
 its source, never by a reader for the old one (#145).
+**Phase 5 step B, the one change of image format, is done** (#147, #175,
+#153; image format 12; book chapters 101–103, Part XIII). **Special
+variables have a value cell per process** (`crate::binding`): a symbol's
+seventh slot `CELL` is its index (handed out on first binding from the
+heap's `cell_count`), each process has a bindings vector in the register
+`Bindings` (process slot `BINDINGS`), a cell holds the process's value or
+`Value::NO_CELL` (not `UNBOUND`: a binding can be unbound). **Read and write a
+special variable only through `binding::value`/`set`/`bind`/`unbind`**, never
+`symbol::VALUE`, which is the global value; a binding record's `SAVED` may be
+`NO_CELL` (`binding::outer` reads it). A switch walks nothing. **A process
+that waits parks** (process slots `WAIT`, `WAKE`, `PARKED`): `%wait-until
+test :on object :timeout seconds` says what it waits for, tests, parks;
+`%process-wake object` wakes every waiter on it (a broadcast); a wake-up
+before the park is kept (a permit). **Anything new that makes a waited-for
+thing happen must wake its object** (mutex, waitqueue token, channel waiter
+or selection, process object at its end — the machine does that one —
+`%console-owner`). Every process parked and nobody waiting on the host is a
+deadlock: the main process gets `:deadlock` and signals `thread-deadlock`.
+`process::resume` (the scheduler's choice) unparks; `focus_main` does not.
+`process::tell_to_end` wakes as it tells. **The machine has no clock, for
+good**: `%current-time` and `%TIMER` (a park with a deadline) are host
+requests, `Host::now`/`sleep_until` (default: no clock, a timer goes off
+when nothing else can run); `host::next_due` answers a timer only once due;
+the page uses `Quokka::next_timer`. `sleep` and real `:timeout`s on
+`join-thread`, `grab-mutex`, `condition-wait`. **Packed arrays**:
+`ObjectType::ByteVector` (count, 8 bytes a word) and `DoubleVector` (unboxed,
+slots = count), `Kind::Bytes`/`Doubles` in `array.rs` (`aref` takes `&mut`, a
+double is boxed on reading), `%array-kind` 6 and 7; the upgraded type
+`(unsigned-byte 8)` is always the list in `%octet` (`arrays.lisp`), compared
+by `eq` in the type algebra; every float type upgrades to `double-float`.
+Rebuild `(:FORMS 2475 :REPLACED 1791)`.
 Phase 2's scope was
 **all of tier 1** (Carsten's call): the phase ends when tier 1 is complete and
 measured *and* the compiled compiler reproduces itself byte for byte. The

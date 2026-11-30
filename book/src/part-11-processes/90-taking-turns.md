@@ -138,6 +138,11 @@ process and makes switching free and every access a search, is Baker's
 *Shallow Binding in Lisp 1.5*. A switch costs one exchange for each binding
 open in the two processes, which in practice is a few dozen.
 
+*Later:* in practice it was sometimes ten thousand, and a switch took
+milliseconds inside one step. Since phase 5 each process keeps its own
+value cells for the variables it binds, and a switch walks nothing
+(chapter 102).
+
 ## Ending a process
 
 A process that has to be stopped from outside, because it loops for ever or

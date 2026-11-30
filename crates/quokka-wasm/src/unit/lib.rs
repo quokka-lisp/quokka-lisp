@@ -800,6 +800,54 @@ fn stop_ends_a_thread_that_never_would() {
     }
 }
 
+/// A thread waiting on a channel parks (#147), so the environment goes idle
+/// with it in the world. When waiting was a loop that yielded, `run` never
+/// said idle again, and the page spun for as long as the thread lived.
+#[test]
+fn a_waiting_thread_leaves_the_world_idle() {
+    let (mut q, first) = listener();
+    let editor = focused(&first);
+    let form = "(progn (defvar *c* (quokka-thread:make-channel)) \
+                (quokka-thread:make-thread (lambda () (quokka-thread:receive *c*))) :made)";
+    let n = form.chars().count();
+    q.post_event(&format!(
+        "(:edit :target {editor} :text {form:?} :start {n} :end {n})"
+    ));
+    q.post_event(&format!(
+        "(:key :target {editor} :key \"Enter\" :start {n} :end {n})"
+    ));
+    let mut calls = 0;
+    while q.run(20_000) {
+        calls += 1;
+        assert!(calls < 2_000, "a parked thread kept the world busy");
+    }
+    assert!(
+        q.busy(),
+        "the environment is still there, waiting for the person"
+    );
+}
+
+/// A line that sleeps leaves the world idle until its time (#147): `run`
+/// says there is nothing to do, `next_timer` says when there will be, and
+/// once that time has passed the line goes on.
+#[test]
+fn a_sleeping_line_wakes_when_its_time_comes() {
+    let mut q = world();
+    q.submit("(progn (sleep 0.05) :awake)").expect("idle");
+    let mut calls = 0;
+    while q.run(10_000) {
+        calls += 1;
+        assert!(calls < 10_000, "never slept");
+    }
+    assert!(q.busy(), "asleep, not finished");
+    let wait = q.next_timer();
+    assert!((0.0..=50.0).contains(&wait), "due within 50 ms, not {wait}");
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    while q.run(10_000) {}
+    assert_eq!(q.take_output(), ":AWAKE\n");
+    assert_eq!(q.next_timer(), -1.0, "nobody sleeps now");
+}
+
 /// Stop lets the form run its cleanups before it is let go of (#173), as
 /// the terminal does for a form that runs out of its budget. Dropped where
 /// it stood, a form stopped inside `with-mutex` left the mutex held.

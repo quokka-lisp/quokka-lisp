@@ -138,6 +138,7 @@ macro_rules! tier1_cases {
 }
 
 tier1_cases! {
+    packed_arrays => "packed-arrays",
     specials => "specials",
     read_line => "read-line",
     packages => "packages",
@@ -420,7 +421,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 2468 :REPLACED 1786)".into())],
+        [Outcome::Value("(:FORMS 2475 :REPLACED 1791)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -1052,6 +1053,71 @@ fn threads_share_a_world() {
          => (:FAILED :JOIN-ERROR)\n\
          => (120 NIL)\n=> :ITEM\n=> (:ENDED NIL)\n=> COMPILE-MANY\n=> (T T T)\n=> 1\n\
          => (:B NIL 0)\n"
+    );
+}
+
+/// Waiting parks in the scheduler (#147). A hundred threads waiting on a
+/// channel leave a loop its whole budget: when waiting was a loop that
+/// yielded, they made it run out. Every process parked is a deadlock, and
+/// the main thread is told with a `thread-deadlock`. `sleep` and every
+/// `:timeout` wait on the host's timer; this host has no clock, so a timer
+/// goes off as soon as nothing else can run, and the waits that time out
+/// answer as SBCL's do. A waiter woken before its time gives the timer up.
+#[test]
+fn waiting_parks_in_the_scheduler() {
+    let out = run_compiled(
+        "(use-package :quokka-thread) \
+         (defvar *ch* (make-channel)) \
+         (defvar *waiters* (let ((l nil)) (dotimes (i 100 l) (push (make-thread (lambda () (receive *ch*))) l)))) \
+         (progn (dotimes (k 10) (dotimes (i 20000) nil)) :finished) \
+         (count-if #'thread-alive-p *waiters*) \
+         (progn (dotimes (i 100) (send *ch* i)) (reduce #'+ (mapcar #'join-thread *waiters*))) \
+         (handler-case (receive (make-channel)) (thread-deadlock () :deadlock)) \
+         (let ((m (make-mutex))) \
+           (grab-mutex m) \
+           (handler-case (join-thread (make-thread (lambda () (grab-mutex m)))) \
+             (thread-deadlock () :deadlock))) \
+         (sleep 1/2) \
+         (let ((m (make-mutex))) \
+           (grab-mutex m) \
+           (join-thread (make-thread (lambda () (list (grab-mutex m :timeout 0.2) :gave-up))))) \
+         (let ((q (make-waitqueue)) (m (make-mutex))) \
+           (with-mutex (m) (list (condition-wait q m :timeout 0.1) (eq (mutex-owner m) (current-thread))))) \
+         (let ((th (make-thread (lambda () (sleep 10) :slept)))) \
+           (list (join-thread th :timeout 1 :default :not-yet) (join-thread th))) \
+         (let* ((ch (make-channel)) \
+                (th (make-thread (lambda () (send ch :early))))) \
+           (list (receive ch) (join-thread th)))",
+    );
+    assert_eq!(
+        out,
+        "=> T\n=> *CH*\n=> *WAITERS*\n=> :FINISHED\n=> 100\n=> 4950\n=> :DEADLOCK\n=> :DEADLOCK\n\
+         => NIL\n=> (NIL :GAVE-UP)\n=> (NIL T)\n=> (:NOT-YET :SLEPT)\n=> (:EARLY :EARLY)\n"
+    );
+}
+
+/// A special variable has a value cell in each process that binds it (#175):
+/// a new thread sees the global value, not its creator's binding; a thread's
+/// binding is its own while other processes run; `setq` of a variable a
+/// thread has bound changes only its binding; `makunbound` inside a binding
+/// leaves the global value alone; and `progv` binds per process too.
+#[test]
+fn each_process_has_its_own_bindings() {
+    let out = run_compiled(
+        "(use-package :quokka-thread) \
+         (defvar *x* :global) \
+         (let ((*x* :main)) (list *x* (join-thread (make-thread (lambda () *x*))))) \
+         (let ((th (make-thread (lambda () (let ((*x* :thread)) (thread-yield) (sleep 0) *x*))))) \
+           (let ((*x* :main)) (thread-yield) (list *x* (join-thread th)))) \
+         (progn (join-thread (make-thread (lambda () (let ((*x* 1)) (setq *x* 2) *x*))))) \
+         *x* \
+         (let ((*x* 1)) (makunbound '*x*) (boundp '*x*)) \
+         *x* \
+         (progv '(*x*) '(:progv) (join-thread (make-thread (lambda () (progv '(*x*) '(:inner) (symbol-value '*x*))))))",
+    );
+    assert_eq!(
+        out,
+        "=> T\n=> *X*\n=> (:MAIN :GLOBAL)\n=> (:MAIN :THREAD)\n=> 2\n=> :GLOBAL\n=> NIL\n=> :GLOBAL\n=> :INNER\n"
     );
 }
 
@@ -2229,8 +2295,8 @@ fn reports_name_their_subject_and_broken_syntax_is_repaired() {
 /// Four small faults the review after phase 4 found, each a line here.
 ///
 /// A `with-mutex` inside another on the same mutex is refused and leaves
-/// the outer one's hold alone (#183); a wait with a time limit says it
-/// cannot keep one, where it used to wait for ever. `call-next-method`
+/// the outer one's hold alone (#183); a wait with a time limit keeps it
+/// (#147; it used to wait for ever, then until #147 was refused). `call-next-method`
 /// written by a macro is found (#187). A property value the page could not
 /// read, or that never ends, is sent as text and cannot stop a flush (#191,
 /// #192); a circular list of modifiers in an event is not walked.
@@ -2243,7 +2309,7 @@ fn small_faults_of_the_second_review_stay_fixed() {
            (list (handler-case (with-mutex (*m*) 1) (error () :refused)) \
                  (eq (mutex-owner *m*) (current-thread)))) \
          (list (mutex-owner *m*) (with-recursive-lock (*m*) (with-recursive-lock (*m*) :twice))) \
-         (handler-case (grab-mutex *m* :timeout 1) (error () :no-clock)) \
+         (handler-case (grab-mutex *m* :timeout 1) (error () :refused)) \
          (defmacro cnm () '(call-next-method)) \
          (defgeneric f1 (x) (:method ((x t)) 'top)) \
          (defmethod f1 ((x integer)) (list 'int (cnm) (next-method-p))) \
@@ -2258,7 +2324,7 @@ fn small_faults_of_the_second_review_stay_fixed() {
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[2], "=> (:REFUSED T)", "{out}");
     assert_eq!(lines[3], "=> (NIL :TWICE)", "{out}");
-    assert_eq!(lines[4], "=> :NO-CLOCK", "{out}");
+    assert_eq!(lines[4], "=> T", "{out}");
     assert_eq!(lines[9], "=> (FIX (INT TOP T))", "{out}");
     assert_eq!(
         lines[10], "=> (\"(1 . 5)\" \"a(b\" :DIM (1 (2 0.5) :X) NIL)",

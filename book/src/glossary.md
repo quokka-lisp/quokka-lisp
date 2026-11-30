@@ -228,6 +228,9 @@ it was in. ([6](part-1-substrate/06-cheneys-algorithm.md))
 <a id="declaration"></a>
 **Declaration.** Information about a program written at the start of a body, `(declare ...)`: that a variable is unused, holds a fixnum, or should be fast. An implementation may ignore every kind except `special`, which makes a variable dynamic for one binding or one region of code. ([50](part-6-self-hosting/50-first-gaps.md))
 
+<a id="deadlock"></a>
+**Deadlock.** Every process waiting for another, so that none will ever go on. Quokka's scheduler finds one when the last process that could run parks and nobody waits on the host, and signals `thread-deadlock` in the main thread. ([101](part-13-presentations/101-waiting-that-parks.md))
+
 <a id="debugger"></a>
 **Debugger.** The program that takes over when an error is not handled: it shows the condition, the restarts and the stack, and lets the person evaluate forms where the error happened, choose a restart, return from a frame, or redefine a function and [retry its frame](#retrying-a-frame). Quokka's terminal debugger answers like SBCL's, with a `0]` prompt. ([89](part-10-frames/89-the-debugger.md))
 
@@ -747,6 +750,9 @@ about which names are visible where. Quokka does not have them — tier 1, phase
 <a id="package-prefix"></a>
 **Package prefix.** The `pkg:` or `pkg::` before a symbol's name, saying which package it comes from: one colon for an external symbol, two for an internal one. The printer writes one only when the reader would not find the symbol without it. ([36](part-6-self-hosting/36-whose-symbol-is-it.md), [39](part-6-self-hosting/39-printing-in-lisp.md))
 
+<a id="parking"></a>
+**Parking.** Taking a process out of the scheduler's turns until something wakes it: a process that asks the host something is parked until the answer comes, and since phase 5 one that waits for another process is parked until that process calls `%process-wake` on what it waits for. A wake-up that comes before the process parks is kept, as the *permit* of Java's `LockSupport.park` is, so it cannot be lost. ([90](part-11-processes/90-taking-turns.md), [101](part-13-presentations/101-waiting-that-parks.md))
+
 <a id="parser"></a>
 **Parser.** What the [reader](#reader) is called in most languages, where it is far larger — it must know operator precedence, statements versus expressions, declarations. A Lisp reader needs none of that, because the text is already the data structure. ([8](part-2-reading-and-running/08-text-becomes-structure.md))
 
@@ -983,7 +989,7 @@ code and data. `(* 6 7)` is a list of three things, not special syntax.
 **Shadowing symbol.** A symbol a [package](#package) has declared will win any [name conflict](#name-conflict) over its name, made with `shadow` or `shadowing-import`. It hides the inherited symbols of the same name. ([54](part-6-self-hosting/54-packages-that-disagree.md))
 
 <a id="shallow-binding"></a>
-**Shallow binding.** One way to implement [special variables](#special-variable): the current value lives in the symbol, binding saves the old value and stores the new one, and ending the binding puts the old one back. Reading is one load; switching threads has to swap bindings. Its alternative, *deep binding*, keeps bindings in a per-thread list that every read searches. Quokka uses shallow binding. ([34](part-6-self-hosting/34-standing-on-its-own.md))
+**Shallow binding.** One way to implement [special variables](#special-variable): the current value lives in the symbol, binding saves the old value and stores the new one, and ending the binding puts the old one back. Reading is one load; switching threads has to swap bindings. Its alternative, *deep binding*, keeps bindings in a per-thread list that every read searches. Quokka used shallow binding until phase 5, and now keeps the global value in the symbol and each process's bindings in [thread-local storage](#thread-local-storage) of its own. ([34](part-6-self-hosting/34-standing-on-its-own.md), [102](part-13-presentations/102-a-value-cell-for-each-process.md))
 
 <a id="shared-structure"></a>
 **Shared structure.** Parts of a data structure reached by more than one path, such as one list that is two elements of another, or a list whose last cons points back at its first (a *circular* list). With `*print-circle*` true the printer labels such a part `#1=` where it first appears and writes `#1#` for it afterwards, and the reader rebuilds the sharing from the labels. ([52](part-6-self-hosting/52-printing-for-another-lisp.md))
@@ -1096,6 +1102,9 @@ uses the low three bits, which are free because heap objects are aligned to
 <a id="tail-call"></a>
 **Tail call.** A call whose result is immediately the result of the enclosing function, so the caller's [frame](#frame) is no longer needed. Eliminating it is what makes recursive loops run in constant space — which matters in Lisp, where recursion *is* iteration. ([10](part-2-reading-and-running/10-functions-and-scope.md))
 
+<a id="thread-local-storage"></a>
+**Thread-local storage.** A block of memory each thread has for itself. SBCL keeps there a thread's own value of each special variable it binds, at an index the variable has in every thread; Quokka does the same with a *bindings vector* per process, so a switch between processes changes one register and touches no binding. ([102](part-13-presentations/102-a-value-cell-for-each-process.md))
+
 <a id="tier"></a>
 **Tier.** One of the three stages in which Quokka's Common Lisp subset grows, each the minimum needed to unlock a phase. Tier 0 is enough to run the compiler; tier 1 is the self-hosting core — packages, the reader and printer in Lisp, bignums, floats; tier 2 is what the environment needs, such as CLOS and streams. ([34](part-6-self-hosting/34-standing-on-its-own.md))
 
@@ -1158,7 +1167,7 @@ type refers to it; only whoever holds the object does. See [gensym](#gensym).
 **Unwinding.** Discarding frames until one matches, running any cleanups passed on the way. The third half-step of the machine, and what every non-local exit is made of. ([14](part-2-reading-and-running/14-leaving-early.md))
 
 <a id="upgrading"></a>
-**Upgrading (an element type).** Replacing the element type a program asks an array for with the nearest one the implementation can store: CLHS lets an implementation keep only a few specialised kinds of array. Quokka's are `t`, `character`, `bit` and `nil`, so `(make-array 3 :element-type 'fixnum)` makes an array of `t`, and `base-char` upgrades to `character`. `upgraded-array-element-type` says what a type upgrades to. ([55](part-6-self-hosting/55-arrays.md), [72](part-7-objects/72-what-is-a-type.md))
+**Upgrading (an element type).** Replacing the element type a program asks an array for with the nearest one the implementation can store: CLHS lets an implementation keep only a few specialised kinds of array. Quokka's are `t`, `character`, `bit`, `nil`, and since phase 5 `(unsigned-byte 8)` and `double-float`, kept packed, so `(make-array 3 :element-type 'fixnum)` makes an array of `t`, `base-char` upgrades to `character`, and `(integer 0 255)` to `(unsigned-byte 8)`. `upgraded-array-element-type` says what a type upgrades to. ([55](part-6-self-hosting/55-arrays.md), [72](part-7-objects/72-what-is-a-type.md), [103](part-13-presentations/103-bytes-and-doubles.md))
 
 <a id="value"></a>
 **Value.** One piece of Lisp data as the machine holds it: in Quokka, exactly one

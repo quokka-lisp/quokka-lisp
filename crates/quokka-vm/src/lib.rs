@@ -21,6 +21,7 @@
 
 pub mod array;
 pub mod bignum;
+pub mod binding;
 pub mod closure;
 pub mod code;
 pub mod condition;

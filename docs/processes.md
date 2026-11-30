@@ -27,14 +27,53 @@ how it ended.
 
 ## Special bindings
 
-Bindings are shallow (#40): the value is in the symbol, and the old value
-is in a record on the process's own stack. So a switch **swaps** them. The
-leaving process's records are walked from the innermost, each symbol's
-value exchanged with the record's; the arriving process's from the
-outermost. Afterwards each symbol holds the global value, or the running
-process's binding, and each record holds what it held before its process
-left. This is Genera's scheme. A switch costs one exchange per binding open
-in either process.
+**Each process has its own value cell for a special variable it binds**
+(#175, decided 28 Nov 2026), as SBCL's threads have their thread-local
+storage. A special variable has its global value in its symbol, and in every
+process that has bound it a cell of that process's own
+(`crate::binding`):
+
+- A symbol bound dynamically for the first time gets an **index**, the same
+  in every process, from a counter the heap keeps (`symbol::CELL`, a slot
+  every symbol has; `nil` for a symbol never bound, which then costs
+  nothing).
+- Each process has a **bindings vector**, one cell per index, in the
+  register `Bindings`, saved and loaded with the others. A cell holds the
+  process's value, or `NO_CELL` when the process has not bound the symbol
+  and sees the global value. `NO_CELL` is not `UNBOUND`: after
+  `(let ((*x* 1)) (makunbound '*x*) ...)` the process's `*x*` is unbound,
+  and the global value must not show through.
+- **Reading** is one indirection more than before: the index, the cell, and
+  the symbol's own value only if the cell is empty. **Binding** writes the
+  cell, growing the vector by doubling if it is short, and the binding's
+  record keeps what the cell held; unbinding puts it back.
+- A new thread starts with an empty vector, so it sees global values, not
+  its creator's bindings, as in SBCL.
+
+**A switch changes one register** and touches no binding, so it costs the
+same however many are open, which is what rule 9 asks of a step.
+
+Until #175 the value lived in the symbol and the old one in the record,
+Genera's scheme on hardware that had none of Genera's help, and a switch
+**swapped** every binding of the leaving process out and of the arriving
+one in, walking both stacks in one step. Measured on #175, 25 M steps of
+arithmetic at the bottom of N nested bindings of one variable:
+
+| Depth | Alone | With one other thread | After #175, with one |
+| --- | --- | --- | --- |
+| 0 | 2.27 s | 2.37 s | |
+| 1,000 | 2.14 s | 3.08 s | |
+| 10,000 | 2.02 s | 9.87 s | 2.61 s (2.56 s alone) |
+
+At depth 100,000 a switch took several milliseconds, inside one step. The
+last column is a different machine's run of the same test, two million
+steps of arithmetic below 10,000 bindings, beside a thread that yields in a
+loop; the cost the thread adds is gone.
+
+Rejected: walking only the binding records at a switch (a small change, but
+a switch still grows with the bindings open, so rule 9's fault is smaller,
+not gone); *deep binding*, a search of the stack of bindings at every
+reference (a switch is free, a reference is not).
 
 ## Scheduling
 
@@ -46,7 +85,8 @@ In the machine, round robin, deterministic. A process runs until:
 3. it blocks on a host request, and is then **parked**: the next process
    runs, and the host answers the parked request between slices
    (`process::waiting_request`, `vm::drive`);
-4. it ends.
+4. it waits for another process, and parks (below);
+5. it ends.
 
 All of it happens inside the machine's step (`Vm::step` around
 `step_here`), so `Status` and the hosts are unchanged. Only the **main
@@ -57,8 +97,92 @@ the host runs the machine. The terminal REPL gives them no time while it
 waits for a line, because it reads standard input itself.
 
 Rejected: a scheduler process in Lisp, which puts a trip through Lisp into
-every switch for a policy nobody needs yet. Priorities and sleeping (the VM
-has no clock) are not built.
+every switch for a policy nobody needs yet. Priorities are not built.
+
+## Waiting
+
+**A process that waits for another parks in the scheduler** (#147, decided
+28 Nov 2026). Waiting for a mutex, a wait queue, a thread to end, a channel
+or the console is one function, `%wait-until test :on object :timeout
+seconds`, and three steps:
+
+1. **Say what it waits for**, `%process-wait object`: the process's `WAIT`
+   slot. Any wake-up it had is spent.
+2. **Test** whether it has happened, and stop waiting if so.
+3. **Park**, `%process-park`: the `PARKED` slot is set, and from the next
+   step the scheduler passes the process over. Whoever makes what it waits
+   for happen calls `%process-wake object`, which gives every process
+   waiting for that object a wake-up (`WAKE`); it runs again, and goes back
+   to step 2.
+
+Waiting begins *before* the test, so a change that falls between a test and
+the park is not lost: its wake-up is kept, and makes the park return at
+once. This is the *permit* of Java's `LockSupport.park`, and the reason the
+scheme needs no lock around the test. A wake reaches *every* waiter on the
+object (a broadcast), and each tests again: waking only one is cheaper, but
+a woken waiter ended before it could act would take the wake-up with it.
+
+What wakes what: `release-mutex` wakes the mutex; `condition-notify` wakes
+the waiter's token; a channel's partner wakes the waiter or the select's
+selection; the machine wakes the process object when a process ends, which
+is what `join-thread` waits for; letting go of the console, and the main
+process beginning to wait, wake `%console-owner`.
+
+**A deadlock is found for nothing.** When the running process parks and no
+other can run, and nobody waits on the host, every process is waiting for
+another and none will ever be woken. The machine gives the main process the
+wake-up `:deadlock`, and its wait signals `thread-deadlock` (SBCL's name for
+the condition it signals for a cycle of mutexes). A deadlock among
+background threads while the main process waits on the host — for the next
+event, say — is not found: an event may yet wake one of them.
+
+**A world with nothing to do is idle.** A parked process is not runnable,
+so `vm::can_run` is false when every process is parked or waiting on the
+host, and the page stops running slices (`docs/display.md`, decision 2).
+
+Measured on #147, twenty runs of `(dotimes (i 20000) nil)`:
+
+| | Polling | Parked |
+| --- | --- | --- |
+| no other thread | 0.47 s | 0.39 s |
+| 100 threads blocked in `receive` | 4.99 s | |
+| 100 threads blocked on a mutex | 15.8 s, and out of budget | 0.42 s |
+
+(The parked figures include starting the world, about 0.3 s.) Rejected:
+polling, which charged every waiting thread's turn to whatever form was
+running, so a form that fitted its budget alone failed because others
+waited; and the browser's world never idled with a thread in it.
+
+## Time
+
+**The machine has no clock, and never will** (#147). Carsten asked why; the
+reasons:
+
+1. **Rule 2.** The core builds for `wasm32-unknown-unknown`, which has no
+   clock to read.
+2. **Determinism.** The same image run for the same steps gives the same
+   result. The fixpoint, every step count and slicing that cannot be seen
+   rest on it.
+3. **Images.** A world saved mid-computation and loaded next week must not
+   hold a stale time.
+
+So time reaches Lisp as an answer from the host, like a file's text:
+
+- `%current-time` is a host request answered with the milliseconds since
+  1970 (`Host::now`; a host with no clock, such as the tests', says 0).
+- `%process-park` with a deadline in those milliseconds asks the host to
+  wake it then, a `%TIMER` request, instead of parking for a wake-up alone.
+  A host answers a timer only once its time has come (`host::next_due`);
+  when nothing else can run, it waits for the first (`host::serve_timer`,
+  `Host::sleep_until`), and a host with no clock lets it go at once. A
+  wake-up that comes first gives the timer up (`host::withdraw`), and the
+  process tests again.
+- The page answers from `Date.now()`; when its world is idle with a sleeper
+  in it, it sets a timeout for the time `Quokka::next_timer` names.
+
+On these: `sleep`, and a real `:timeout` on `join-thread`, `grab-mutex` and
+`condition-wait`, which answer as SBCL's do when it passes. `(sleep 0.5)`
+in a world with nothing else to do leaves it idle for half a second.
 
 ## Ending a process
 
@@ -96,7 +220,7 @@ special variables bound in `compile-form`. That needs special variables in
 tier 0, which means the Rust interpreter learning dynamic binding. Instead,
 **every thread binds them at its base**, in `%thread-run` (`threads.lisp`),
 with a `let` and a local `special` declaration: the compiler's `setq` then
-writes the thread's own binding, which the swap keeps apart from every other
+writes the thread's own binding, in its own value cell, apart from every other
 process's. This is bordeaux-threads' `*default-special-bindings*`. The
 compiler and the interpreter are unchanged, and so is the fixpoint.
 `threads_share_a_world` compiles in three threads at once; without the
@@ -120,13 +244,14 @@ reads the same:
 - `make-thread function &key name arguments`, `join-thread thread &key
   default`, `thread-yield`, `current-thread`, `main-thread`,
   `list-all-threads`, `thread-name`, `thread-alive-p`, `terminate-thread`;
-- `thread-error`, `join-thread-error`;
+- `thread-error`, `join-thread-error`, `thread-deadlock`;
+- `sleep`, CL's, in `COMMON-LISP`;
 - `make-mutex`, `mutex-owner`, `grab-mutex`, `release-mutex`, `with-mutex`;
 - `make-waitqueue`, `condition-wait`, `condition-notify`,
   `condition-broadcast`.
 
-Waiting is a loop that yields until its condition holds. A thread's base
-binds the compiler's state, and offers an `abort` restart, *Terminate this
+A thread that waits parks (above). A thread's base binds the compiler's
+state, and offers an `abort` restart, *Terminate this
 thread*. An error nobody handles ends the thread, with a line on
 `*error-output*`, which a host keeps apart from what programs print (#110). With the debugger on (#131) it opens in that thread, and the
 banner names it.
@@ -245,5 +370,4 @@ Layer 2 is not built; #132 holds its design.
   built.
 - **Layer 2**, the worker pool (#132). One OS thread per world is decided
   (#34 item 5).
-- **Timeouts and sleeping**, which need a clock from the host.
 - **Locking the system's shared tables.**

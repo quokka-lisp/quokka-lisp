@@ -278,6 +278,17 @@ pub enum BootError {
         /// What went wrong.
         error: EvalError,
     },
+    /// A form of a library file signalled while the world was built. The
+    /// file is named: the message used to say "prelude form" for these too,
+    /// and a number with no file is a long hunt through forty files.
+    Library {
+        /// The file, as `boot::LIBRARY` names it.
+        file: &'static str,
+        /// Which form of it, counting from 1.
+        form: usize,
+        /// What went wrong.
+        error: EvalError,
+    },
 }
 
 impl core::fmt::Display for BootError {
@@ -286,6 +297,9 @@ impl core::fmt::Display for BootError {
             BootError::Read(e) => write!(f, "the prelude does not read: {e}"),
             BootError::Eval { form, error } => {
                 write!(f, "prelude form {form} failed: {error}")
+            }
+            BootError::Library { file, form, error } => {
+                write!(f, "library file {file}, form {form}, failed: {error}")
             }
             BootError::Interpreted { count, names } => write!(
                 f,
@@ -686,7 +700,7 @@ pub fn build_image(heap: &mut quokka_vm::heap::Heap) -> Result<Built, BootError>
 
     // The tier-1 library, compiled and run one form at a time by the
     // compiler just installed — the first code this world compiles for itself.
-    for (_file, source) in LIBRARY {
+    for (file, source) in LIBRARY {
         let mut failure = None;
         let mut form = 0usize;
         let read = crate::boot::compile_and_run_forms(
@@ -700,7 +714,7 @@ pub fn build_image(heap: &mut quokka_vm::heap::Heap) -> Result<Built, BootError>
                 match outcome {
                     Ok(_) => true,
                     Err(error) => {
-                        failure = Some(BootError::Eval { form, error });
+                        failure = Some(BootError::Library { file, form, error });
                         false
                     }
                 }

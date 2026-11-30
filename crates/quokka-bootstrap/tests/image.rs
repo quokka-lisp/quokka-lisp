@@ -320,8 +320,9 @@ fn the_checksum_is_the_published_fnv_1a() {
 /// to load and then panic at the first `mutate`, the first `intern` or the
 /// first error. Each is now refused by `load`, with a reason.
 ///
-/// The scalars are words 4 to 23 of an image, in the order `Scalars` lists
-/// them; the two words after say what machine the image needs.
+/// The scalars are words 4 to 25 of an image, in the order `Scalars` lists
+/// them (22 since #175 added the bindings register and the cell counter);
+/// the two words after say what machine the image needs.
 #[test]
 fn an_image_that_is_not_a_heap_is_refused_however_well_it_is_sealed() {
     let mut heap = Heap::new();
@@ -358,9 +359,9 @@ fn an_image_that_is_not_a_heap_is_refused_however_well_it_is_sealed() {
     inconsistent(4 + 9, (3 << 3) | 0b011);
 
     // Built against a machine with one more primitive than this one has.
-    let primitives = u64::from_le_bytes(good[(4 + 20) * 8..(4 + 21) * 8].try_into().unwrap());
+    let primitives = u64::from_le_bytes(good[(4 + 22) * 8..(4 + 23) * 8].try_into().unwrap());
     assert!(matches!(
-        altered(4 + 20, primitives + 1),
+        altered(4 + 22, primitives + 1),
         Some(ImageError::NeedsNewerMachine { .. })
     ));
 

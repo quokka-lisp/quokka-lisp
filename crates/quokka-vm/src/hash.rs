@@ -264,6 +264,19 @@ fn index_of(hash: u64, count: usize) -> usize {
 /// what keeps it bounded (rule 9). SBCL's `sxhash` stops at four too.
 const DEPTH: u32 = 4;
 
+/// The `equalp` hash of a double: as the integer it equals if it is one, so
+/// that 1.0 meets 1.
+fn double_content(x: f64) -> u64 {
+    match (x.fract() == 0.0)
+        .then(|| Value::fixnum(x as i64))
+        .flatten()
+    {
+        Some(n) => mix(mix(OFFSET, 9), n.as_fixnum().unwrap_or(0) as u64),
+        None if x.fract() == 0.0 => mix(OFFSET, 10),
+        None => mix(mix(OFFSET, 9), x.to_bits()),
+    }
+}
+
 /// A number for `v` from its contents, for `equal` or (EQUALP true)
 /// `equalp`, that never depends on where anything is: an object with nothing
 /// but its identity, a function or a hash table, gets a number for its type,
@@ -281,15 +294,7 @@ pub fn content<'h>(mc: &Mutation<'h>, v: Value<'h>, equalp: bool, depth: u32) ->
             return mix(mix(OFFSET, 9), n as u64);
         }
         if crate::float::is(mc, v) {
-            let x = f64::from_bits(mc.raw_slot(v, 0));
-            return match (x.fract() == 0.0)
-                .then(|| Value::fixnum(x as i64))
-                .flatten()
-            {
-                Some(n) => content(mc, n, true, depth),
-                None if x.fract() == 0.0 => mix(OFFSET, 10),
-                None => mix(mix(OFFSET, 9), x.to_bits()),
-            };
+            return double_content(f64::from_bits(mc.raw_slot(v, 0)));
         }
         if crate::bignum::is(mc, v) {
             return mix(OFFSET, 10);
@@ -307,8 +312,18 @@ pub fn content<'h>(mc: &Mutation<'h>, v: Value<'h>, equalp: bool, depth: u32) ->
             let n = crate::array::length(mc, v).unwrap_or(0);
             let mut h = mix(mix(OFFSET, 11), n as u64);
             for i in 0..n.min(DEPTH as usize * (depth > 0) as usize) {
-                let e = crate::array::vector_element(mc, v, i);
-                h = mix(h, content(mc, e, true, depth - 1));
+                // A vector of doubles holds them unboxed (#153): hashed as
+                // the double, with no box made.
+                h = mix(
+                    h,
+                    match crate::array::double_element(mc, v, i) {
+                        Some(x) => double_content(x),
+                        None => {
+                            let e = crate::array::vector_element(mc, v, i);
+                            content(mc, e, true, depth - 1)
+                        }
+                    },
+                );
             }
             return h;
         }

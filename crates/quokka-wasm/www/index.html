@@ -244,6 +244,10 @@
           setTimeout(step, 0);
         } else {
           pumping = false;
+          // A process asleep on a timer: run the world again when it is
+          // due (#147). The world has no clock; the page's is the time.
+          const wait = vm.next_timer();
+          if (wait >= 0) setTimeout(pump, wait);
           idle();
         }
       }
