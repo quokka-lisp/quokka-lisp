@@ -1096,7 +1096,16 @@ definitions are not recorded, so `car` has none until #151. `y-or-n-p`,
 syntax**: write library constants in decimal. **Before naming a `%`
 helper, search `lisp/`**: step C hit two clashes (`%stream-column`,
 `%common-lisp-package`), one of which silently broke packages.
-Rebuild `(:FORMS 2628 :REPLACED 1915)`.
+**#204, what `loop` let ansi-test run, is done but one test** (book chapter
+106): 110 plain failures to 1. **A deferred feature explains the tests
+that need it and hides everything else they check**: when an operator
+leaves `tests/ansi/deferred.lisp`, expect the tests that used it to find
+faults elsewhere. The six standard stream classes exist with no instances;
+`random-state` is a structure; `documentation` keeps a variable's string on
+its plist when the `defvar` runs; the runner has `compile-and-load`. Left:
+`PRINT.ARRAY.2.21` (SBCL's `#A((0 2) T)` syntax). ansi-test **16,772 of
+18,481**, 481 timeouts (tests drawing tens of thousands of random numbers).
+Rebuild `(:FORMS 2655 :REPLACED 1927)`.
 Phase 2's scope was
 **all of tier 1** (Carsten's call): the phase ends when tier 1 is complete and
 measured *and* the compiled compiler reproduces itself byte for byte. The

@@ -147,6 +147,7 @@
 - [Bytes and doubles](part-13-presentations/103-bytes-and-doubles.md)
 - [LOOP](part-13-presentations/104-loop.md)
 - [A beginner's first pages](part-13-presentations/105-a-beginners-first-pages.md)
+- [What the tests had not run](part-13-presentations/106-what-the-tests-had-not-run.md)
 
 # Looking ahead
 
