@@ -32,6 +32,9 @@ export class Model {
     this.root = null;
     this.focus = null;
     this.observer = observer;
+    // The world's theme (#150): each ink's colours, light and dark, and the
+    // looks of its roles, such as the listener's `:note`.
+    this.theme = { inks: new Map(), roles: new Map() };
   }
 
   // Apply the text of what `take_messages` returned: any number of
@@ -157,9 +160,35 @@ export class Model {
         this.notify("focus", node);
         break;
       }
+      case "theme": {
+        // `(:theme (:name n :inks ((ink light dark)...) :roles ((role . plist)...)))`
+        const theme = plist(args[0]);
+        this.theme = { inks: new Map(), roles: new Map() };
+        this.addInks(theme.inks);
+        for (const role of Array.isArray(theme.roles) ? theme.roles : []) {
+          if (Array.isArray(role) && role[0] instanceof Sym) {
+            this.theme.roles.set(role[0].name, plist(role.slice(1)));
+          }
+        }
+        this.notify("theme");
+        break;
+      }
+      case "theme-inks":
+        // More inks, or new colours for some: `define-ink`, `shade`.
+        this.addInks(args[0]);
+        this.notify("theme");
+        break;
       default:
         // A message this page does not know: from a newer world. Skipped.
         break;
+    }
+  }
+
+  addInks(inks) {
+    for (const ink of Array.isArray(inks) ? inks : []) {
+      if (Array.isArray(ink) && ink[0] instanceof Sym && typeof ink[1] === "string") {
+        this.theme.inks.set(ink[0].name, { light: ink[1], dark: typeof ink[2] === "string" ? ink[2] : ink[1] });
+      }
     }
   }
 
@@ -480,11 +509,17 @@ export class View {
       case "set":
         this.update(node, other);
         break;
+      case "theme":
+        this.applyTheme();
+        break;
       case "focus":
         if (node.dom && node.kind === "editor") {
+          // The caret where the world put it, or else at the end (#150).
           node.dom.focus();
-          const end = node.dom.value.length;
-          node.dom.setSelectionRange(end, end);
+          const text = node.dom.value;
+          const start = typeof node.props.start === "number" ? toUnits(text, node.props.start) : text.length;
+          const end = typeof node.props.end === "number" ? toUnits(text, node.props.end) : start;
+          node.dom.setSelectionRange(start, end);
         } else if (node.dom && node.kind === "tile") {
           node.dom.focus({ preventScroll: true });
         } else if (node.dom) {
@@ -492,6 +527,52 @@ export class View {
         }
         break;
     }
+  }
+
+  // The theme as style rules: a variable for each ink, light and dark, and
+  // the classes the records name (`q-ink-coral`, `q-fill-coral`,
+  // `q-role-note`). The world sent colours and looks as data; only here do
+  // they become CSS (docs/display.md, decision 3).
+  applyTheme() {
+    if (typeof document === "undefined") return;
+    let sheet = document.getElementById("q-theme");
+    if (!sheet) {
+      sheet = document.createElement("style");
+      sheet.id = "q-theme";
+      document.head.append(sheet);
+    }
+    const name = (ink) => ink.toLowerCase().replace(/[^a-z0-9_-]/g, "_");
+    const light = [];
+    const dark = [];
+    const rules = [];
+    for (const [ink, colours] of this.model.theme.inks) {
+      const n = name(ink);
+      light.push(`--q-${n}: ${colours.light};`);
+      dark.push(`--q-${n}: ${colours.dark};`);
+      rules.push(`.q-ink-${n} { color: var(--q-${n}); }`,
+                 `.q-fill-${n} { fill: var(--q-${n}); }`,
+                 `.q-stroke-${n} { stroke: var(--q-${n}); fill: none; stroke-width: 1; }`,
+                 `.q-drawn-text.q-stroke-${n} { fill: var(--q-${n}); stroke: none; }`);
+    }
+    const sizes = { small: "12px", large: "17px", huge: "24px" };
+    for (const [role, look] of this.model.theme.roles) {
+      const css = [];
+      if (look.ink instanceof Sym) css.push(`color: var(--q-${name(look.ink.name)})`);
+      if (look.size instanceof Sym && sizes[look.size.name]) css.push(`font-size: ${sizes[look.size.name]}`);
+      if (look.face instanceof Sym) {
+        if (look.face.name.includes("italic")) css.push("font-style: italic");
+        if (look.face.name.includes("bold")) css.push("font-weight: 600");
+      }
+      const decoration = look.decoration instanceof Sym ? look.decoration.name : null;
+      if (decoration === "strike") css.push("text-decoration: line-through", "opacity: 0.6");
+      if (decoration === "bar") {
+        css.push("display: block", "border-left: 2px solid var(--q-rule)", "padding-left: 8px");
+      }
+      rules.push(`.q-role-${name(role)} { ${css.join("; ")} }`);
+    }
+    sheet.textContent = `:root { ${light.join(" ")} }\n`
+      + `@media (prefers-color-scheme: dark) { :root { ${dark.join(" ")} } }\n`
+      + rules.join("\n");
   }
 
   // Where a node's children go: into its own element.
@@ -730,9 +811,10 @@ export class View {
     }
     if (node.props.ink instanceof Sym) classes.push(`q-ink-${node.props.ink.name}`);
     if (node.props.layout instanceof Sym) classes.push(`q-layout-${node.props.layout.name}`);
-    if (node.props.strike) classes.push("q-strike");
-    if (node.props.note) classes.push("q-note");
-    if (node.props.bar) classes.push("q-bar");
+    // A property the theme has a role for is drawn in that role's look.
+    for (const role of this.model.theme.roles.keys()) {
+      if (node.props[role]) classes.push(`q-role-${role.toLowerCase()}`);
+    }
     if (node.kind === "editor") element.readOnly = !!node.props.readonly;
     if (node.kind === "editor") classes.push("q-editor");
     if (node.kind === "text" && node.props.title) classes.push("q-title");

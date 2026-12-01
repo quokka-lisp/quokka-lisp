@@ -116,6 +116,20 @@ CSS*): a text style is CLIM's family, face and size (`(:fixed :roman
 `:error`), and the renderer maps each to a class whose colours the theme
 sets, light and dark.
 
+**The theme is a Lisp object** (#150, phase 5 step F;
+`lisp/library/ui-themes.lisp`): each ink's colour for a light page and a dark
+one, and the looks of a few named roles (the listener's `:note`, `:strike` and
+`:bar`, each an ink, a size, a face or a decoration). The world sends it as
+data, `(:theme (:name n :inks ((ink light dark)...) :roles ((role .
+plist)...)))`, before every `:reset`, and new inks as `(:theme-inks ((ink
+light dark)...))`; the page writes them as CSS variables and classes, and a
+record property the theme has a role for is drawn in that role's look.
+`define-ink` adds an ink, and `shade` makes one at a fraction of another's
+strength, mixed with the page's colour (`:teal-25`), so a program can name a
+colour of its own. Until #150 the inks were a closed set in the page's CSS.
+Rejected: CSS as the theme language, which would have kept a program from
+defining a colour.
+
 ### 4. Two ways a viewer's records change
 
 A **recorded** viewer keeps what was written to it: the listener's transcript
@@ -436,6 +450,8 @@ them, applied in order.
 | `(:set id property value...)` | change properties; nil removes one |
 | `(:append-text id string)` | add STRING to the end of text record ID's text |
 | `(:focus id)` | put the caret in editor ID, or give tile ID the focus |
+| `(:theme (:name n :inks (...) :roles (...)))` | the theme: every ink's colours, light and dark, and each role's look |
+| `(:theme-inks ((ink light dark)...))` | inks added to the theme, or given new colours |
 
 A place in an editor's text, `:start` and `:end` in both directions, is
 counted in characters, as the world counts a string. The browser counts in

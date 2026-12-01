@@ -151,6 +151,7 @@
 - [The command loop keeps turning](part-13-presentations/107-the-command-loop-keeps-turning.md)
 - [Which record survives](part-13-presentations/108-which-record-survives.md)
 - [Objects on the screen](part-13-presentations/109-objects-on-the-screen.md)
+- [Colours a program can name](part-13-presentations/110-colours-a-program-can-name.md)
 
 # Looking ahead
 

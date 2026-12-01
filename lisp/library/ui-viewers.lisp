@@ -417,6 +417,8 @@
     (%run-command (lambda () (%redisplay-frame viewer)))
     (when (viewer-display-time viewer)
       (%run-command (lambda () (%redisplay-contents viewer)))))
+  ;; The theme first, so that the page has every ink before it draws.
+  (%queue-message (lambda () (%theme-message *theme*)))
   (%queue-message (lambda () (list :reset (%layout-node (%shown-layout) t)
                                    :protocol %display-protocol)))
   (when %focused-record

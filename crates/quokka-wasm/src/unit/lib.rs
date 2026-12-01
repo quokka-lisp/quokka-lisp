@@ -272,11 +272,44 @@ fn a_record_stream_records_runs_and_flushes_what_changed() {
     assert_eq!(messages, "", "nothing changed, nothing sent");
 }
 
+/// MESSAGES without a leading `(:THEME ...)`, which a surface shown afresh
+/// sends before everything else (#150), and which these tests do not test.
+fn without_theme(messages: &str) -> String {
+    let Some(rest) = messages.strip_prefix("((:THEME ") else {
+        return messages.to_string();
+    };
+    let (mut depth, mut in_string, mut escaped) = (1, false, false);
+    for (i, c) in rest.char_indices() {
+        if in_string {
+            match (escaped, c) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => in_string = true,
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return format!("({}", rest[i + 1..].trim_start());
+                }
+            }
+            _ => {}
+        }
+    }
+    messages.to_string()
+}
+
 /// Record numbers differ from world to world; name them R1, R2... in the
 /// order they first appear, across the calls that share SEEN.
 fn q_ids(seen: &mut Vec<String>, messages: &str) -> String {
+    let messages = without_theme(messages);
     let mut out = String::new();
-    let mut rest = messages;
+    let mut rest = messages.as_str();
     // Every node and message names a record by the number after its kind.
     while let Some(at) = rest.find(|c: char| c.is_ascii_digit()) {
         let (before, after) = rest.split_at(at);
@@ -568,6 +601,8 @@ fn listener() -> (Quokka, String) {
 #[test]
 fn the_listener_shows_a_prompt_and_an_editor() {
     let (_, first) = listener();
+    assert!(first.starts_with("((:THEME (:NAME \"Quokka\""), "{first}");
+    let first = without_theme(&first);
     assert!(
         first.starts_with("((:RESET (:SPLIT :VERTICAL (1 (:TILE "),
         "the tiles, and the command line under them: {first}"
@@ -1243,4 +1278,43 @@ fn the_command_line_runs_commands_by_name() {
     ));
     let inspected = settle(&mut q);
     assert!(inspected.contains("\"Inspector · "), "{inspected}");
+}
+
+/// `define-ink` and `shade` add inks to the theme, and the page is told
+/// their colours (#150); the Hanoi tutorial's shaded disks draw with them.
+#[test]
+fn inks_are_defined_and_shaded_in_lisp() {
+    let (mut q, opened) = hanoi();
+    // The listener's new entry: the one whose editor waits with its keys.
+    let editor = node_id(
+        &opened,
+        "EDITOR",
+        " (:TEXT \"\" :START 0 :END 0 :KEYS (\"Enter\" \"Meta",
+    )
+    .expect("the listener's input");
+    let shaded = type_in(
+        &mut q,
+        editor,
+        "(defun draw-disk (stream disk n x level) \
+           (let ((half-width (+ 10 (* 34 (/ disk n)))) (bottom (- 160 (* level 14)))) \
+             (with-output-as-presentation (stream disk 'disk) \
+               (draw-rectangle* (- x half-width) (- bottom 12) (+ x half-width) bottom \
+                                :ink (shade +teal+ (/ disk n)) :corner-radius 3))))",
+        "Enter",
+    );
+    assert!(shaded.contains("(:THEME-INKS ((:TEAL-25 \"#"), "{shaded}");
+    assert!(
+        shaded.contains(":INK :TEAL-100"),
+        "the puzzle redrawn: {shaded}"
+    );
+    let sky = type_in(
+        &mut q,
+        focused(&shaded),
+        "(define-ink +sky+ :light \"#cfe8f7\" :dark \"#1d2b3a\")",
+        "Enter",
+    );
+    assert!(
+        sky.contains("(:THEME-INKS ((:SKY \"#cfe8f7\" \"#1d2b3a\")))"),
+        "{sky}"
+    );
 }

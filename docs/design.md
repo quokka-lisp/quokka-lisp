@@ -388,7 +388,7 @@ The display protocol is the boundary between the VM and the screen, so the VM ca
 ```
 
 - **Output records.** Every piece of output becomes a record in a tree that Lisp owns. Redisplay compares records, not DOM nodes, as CLIM's incremental redisplay does.
-- **Styles, not CSS.** Text styles (family, face, size) and named inks are Lisp objects. A theme maps them to light and dark colours; the renderer turns them into CSS internally.
+- **Styles, not CSS.** Text styles (family, face, size) and named inks are Lisp objects. A theme, a Lisp object since phase 5 step F ([#150](https://github.com/quokka-lisp/quokka-lisp/issues/150)), maps them to light and dark colours; the world sends it as data and the renderer turns it into CSS internally. `define-ink` and `shade` add colours from a program.
 - **Layout in Lisp terms.** Splits, viewers, tables and indentation. No box model, margins or tags are exposed to Lisp.
 - **Graphics where needed.** A drawing record renders to canvas or SVG; everything else renders to the DOM, so the browser handles text, selection, input methods and accessibility.
 

@@ -1174,7 +1174,16 @@ presentation. The tutorial's code is `tests/tutorials/tower-of-hanoi.lisp`,
 typed into the listener by the wasm unit tests and `scripts/smoke-wasm.mjs`.
 A key at the Hanoi viewer costs about 200 ms in wasm (target 4 ms, #169).
 Not built: `:confirm`, dragging a presentation, commands of more than one argument at the command line.
-Rebuild `(:FORMS 2789 :REPLACED 2002)`.
+**Step F's themes are done** (#150, book chapter 110):
+`lisp/library/ui-themes.lisp` (after `ui-records.lisp`), `*theme*` a `theme`
+structure of inks `(name light dark)` and roles `(name . plist)`; sent as
+`(:theme ...)` before every `:reset`, new inks as `(:theme-inks ...)`;
+`define-ink`, `shade` (`:teal-25`, mixed with `:page`), `use-theme`. The page's
+CSS has no colours of its own but fallbacks for its chrome (`--q-page` …);
+`renderer.js`'s `applyTheme` writes variables and classes; a record property
+the theme has a role for gets `q-role-NAME`. `:focus` puts an editor's caret
+where `:start`/`:end` say.
+Rebuild `(:FORMS 2800 :REPLACED 2011)`.
 Phase 2's scope was
 **all of tier 1** (Carsten's call): the phase ends when tier 1 is complete and
 measured *and* the compiled compiler reproduces itself byte for byte. The

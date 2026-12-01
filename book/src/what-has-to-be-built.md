@@ -369,6 +369,7 @@ Each chapter answers one question.
 | 107 | [The command loop keeps turning](part-13-presentations/107-the-command-loop-keeps-turning.md) | How does the screen keep turning while a form runs, and who may touch the records? |
 | 108 | [Which record survives](part-13-presentations/108-which-record-survives.md) | When redisplay matches a fresh record with an old one, which is kept, and why does it matter? |
 | 109 | [Objects on the screen](part-13-presentations/109-objects-on-the-screen.md) | How does output point back at objects, and a command become a button, a key and a menu entry at once? |
+| 110 | [Colours a program can name](part-13-presentations/110-colours-a-program-can-name.md) | How does a theme move from the page's style sheet into Lisp, so that a program can define and shade a colour? |
 | — | [The environment, on paper](looking-ahead/the-environment-on-paper.md) | What will a person see and use once phases 4 to 6 are built, and what changes when a program is a live database of definitions instead of a pile of files? |
 
 Chapters 3 and 4 come before 5 and 6 because of the contracts-first rule: 3
@@ -428,7 +429,8 @@ Still to come, and deliberately so:
   each process, packed arrays), chapters 104 to 106 the library a book needs
   and what it let the tests find, chapter 107 a screen that keeps turning
   while a form runs, chapter 108 which of two matching records survives, and
-  chapter 109 presentations, commands and the inspector.
+  chapter 109 presentations, commands and the inspector, and chapter 110
+  themes as Lisp objects.
   Still to come are the
   rest of the condition system, `loop` and the rest, in phases 3 to 5.
 - **Bytecode**, which is two things. A **bytecode VM** in Rust that executes a

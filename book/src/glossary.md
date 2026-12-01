@@ -1114,6 +1114,9 @@ uses the low three bits, which are free because heap objects are aligned to
 <a id="tail-call"></a>
 **Tail call.** A call whose result is immediately the result of the enclosing function, so the caller's [frame](#frame) is no longer needed. Eliminating it is what makes recursive loops run in constant space — which matters in Lisp, where recursion *is* iteration. ([10](part-2-reading-and-running/10-functions-and-scope.md))
 
+<a id="theme"></a>
+**Theme.** What colour each [ink](#ink) is, in a light page and a dark one, and how a few named roles look. In Quokka a Lisp object the world sends to the page as data, which `define-ink` and `shade` add to. ([110](part-13-presentations/110-colours-a-program-can-name.md))
+
 <a id="thread-local-storage"></a>
 **Thread-local storage.** A block of memory each thread has for itself. SBCL keeps there a thread's own value of each special variable it binds, at an index the variable has in every thread; Quokka does the same with a *bindings vector* per process, so a switch between processes changes one register and touches no binding. ([102](part-13-presentations/102-a-value-cell-for-each-process.md))
 

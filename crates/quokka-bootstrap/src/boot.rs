@@ -225,6 +225,10 @@ pub const LIBRARY: &[(&str, &str)] = &[
         include_str!("../../../lisp/library/ui-records.lisp"),
     ),
     (
+        "ui-themes.lisp",
+        include_str!("../../../lisp/library/ui-themes.lisp"),
+    ),
+    (
         "ui-viewers.lisp",
         include_str!("../../../lisp/library/ui-viewers.lisp"),
     ),
