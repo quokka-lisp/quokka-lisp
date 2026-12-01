@@ -29,7 +29,7 @@ restart-case-quiet 119
 dolist-10 272
 mapcar-10 400
 position-in-string 1160
-format-number 3221
+format-number 3245
 prin1-symbol 4125
 intern-found 2504
 vector-push-extend 10446
@@ -37,4 +37,4 @@ extend-text-40 2832
 record-accessor 27
 draw-rectangle 3400
 redisplay-picture 103271
-redisplay-frame 4791
+redisplay-frame 4505

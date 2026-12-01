@@ -872,9 +872,41 @@
 ;;; is, with each remainder's sign dropped: negating it first would overflow
 ;;; for the most negative fixnum, which has no positive twin.
 (defun %integer-digits (integer base digits)
+  (if (%bignump integer)
+      ;; A bignum is divided by the largest power of BASE that is a small
+      ;; fixnum, and each remainder's K digits taken with fixnum arithmetic:
+      ;; one bignum division for K digits, where dividing by BASE itself
+      ;; made one for each digit, and a 71-bit number in binary cost 2.7 ms
+      ;; natively (#169, FORMATTER.B.3 ran out of steps).
+      (let* ((chunk (%digit-chunk base))
+             (power (car chunk))
+             (quotient (%quotient integer power))
+             (digits (%chunk-digits (abs (rem integer power)) base (cdr chunk) digits)))
+        (%integer-digits quotient base digits))
+      (%fixnum-digits integer base digits)))
+
+;;; A fixnum's digits, with no more questions about bignums.
+(defun %fixnum-digits (integer base digits)
   (let ((quotient (%quotient integer base))
         (digits (cons (abs (rem integer base)) digits)))
-    (if (eq quotient 0) digits (%integer-digits quotient base digits))))
+    (if (eq quotient 0) digits (%fixnum-digits quotient base digits))))
+
+;;; BASE^K, the largest power of BASE below 2^29, and K, kept for each base.
+(defvar %digit-chunks (make-array 37 :initial-element nil))
+
+(defun %digit-chunk (base)
+  (or (aref %digit-chunks base)
+      (setf (aref %digit-chunks base)
+            (do ((power base (* power base))
+                 (k 1 (+ k 1)))
+                ((>= (* power base) 536870912) (cons power k))))))
+
+;;; Exactly K digits of the fixnum N in BASE, leading zeros included, in
+;;; front of DIGITS.
+(defun %chunk-digits (n base k digits)
+  (if (eq k 0)
+      digits
+      (%chunk-digits (%quotient n base) base (- k 1) (cons (rem n base) digits))))
 
 (defun %print-digits (digits out)
   (if digits

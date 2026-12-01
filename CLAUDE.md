@@ -1183,7 +1183,7 @@ CSS has no colours of its own but fallbacks for its chrome (`--q-page` …);
 `renderer.js`'s `applyTheme` writes variables and classes; a record property
 the theme has a role for gets `q-role-NAME`. `:focus` puts an editor's caret
 where `:start`/`:end` say.
-Rebuild `(:FORMS 2883 :REPLACED 2080)`.
+Rebuild `(:FORMS 2887 :REPLACED 2083)`.
 **#169, first round** (book chapter 111): measure Lisp changes with the step
 benchmark and the machine with `sample` (macOS) on `quokka` running a loop.
 **The release profile is `opt-level = 3`** (was `"s"`; wasm 299 → 354 KB).
