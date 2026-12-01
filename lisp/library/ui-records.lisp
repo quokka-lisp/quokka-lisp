@@ -41,6 +41,13 @@
 ;;; function that drew it (decision 7). `%shown` says what the page knows of
 ;;; it: nil, nothing; `:pending`, a message that will show it is queued; t,
 ;;; it is on the page.
+;;; Who draws the records being made: `:find`, look on the stack
+;;; (`%drawing-function`), or the answer itself. The platform binds it to
+;;; nil while it draws a tile's frame or a menu, whose records no program
+;;; drew: with no program's function on the stack, the walk looked at all
+;;; sixty-four frames for each of their records (#169).
+(defvar %record-drawer :find)
+
 ;;; The identity and the drawing function are initforms rather than an
 ;;; `:after` method on `initialize-instance`, which they were until #206:
 ;;; a class with no methods of its own on the initialization protocol is
@@ -48,14 +55,52 @@
 ;;; dispatches (#163). A viewer makes a few dozen records at every
 ;;; redisplay, and the method made each one cost three times as much.
 (defclass output-record ()
-  ((id :initform (%next-record-id) :reader record-id)
-   (parent :initform nil :accessor record-parent)
-   (properties :initform nil :initarg :properties :accessor record-properties)
-   (key :initform nil :initarg :key :reader record-key)
-   (drawn-by :initform (%drawing-function) :initarg :drawn-by :accessor record-drawn-by)
-   (%shown :initform nil :accessor %record-shown)
+  ((id :initform (%next-record-id))
+   (parent :initform nil)
+   (properties :initform nil :initarg :properties)
+   (key :initform nil :initarg :key)
+   (drawn-by :initform (if (eq %record-drawer :find) (%drawing-function) %record-drawer)
+             :initarg :drawn-by :accessor record-drawn-by)
+   (%shown :initform nil)
    ;; True while a change to its text is queued, so that it is queued once.
-   (%noted :initform nil :accessor %record-noted)))
+   (%noted :initform nil)))
+
+;;; The slots the platform reads on every record, in every redraw, are read
+;;; by their place in the slot vector, after checking that the instance's
+;;; wrapper names that slot there; a record class that lays its slots out
+;;; otherwise, as one listing a mixin after a record class could, takes
+;;; `slot-value`. These were accessors, generic functions, and a redraw
+;;; calls them a thousand times on a dozen record classes in turn, which
+;;; missed the inline cache nearly every time and was the largest part of
+;;; what a key at the Tower of Hanoi cost (#169).
+(defmacro %record-slot (record place name)
+  (let ((r (gensym "RECORD")))
+    `(let ((,r ,record))
+       (if (eq (aref (%wrapper-slot-names (%instance-wrapper ,r)) ,place) ',name)
+           (aref (%instance-slots ,r) ,place)
+           (slot-value ,r ',name)))))
+
+(defmacro %set-record-slot (record place name value)
+  (let ((r (gensym "RECORD")) (v (gensym "VALUE")))
+    `(let ((,r ,record) (,v ,value))
+       (if (eq (aref (%wrapper-slot-names (%instance-wrapper ,r)) ,place) ',name)
+           (setf (aref (%instance-slots ,r) ,place) ,v)
+           (setf (slot-value ,r ',name) ,v)))))
+
+(defun record-id (record) (%record-slot record 0 id))
+(defun record-parent (record) (%record-slot record 1 parent))
+(defun %set-record-parent (record value) (%set-record-slot record 1 parent value))
+(defsetf record-parent %set-record-parent)
+(defun record-properties (record) (%record-slot record 2 properties))
+(defun %set-record-properties (record value) (%set-record-slot record 2 properties value))
+(defsetf record-properties %set-record-properties)
+(defun record-key (record) (%record-slot record 3 key))
+(defun %record-shown (record) (%record-slot record 5 %shown))
+(defun %set-record-shown (record value) (%set-record-slot record 5 %shown value))
+(defsetf %record-shown %set-record-shown)
+(defun %record-noted (record) (%record-slot record 6 %noted))
+(defun %set-record-noted (record value) (%set-record-slot record 6 %noted value))
+(defsetf %record-noted %set-record-noted)
 
 ;;; The kind of node the renderer draws for a record (decision 3).
 (defgeneric record-kind (record))
@@ -71,7 +116,9 @@
 
 ;;; A record with children, kept in order in an adjustable vector.
 (defclass container-record (output-record)
-  ((children :initform (%make-growable-vector 4) :reader %record-children)))
+  ((children :initform (%make-growable-vector 4))))
+
+(defun %record-children (record) (%record-slot record 7 children))
 
 (defun record-children (record)
   (let ((children (%record-children record))
@@ -154,13 +201,24 @@
   (let ((symbol (and (not (%funcallable-instance-p callee))
                      (%drawing-name-symbol (%function-name callee)))))
     (and symbol
-         (let ((package (symbol-package symbol)))
-           (and package
-                (not (%member-eq package
-                                 (or %machinery-packages
-                                     (setq %machinery-packages
-                                           (remove nil (mapcar #'find-package
-                                                               %machinery-package-names)))))))))))
+         (multiple-value-bind (answer found) (gethash symbol %drawing-names)
+           (if found
+               answer
+               (setf (gethash symbol %drawing-names) (%names-drawing-function-p symbol)))))))
+
+;;; Whether a function named SYMBOL can be the one that drew, kept for each
+;;; name: it is asked for every frame of every record's walk, and depends
+;;; only on the name's package (#169).
+(defvar %drawing-names (make-hash-table :test 'eq))
+
+(defun %names-drawing-function-p (symbol)
+  (let ((package (symbol-package symbol)))
+    (and package
+         (not (%member-eq package
+                          (or %machinery-packages
+                              (setq %machinery-packages
+                                    (remove nil (mapcar #'find-package
+                                                        %machinery-package-names)))))))))
 
 (defun %drawing-name-symbol (name)
   (cond ((null name) nil)
@@ -435,7 +493,17 @@
 ;;; reader knows no `|...|`, so a name with a parenthesis, a quote or a
 ;;; space in it broke a whole batch of messages and left the page waiting
 ;;; for ever (#191). Such a keyword is sent as a string.
+;;; Asked of every keyword in every message, and a keyword's name never
+;;; changes, so each answer is kept (#169).
+(defvar %plain-keywords (make-hash-table :test 'eq))
+
 (defun %plain-keyword-p (keyword)
+  (multiple-value-bind (answer found) (gethash keyword %plain-keywords)
+    (if found
+        answer
+        (setf (gethash keyword %plain-keywords) (%compute-plain-keyword-p keyword)))))
+
+(defun %compute-plain-keyword-p (keyword)
   (let* ((name (symbol-name keyword))
          (count (length name)))
     (and (> count 0)

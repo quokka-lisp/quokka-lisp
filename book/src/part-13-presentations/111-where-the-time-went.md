@@ -6,8 +6,9 @@
 > had set. This chapter is that speed work's first round: how we found
 > where the time went, and what we changed in Lisp and in the machine.
 
-*Status: done for this round, issue #169. A key now costs about 34 ms of
-the world's time in the browser; the target is still 4 ms.*
+*Status: two rounds done, issue #169. A form at the listener now costs
+about 14 ms of the world's time in the browser, inside its target of 30; a
+key at the puzzle about 17 ms, against a target of 4.*
 
 ## Two ways to measure
 
@@ -113,6 +114,41 @@ method alive, with its gensyms, whose names grow with each generation. The
 methods are now found by their specializers, right after they are defined,
 as the initialization functions' already were.
 
+## A profiler for Lisp
+
+After the first round we had no tool that answered the obvious question:
+which Lisp functions are the steps spent in? The native profiler cannot
+say, because to it every Lisp function is the same loop in `step_here`.
+So the machine gained one, behind a cargo feature (`step-profile`) that no
+ordinary build turns on. Every 1,009 steps (a prime, so that a loop of a
+round number of steps is not caught at the same place each time) it notes
+the running function and every function on the stack below it; the first
+count is a function's *self* time and the second its *inclusive* time.
+Two ignored tests in `crates/quokka-wasm` drive the listener and the
+puzzle and print the table.
+
+Its first report was a lesson in reading a profile. Compiling took 44% of
+the time, which made no sense for a form like `(+ 1 2)`; the samples came
+from building the world at the start of the test, and the counts had to be
+cleared once the setup was done. The second report was honest, and showed
+that most of a key's steps were generic function calls on output records:
+the platform's own code asked a record its parent, its identity, whether it
+was on the page, a thousand times a key, on a dozen record classes in turn.
+The inline cache of chapter 74 looks at two classes, so nearly every call
+took the long path. Those slots are now read by their place, after one
+look at the wrapper to check that the place holds the slot, and the
+function that dispatches on one argument keys its cache on the class
+itself. Smaller things followed from the same table: a frame's records
+named no drawing function and walked all sixty-four frames looking for
+one; `mapcan` had no fast path for one list; a command's key names were
+built as strings on every key. The puzzle's redraw went from 188,185 steps
+to 103,271.
+
+The browser measurements of the first round were also too pessimistic. A
+page runs its wasm first at a quick tier and recompiles it later, and the
+world builds a class's constructor the first time it makes one; measured
+after a few dozen keys, a form at the listener took 14 ms and not 90.
+
 ## What did it cost?
 
 Rust: a fast path in `slot_at`, `raw_bytes` for fetching instructions, and
@@ -123,8 +159,10 @@ that take the long way through dispatch, a function with two dispatched
 arguments or one called with many classes, cost 13 to 18 more steps than
 before, which we accepted.
 
-The page now spends about 34 ms of the world's time on a key at the puzzle
-and about 90 on a form at the listener. Both are still well past their
-targets. What remains for a redraw is mostly making and reconciling
-records, about 0.15 ms each natively, and for the listener a slow
-`present`; both are the next round.
+The page now spends about 17 ms of the world's time on a key at the puzzle,
+four times the target, and about 14 ms on a form at the listener, half its
+target. The profile of a key is flat: no function takes more than a tenth
+of it. What is left is the cost of a step itself, about 45 ns natively,
+and the number of records a redraw makes; `docs/design.md` names CLIM's
+`updating-output`, which skips a part whose inputs have not changed, as the
+way to make fewer.

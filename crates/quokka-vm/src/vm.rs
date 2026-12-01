@@ -2397,6 +2397,8 @@ impl Steppable for Vm<'_, '_> {
     /// computation is the one the host asked for. With no processes the
     /// step is exactly what it was.
     fn step(&mut self) -> Transition {
+        #[cfg(feature = "step-profile")]
+        profile::tick(self.mc);
         if self.mc.register(Register::Process) == Value::NIL {
             return self.step_here();
         }
@@ -3413,3 +3415,125 @@ pub fn eval_source(
 #[cfg(test)]
 #[path = "unit/vm.rs"]
 mod tests;
+
+/// A sampling profiler of Lisp functions (#169), built only with the
+/// `step-profile` feature. Every [`profile::EVERY`] steps it charges the
+/// running function (its *self* count) and every distinct function in the
+/// innermost frames (their *inclusive* count): the Lisp-level view that a
+/// native profiler of the machine cannot give, since to it every Lisp
+/// function is the same loop. A host prints [`profile::report`].
+#[cfg(feature = "step-profile")]
+pub mod profile {
+    use super::*;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Mutex;
+
+    /// How many steps between samples: a prime, so that a loop whose body
+    /// takes a round number of steps is not always caught at the same place.
+    pub const EVERY: u64 = 1009;
+    static STEPS: AtomicU64 = AtomicU64::new(0);
+    #[allow(clippy::type_complexity)]
+    static COUNTS: Mutex<Option<(HashMap<String, u64>, HashMap<String, u64>)>> = Mutex::new(None);
+
+    fn name_of<'h>(mc: &Mutation<'h>, mut f: Value<'h>) -> String {
+        if f.is_object() && mc.header(f).object_type == ObjectType::Closure {
+            f = mc.slot(f, crate::closure::BODY);
+        }
+        if !(f.is_object() && mc.header(f).object_type == ObjectType::Function) {
+            return String::from("?");
+        }
+        describe(mc, mc.slot(f, crate::code::function::NAME), 0)
+    }
+
+    fn describe<'h>(mc: &Mutation<'h>, v: Value<'h>, depth: usize) -> String {
+        if mc.is_symbol(v) {
+            mc.symbol_name(v)
+        } else if v.is_cons() && depth < 3 {
+            let mut parts = Vec::new();
+            let mut rest = v;
+            while rest.is_cons() && parts.len() < 4 {
+                parts.push(describe(mc, mc.car(rest), depth + 1));
+                rest = mc.cdr(rest);
+            }
+            format!("({})", parts.join(" "))
+        } else {
+            String::from("?")
+        }
+    }
+
+    /// Called at every step: every [`EVERY`]th, take a sample.
+    pub fn tick(mc: &Mutation<'_>) {
+        if STEPS.fetch_add(1, Ordering::Relaxed) % EVERY != 0 {
+            return;
+        }
+        let here = name_of(mc, mc.register(Register::Function));
+        let chain = format!(
+            "{here} < {} < {}",
+            name_of(mc, frame_callee_of(mc, 1)),
+            name_of(mc, frame_callee_of(mc, 2))
+        );
+        let mut seen = vec![here.clone()];
+        for n in 1..48 {
+            let callee = frame_callee_of(mc, n);
+            if callee == Value::NIL {
+                break;
+            }
+            let name = name_of(mc, callee);
+            if !seen.contains(&name) {
+                seen.push(name);
+            }
+        }
+        let mut counts = COUNTS.lock().unwrap();
+        let (own, inclusive) = counts.get_or_insert_with(Default::default);
+        *own.entry(here).or_default() += 1;
+        *inclusive.entry(format!("> {chain}")).or_default() += 1;
+        for name in seen {
+            *inclusive.entry(name).or_default() += 1;
+        }
+    }
+
+    fn frame_callee_of<'h>(mc: &Mutation<'h>, n: u64) -> Value<'h> {
+        let mut fp = mc.fp();
+        let mut left = n;
+        while let Some((base, _)) = frame_bounds(mc, fp) {
+            if left == 0 {
+                return mc.stack_get(base + frame::CALLEE);
+            }
+            left -= 1;
+            match mc.stack_get(base + frame::FP).as_fixnum() {
+                Some(caller) if caller >= 0 && (caller as usize) < fp => fp = caller as usize,
+                _ => break,
+            }
+        }
+        Value::NIL
+    }
+
+    /// Forget the counts so far: what a host does after its setup.
+    pub fn reset() {
+        *COUNTS.lock().unwrap() = None;
+    }
+
+    /// The counts so far, self and inclusive, largest first.
+    pub fn report(top: usize) -> String {
+        let counts = COUNTS.lock().unwrap();
+        let Some((own, inclusive)) = counts.as_ref() else {
+            return String::from("no samples");
+        };
+        let total: u64 = own.values().sum();
+        let mut out = format!("{total} samples, one per {EVERY} steps\n");
+        for (title, table) in [("self", own), ("inclusive", inclusive)] {
+            let mut rows: Vec<_> = table.iter().collect();
+            rows.sort_by(|a, b| b.1.cmp(a.1));
+            out.push_str(&format!("-- {title}\n"));
+            for (name, n) in rows.into_iter().take(top) {
+                out.push_str(&format!(
+                    "{:6} {:5.1}%  {name}\n",
+                    n,
+                    100.0 * *n as f64 / total as f64
+                ));
+            }
+        }
+        out
+    }
+}

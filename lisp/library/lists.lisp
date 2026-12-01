@@ -633,7 +633,24 @@
       (%map-lists function (cons list more) nil :discard)
       (progn (%mapc-1 function list) list)))
 (defun mapcan (function list &rest more)
-  (%map-lists function (cons list more) nil :concatenate))
+  (if more
+      (%map-lists function (cons list more) nil :concatenate)
+      (%mapcan-1 function list)))
+
+;;; Over one list, as `%mapcar-1` is: the results joined with `nconc` from
+;;; the last, so that each is walked once (#169).
+(defun %mapcan-1 (function list)
+  ;; The last result is the tail as it is, a list or not, as it is the last
+  ;; argument of `nconc`: (mapcan (lambda (x) 1) '(a)) is 1.
+  (let ((results (reverse (%mapcar-1 function list nil))))
+    (if (null results)
+        nil
+        (%nconc-from-last (cdr results) (car results)))))
+
+(defun %nconc-from-last (results tail)
+  (if (null results)
+      tail
+      (%nconc-from-last (cdr results) (nconc (car results) tail))))
 (defun maplist (function list &rest more)
   (%map-lists function (cons list more) t :collect))
 (defun mapl (function list &rest more)

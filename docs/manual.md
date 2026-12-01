@@ -335,7 +335,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 2858 :REPLACED 2059)`, and the numbers
+- Every rebuild reports `(:FORMS 2883 :REPLACED 2080)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with a hundred times an ordinary form's step budget (500 million steps;
   sixty times until #125), and its need grows with the library: about 201
@@ -488,6 +488,21 @@ STEPS_UPDATE=1 cargo test -p quokka-bootstrap --test steps
 
 A count that has to rise, because a fix costs something, is raised the same
 way, and the commit says why (#169).
+
+### Profiling Lisp
+
+Where the steps of a form go, by Lisp function, comes from a sampling
+profiler built into the machine behind the `step-profile` feature (#169):
+
+```bash
+cargo test --release -p quokka-wasm --features step-profile profile_ -- --ignored --nocapture
+```
+
+runs two measurements, forms at the listener and keys at the Tower of
+Hanoi, and prints each function's *self* and *inclusive* share of the
+samples. The machine underneath is profiled with an ordinary native
+profiler (`sample` on macOS) on `quokka` running a loop. Measure the page
+warm: a browser compiles wasm again at a higher tier after a while.
 
 ### Differential tests
 

@@ -20,6 +20,9 @@ libm = "0.2"
 default = []
 # CLAUDE.md / design.md: collect on every allocation. Run this in CI.
 gc-torture = []
+# A sampling profiler of Lisp functions, for finding where steps go (#169):
+# off in every build but a profiling one. See `vm::profile`.
+step-profile = []
 
 [lints]
 workspace = true

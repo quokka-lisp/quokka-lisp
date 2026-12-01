@@ -1148,6 +1148,13 @@
 ;;; function's cache has as many elements as the function has required
 ;;; arguments. A linear search: a call site that sees many classes pays for
 ;;; each one in front of its own.
+;;; The cell of CACHE whose entry is for CLASS, for a function that
+;;; dispatches on one argument.
+(defun %cached-class-cell (class cache)
+  (cond ((null cache) nil)
+        ((eq class (car (car cache))) cache)
+        (t (%cached-class-cell class (cdr cache)))))
+
 (defun %cached-cell (key cache)
   (cond ((null cache) nil)
         ((%same-key-p key (car (car cache))) cache)
@@ -1210,10 +1217,10 @@
               (let ((class (class-of (cond ((eq single 0) (car args))
                                            ((eq single 1) (car (cdr args)))
                                            (t (nth single args))))))
-                (if (eq (car (car first)) class)
+                (if (eq (car first) class)
                     (funcall (cdr first) args)
                     (let ((second (car (cdr cache))))
-                      (if (and second (eq (car (car second)) class))
+                      (if (and second (eq (car second) class))
                           (funcall (cdr second) args)
                           (%dispatch-in-full gf slots args count (car rest) single)))))
               (%dispatch-in-full gf slots args count (car rest) single)))
@@ -1240,11 +1247,18 @@
   (unless (eq (aref slots 6) %dispatch-epoch)
     (%set-gf-cache gf nil)
     (%set-gf-epoch gf %dispatch-epoch))
+  ;; A function that dispatches on one argument keys its cache on that
+  ;; argument's class itself, found with `eq`; any other on a list of
+  ;; classes. A list built and compared for every call that missed the
+  ;; inline cache made a record's accessors, called on a dozen record
+  ;; classes in turn, the dearest thing in a redraw (#169).
   (let* ((key (if single
-                  (list (class-of (nth single args)))
+                  (class-of (cond ((eq single 0) (car args))
+                                  ((eq single 1) (car (cdr args)))
+                                  (t (nth single args))))
                   (%key-from (aref slots 11) 0 count args)))
          (cache (aref slots 5))
-         (cell (%cached-cell key cache)))
+         (cell (if single (%cached-class-cell key cache) (%cached-cell key cache))))
     (funcall (if cell
                  (let ((entry (car cell)))
                    ;; An entry found below the first two changes places

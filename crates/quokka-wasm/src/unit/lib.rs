@@ -1318,3 +1318,57 @@ fn inks_are_defined_and_shaded_in_lisp() {
         "{sky}"
     );
 }
+
+// ---- profiling (#169) ----------------------------------------------------
+//
+// Not tests but measurements, run by hand: how long a form at the listener
+// and a key at the Tower of Hanoi take natively, and, with the `step-profile`
+// feature, which Lisp functions the steps went to (`quokka_vm::vm::profile`):
+//
+//   cargo test --release -p quokka-wasm --features step-profile profile_ -- --ignored --nocapture
+
+/// Forms entered at the listener, one after another.
+#[test]
+#[ignore]
+fn profile_listener_round_trips() {
+    let (mut q, first) = listener();
+    let mut at = focused(&first);
+    #[cfg(feature = "step-profile")]
+    quokka_vm::vm::profile::reset();
+    let start = std::time::Instant::now();
+    for i in 0..400 {
+        let after = type_in(&mut q, at, &format!("(+ 1 {i})"), "Enter");
+        at = focused(&after);
+    }
+    eprintln!("400 round trips: {:?}", start.elapsed());
+    #[cfg(feature = "step-profile")]
+    eprintln!("{}", quokka_vm::vm::profile::report(120));
+}
+
+/// The right and left arrows pressed at the Tower of Hanoi.
+#[test]
+#[ignore]
+fn profile_hanoi_keys() {
+    let (mut q, opened) = hanoi();
+    let tile = node_id(&opened, "TILE", " (:KEYS").expect("tile");
+    let press = |q: &mut Quokka, key: &str| {
+        q.post_event(&format!(
+            "(:key :target {tile} :key \"{key}\" :code \"{key}\" :modifiers ())"
+        ));
+        settle(q)
+    };
+    for _ in 0..20 {
+        press(&mut q, "ArrowRight");
+        press(&mut q, "ArrowLeft");
+    }
+    #[cfg(feature = "step-profile")]
+    quokka_vm::vm::profile::reset();
+    let start = std::time::Instant::now();
+    for _ in 0..200 {
+        press(&mut q, "ArrowRight");
+        press(&mut q, "ArrowLeft");
+    }
+    eprintln!("400 keys: {:?}", start.elapsed());
+    #[cfg(feature = "step-profile")]
+    eprintln!("{}", quokka_vm::vm::profile::report(120));
+}

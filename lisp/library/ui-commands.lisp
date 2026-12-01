@@ -21,6 +21,8 @@
   ;; command on what a presentation shows; nil, for one on nothing.
   applies-to
   label keys bar
+  ;; KEYS in the page's names, worked out once (`%page-key-name`).
+  page-keys
   ;; Nil, or a function of the object the command applies to that says
   ;; whether it makes sense now, and the form it was made from, which the
   ;; command line shows to say why a command does not apply.
@@ -77,7 +79,8 @@
                                 arguments)
   (let ((command (%make-command :name name :applies-to applies-to
                                 :label (or label (%command-title name))
-                                :keys keys :bar bar :when when :when-form when-form
+                                :keys keys :page-keys (mapcar #'%page-key-name keys)
+                                :bar bar :when when :when-form when-form
                                 :documentation documentation :arguments arguments))
         (old (member name %commands :key #'command-name)))
     (if old
@@ -177,10 +180,11 @@
                                 :properties (list :label label :enabled (if enabled t nil))))
 
 ;;; A button for COMMAND on OBJECT. Keyed by the command, so that a button
-;;; keeps its number when the buttons before it change.
-(defun %command-button-record (command object &optional label)
+;;; keeps its number when the buttons before it change. ENABLED is whether
+;;; it applies, if already known, or `:ask`.
+(defun %command-button-record (command object &optional label (enabled :ask))
   (%make-button (or label (command-label command))
-                (%command-enabled-p command object)
+                (if (eq enabled :ask) (%command-enabled-p command object) enabled)
                 (lambda () (%run-command-on command object))
                 (command-name command)))
 
@@ -206,16 +210,23 @@
 ;;; The frame
 
 ;;; The default frame: the title, then a button for each command in the
-;;; viewer's command bar, the window's own decorations last.
+;;; viewer's command bar, the window's own decorations last. Drawn from the
+;;; frame's cache value when the default one was just worked out (it holds
+;;; the title and whether each command applies), so neither is asked twice.
 (defmethod display-viewer-frame ((viewer viewer) stream)
-  (let ((frame (stream-container stream))
-        (title (make-instance 'text-record :properties (list :title t))))
-    (let ((text (%title-text (viewer-title viewer))))
+  (let* ((value (if (eq (car %frame-value) viewer) (cdr %frame-value) nil))
+         (frame (stream-container stream))
+         (title (make-instance 'text-record :properties (list :title t))))
+    (let ((text (if value (car value) (%title-text (viewer-title viewer)))))
       (%extend-text title text 0 (length text)))
     (add-record frame title)
     (dolist (command (viewer-commands viewer))
       (when (and (command-bar command) (%single-argument-p command))
-        (add-record frame (%command-button-record command viewer))))))
+        (let ((state (and value (member (command-name command) (cdr value)))))
+          ;; Made in a function of its own: a closure made here would
+          ;; share `dolist`'s one variable and find it nil when clicked.
+          (add-record frame (%command-button-record command viewer nil
+                                                    (if state (third state) :ask))))))))
 
 ;;; A title as text: a string as it is, anything else as `princ` writes it.
 (defun %title-text (title)
@@ -271,23 +282,26 @@
         (let ((names nil))
           (dolist (command (viewer-commands viewer))
             (when (%single-argument-p command)
-              (dolist (key (command-keys command))
-                (pushnew (%page-key-name key) names :test #'string=))))
+              (dolist (key (command-page-keys command))
+                (pushnew key names :test #'string=))))
           (setq names (nreverse names))
           (setf (gethash (class-of viewer) %key-names) (cons %commands-epoch names))
           names))))
 
-;;; An event's key in the page's names.
+;;; An event's key in the page's names: the key itself when no modifier is
+;;; held, as nearly always.
 (defun %event-key-name (event)
   (let ((key (event-key event))
         (modifiers (event-modifiers event)))
     (and (stringp key)
-         (concatenate 'string
+         (if (null modifiers)
+             key
+             (concatenate 'string
                       (if (member :control modifiers) "Control+" "")
                       (if (member :alt modifiers) "Alt+" "")
                       (if (member :shift modifiers) "Shift+" "")
                       (if (member :meta modifiers) "Meta+" "")
-                      key))))
+                      key)))))
 
 ;;; A key VIEWER did not use goes to the first of its commands bound to it;
 ;;; one that does not apply now does nothing. Whether a command had it.
@@ -296,7 +310,7 @@
     (when name
       (dolist (command (viewer-commands viewer) nil)
         (when (and (%single-argument-p command)
-                   (member name (mapcar #'%page-key-name (command-keys command)) :test #'string=))
+                   (member name (command-page-keys command) :test #'string=))
           (%run-command-on command viewer)
           (return t))))))
 
@@ -327,7 +341,8 @@
 ;;; on OBJECT that takes nothing else.
 (defun %open-command-menu (viewer heading commands object)
   (%close-menu)
-  (let ((menu (make-instance 'menu-record)))
+  (let* ((%record-drawer nil)
+         (menu (make-instance 'menu-record)))
     (let ((title (make-instance 'text-record :properties (list :title t))))
       (%extend-text title heading 0 (length heading))
       (add-record menu title))
@@ -461,7 +476,7 @@
 ;;; command-line command.
 
 (define-command (zoom-tile :applies-to viewer :label "Zoom" :bar t
-                           :when (or (eq %zoomed v) (cdr (%tile-viewers))))
+                           :when (or (eq %zoomed v) (consp *surface*)))
     (v)
   "Fill the surface with this tile, or put it back where it was."
   (%set-zoom (if (eq %zoomed v) nil v)))
@@ -474,7 +489,7 @@
   (%place-viewer (make-instance *split-viewer-class*)))
 
 (define-command (close-tile :applies-to viewer :label "Close" :bar t
-                            :when (cdr (%layout-viewers *surface*)))
+                            :when (consp *surface*))
     (v)
   "Close this tile; the last one stays."
   (close-viewer v))

@@ -25,3 +25,8 @@ quokka-bootstrap.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# The Lisp sampling profiler (`quokka_vm::vm::profile`), for a test that
+# prints where the steps went (#169).
+step-profile = ["quokka-vm/step-profile"]

@@ -100,6 +100,10 @@
 ;;; draw it again".
 (defgeneric viewer-frame-cache-value (viewer))
 
+;;; The viewer whose frame is being drawn and that cache value, while it is,
+;;; for the default frame to draw from.
+(defvar %frame-value nil)
+
 ;;; Draw VIEWER's frame again, if what it shows changed, and tell the page
 ;;; the keys its commands now want.
 (defun %redisplay-frame (viewer)
@@ -108,9 +112,11 @@
          (value (viewer-frame-cache-value viewer)))
     (unless (and value (equal value (%tile-frame-value tile)))
       (setf (%tile-frame-value tile) value)
-      (let ((fresh (make-instance 'frame-record)))
-        (display-viewer-frame viewer (make-record-stream fresh))
-        (%reconcile-children frame frame fresh)))
+      (let ((%record-drawer nil)
+            (%frame-value (cons viewer value)))
+        (let ((fresh (make-instance 'frame-record)))
+          (display-viewer-frame viewer (make-record-stream fresh))
+          (%reconcile-children frame frame fresh))))
     (let ((keys (%viewer-key-names viewer)))
       (unless (equal keys (getf (record-properties tile) :keys))
         (if (%record-shown tile)
@@ -646,26 +652,37 @@
   fresh)
 
 ;;; What FRESH has beyond its properties, compared with OLD's: a text's
-;;; characters, an editor's text and caret, a container's children. A
-;;; generic function, where this was a `typecase`, whose three class tests
-;;; cost more than the rest of reconciling a record (#169).
-(defgeneric %reconcile-contents (fresh old))
-(defmethod %reconcile-contents ((fresh output-record) old)
-  (declare (ignore old))
-  nil)
-(defmethod %reconcile-contents ((fresh text-record) old)
-  (if (string= (record-text old) (record-text fresh))
-      (setf (%text-sent fresh) (%text-sent old))
-      (progn (setf (%text-sent fresh) nil)
-             (%note-change fresh '(:text)))))
-(defmethod %reconcile-contents ((fresh editor-record) old)
-  (if (string= (editor-text old) (editor-text fresh))
-      ;; The caret stays where the person left it.
-      (setf (editor-start fresh) (editor-start old)
-            (editor-end fresh) (editor-end old))
-      (set-editor-text fresh (editor-text fresh))))
-(defmethod %reconcile-contents ((fresh container-record) old)
-  (%reconcile-children fresh old fresh))
+;;; characters, an editor's text and caret, a container's children. Which
+;;; of these a record has depends on its class alone, so it is worked out
+;;; once per class and kept (`%record-sort`): a `typecase` asked three
+;;; class questions every time, and a generic function called on a dozen
+;;; classes in turn missed its inline cache nearly every time (#169).
+(defun %reconcile-contents (fresh old)
+  (case (%record-sort fresh)
+    (:text
+     (if (string= (record-text old) (record-text fresh))
+         (setf (%text-sent fresh) (%text-sent old))
+         (progn (setf (%text-sent fresh) nil)
+                (%note-change fresh '(:text)))))
+    (:editor
+     (if (string= (editor-text old) (editor-text fresh))
+         ;; The caret stays where the person left it.
+         (setf (editor-start fresh) (editor-start old)
+               (editor-end fresh) (editor-end old))
+         (set-editor-text fresh (editor-text fresh))))
+    (:container (%reconcile-children fresh old fresh))
+    (t nil)))
+
+(defvar %record-sorts (make-hash-table :test 'eq))
+
+(defun %record-sort (record)
+  (let ((class (class-of record)))
+    (or (gethash class %record-sorts)
+        (setf (gethash class %record-sorts)
+              (cond ((typep record 'text-record) :text)
+                    ((typep record 'editor-record) :editor)
+                    ((typep record 'container-record) :container)
+                    (t :other))))))
 
 ;;; FRESH takes OLD's number, and what the page knows by it: whether it is
 ;;; shown, the table events find records in, the focus, and any note queued
@@ -678,9 +695,19 @@
     (setf (gethash (record-id old) %shown-records) fresh))
   (when (eq %focused-record old) (setq %focused-record fresh))
   (when %display-queue
-    (setq %display-queue (subst fresh old %display-queue)))
+    (%renote old fresh %display-queue))
   (setf (%record-shown old) nil
         (%record-noted old) nil))
+
+;;; Each queued note about OLD made a note about FRESH. A note is a short
+;;; flat list, `(:set record name)` or `(:add parent child)`, so only its
+;;; elements are looked at: `subst` walked into every property list in the
+;;; queue, once for every record reconciled (#169).
+(defun %renote (old fresh notes)
+  (dolist (note notes)
+    (do ((tail note (cdr tail)))
+        ((atom tail))
+      (when (eq (car tail) old) (setf (car tail) fresh)))))
 
 ;;; Replace RECORD's properties with PLIST, telling the page each one that
 ;;; changed; one that is gone is sent as nil.
@@ -699,10 +726,11 @@
     (dolist (name (nreverse changed))
       (%note-change record (list :set name)))))
 
-;;; Can OLD stand for FRESH? Same kind and same key.
+;;; Can OLD stand for FRESH? Same class, and so the same kind, and the same
+;;; key. Asking each its kind as well, a generic function called on a dozen
+;;; classes in turn, cost more than the rest of the test (#169).
 (defun %same-record-p (old fresh)
-  (and (eq (record-kind old) (record-kind fresh))
-       (eq (class-of old) (class-of fresh))
+  (and (eq (class-of old) (class-of fresh))
        (equal (record-key old) (record-key fresh))))
 
 ;;; TARGET, which stays, is to hold the children FRESH was drawn with, where

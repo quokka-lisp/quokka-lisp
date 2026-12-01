@@ -1183,7 +1183,7 @@ CSS has no colours of its own but fallbacks for its chrome (`--q-page` …);
 `renderer.js`'s `applyTheme` writes variables and classes; a record property
 the theme has a role for gets `q-role-NAME`. `:focus` puts an editor's caret
 where `:start`/`:end` say.
-Rebuild `(:FORMS 2858 :REPLACED 2059)`.
+Rebuild `(:FORMS 2883 :REPLACED 2080)`.
 **#169, first round** (book chapter 111): measure Lisp changes with the step
 benchmark and the machine with `sample` (macOS) on `quokka` running a loop.
 **The release profile is `opt-level = 3`** (was `"s"`; wasm 299 → 354 KB).
@@ -1203,8 +1203,21 @@ condition-class method and C3 ≠ C2). Fast paths: ratios on fixnums,
 `types.lisp`'s `%bignump` is two comparisons. Events are read by
 `%read-event-text`, messages written by `%wire-text` (no reader or printer).
 `viewer-commands` is kept per class. **On a path that runs per call, `eq`
-on small integers and characters, never `eql` or `member`.** A key at Hanoi
-~34 ms in wasm, a listener round trip ~90 ms; targets 4 and 30.
+on small integers and characters, never `eql` or `member`.**
+**#169, second round**: **a Lisp profiler**, `quokka_vm::vm::profile`
+behind the `step-profile` feature (self and inclusive counts every 1,009
+steps; `profile::reset` after setup); run it with `cargo test --release -p
+quokka-wasm --features step-profile profile_ -- --ignored --nocapture`.
+**The hot record slots are plain functions reading by place**
+(`%record-slot`: id 0, parent 1, properties 2, key 3, `%shown` 5, `%noted` 6,
+children 7; a wrapper whose names differ falls back to `slot-value`); a
+single-dispatch generic function's cache is keyed on the class itself
+(`%cached-class-cell`); frames and menus bind `%record-drawer` nil (no stack
+walk); `%reconcile-contents` by a per-class sort; `%renote` in place of
+`subst`; `mapcan` has a one-list path. **Measure wasm warm** (after a few
+dozen events: the browser tiers up and constructors are built on first use).
+A key at Hanoi ~17 ms warm in wasm, a listener round trip ~14 ms; targets 4
+and 30.
 Phase 2's scope was
 **all of tier 1** (Carsten's call): the phase ends when tier 1 is complete and
 measured *and* the compiled compiler reproduces itself byte for byte. The
