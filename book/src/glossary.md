@@ -175,6 +175,9 @@ turns out to be. ([28](part-4-the-compiler/28-a-compiler-in-the-language-it-comp
 <a id="compiler-macro"></a>
 **Compiler macro.** An optional rewrite of calls to a global function, applied by the compiler before it compiles the call: `(define-compiler-macro square (&whole form x) (if (numberp x) (* x x) form))` turns `(square 5)` into `25` and leaves `(square y)` alone by returning its own form. The function itself is unchanged and still callable. Quokka's compiler applies them, except where a local function of the same name is in scope. ([53](part-6-self-hosting/53-compiling-on-request.md))
 
+<a id="completion-of-names"></a>
+**Completion (of names).** Finishing a half-typed name from the names that exist, on a key such as Tab: one candidate is inserted, several are offered in a list. Quokka's matches by hyphenated parts too, so `m-v-b` finds `multiple-value-bind`, as Zmacs did. ([116](part-13-presentations/116-help-while-you-type.md))
+
 <a id="completion-queue"></a>
 **Completion queue.** A place where a program leaves requests and the system
 leaves answers, so that neither has to wait for the other. Linux's io_uring and
@@ -870,6 +873,9 @@ Quokka has no equivalent and will eventually need one. ([Further reading](furthe
 
 <a id="quote"></a>
 **Quote.** `'x` reads as the list `(quote x)` — ordinary structure, not syntax. The evaluator later treats `quote` as "give me this rather than running it", which is how a program says *data* rather than *code*. ([8](part-2-reading-and-running/08-text-becomes-structure.md))
+
+<a id="race"></a>
+**Race.** Two things happening at once whose result depends on which finishes first. Quokka's page met one when the world's answer to a key replaced an editor's whole text and wiped out what had been typed in the meantime; the world now sends a change to a range instead. ([116](part-13-presentations/116-help-while-you-type.md))
 
 <a id="random-state"></a>
 **Random state.** The state of a pseudorandom number generator: `random` draws from one and advances it, so two copies of a state give the same numbers. Quokka's generator is xoshiro128**, four 32-bit words; a world starts with the same `*random-state*` each time, and `(make-random-state t)` seeds a fresh one from the host's clock. ([105](part-13-presentations/105-a-beginners-first-pages.md))

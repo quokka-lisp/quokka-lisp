@@ -835,12 +835,14 @@
   (let* ((target (event-target event))
          (viewer (if target (record-viewer-of target) %focused-viewer))
          (kind (event-kind event)))
-    (when (member kind '(:click :pointer :key :key-down))
-      (%close-menu-unless-in target))
+    (when (member kind '(:click :pointer :key :key-down :point))
+      (%close-menu-unless-in target)
+      (%close-completion-unless-in target))
     (case kind
       (:click (return-from %dispatch-event (%click target)))
       (:resize (return-from %dispatch-event (%note-size target event))))
-    (when (and (eq kind :pointer) (%platform-pointer event viewer))
+    (when (and (eq kind :pointer)
+               (or (%completion-pointer event) (%platform-pointer event viewer)))
       (return-from %dispatch-event t))
     (when (and (eq (event-kind event) :edit) (typep target 'editor-record)
                (event-text event))
@@ -848,15 +850,22 @@
                        :start (or (event-start event) (length (event-text event)))
                        :end (or (event-end event) (event-start event)
                                 (length (event-text event)))
-                       :notify nil))
+                       :notify nil)
+      ;; An open completion list narrows as the person types (#201).
+      (%completion-edited target))
     ;; A key in an editor says where the caret is, which may have moved
     ;; since the last edit.
-    (when (and (eq (event-kind event) :key) (typep target 'editor-record)
+    (when (and (member (event-kind event) '(:key :point)) (typep target 'editor-record)
                (integerp (event-start event)))
       (setf (editor-start target) (event-start event)
             (editor-end target) (if (integerp (event-end event))
                                     (event-end event)
                                     (event-start event))))
+    ;; Help while you type (step H, `ui-editing.lisp`): the same in every
+    ;; Lisp editor, so asked before the viewer.
+    (when (and (typep target 'editor-record) (member kind '(:key :point))
+               (%editing-event target event))
+      (return-from %dispatch-event t))
     (when viewer
       (when (member viewer (visible-viewers)) (setq %focused-viewer viewer))
       ;; A command typed at the command line runs on the tile that had the

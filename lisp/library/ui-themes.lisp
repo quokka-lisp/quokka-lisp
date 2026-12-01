@@ -39,7 +39,12 @@
                (list :teal "#105c55" "#a2d9c5")
                (list :blue "#2c6aa0" "#85b7eb")
                (list :purple "#6b4ea0" "#b9a2e8")
-               (list :pink "#b04a7a" "#ed93b1"))
+               (list :pink "#b04a7a" "#ed93b1")
+               ;; A delimiter with no partner, and the two at the caret
+               ;; (#202). Red and green are what colour-blind readers most
+               ;; often cannot tell apart, so the page also draws both bold.
+               (list :unmatched "#c62828" "#ff8a80")
+               (list :matched "#2e7d32" "#a5d6a7"))
    :roles (list (list :note :ink :dim :size :small :face :italic)
                 (list :strike :decoration :strike)
                 (list :bar :decoration :bar))))

@@ -212,7 +212,21 @@ new line; Enter in an unfinished form does too. Any earlier form can be
 edited and run again with **Cmd-Enter** (or Ctrl-Enter): it runs as a new
 entry at the bottom, and the old results are struck through. An error opens
 the debugger in the listener, as at a terminal; type a restart's number, or
-a debugger command, at its `0]` prompt. **Stop** (or Cmd-period) abandons a
+a debugger command, at its `0]` prompt.
+
+The listener's editors help while you type (phase 5 step H):
+- **Up** on the first line of the form at the bottom brings back the form
+  entered before it, and **Down** on its last line goes forward again.
+  **Alt-p** and **Alt-n** (Option on a Mac) do the same wherever the caret is.
+- **Tab** completes the name before the caret. It matches hyphenated parts
+  too: `m-v-b` finds `multiple-value-bind`. When several names match, a list
+  opens: Up and Down choose, Enter or Tab take one, Escape closes it.
+- A parenthesis with no partner is drawn bold red. The partner of the one
+  at the caret is drawn green.
+- **Cmd-click** a name (Ctrl-click elsewhere), or press **Alt-.** with the
+  caret on it, to open its definition in the inspector.
+
+**Stop** (or Cmd-period) abandons a
 form that will not end, and **Save world** downloads the world as an image
 — serve it as `world.qi` to carry on from it.
 
@@ -345,11 +359,13 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 2973 :REPLACED 2129)`, and the numbers
+- Every rebuild reports `(:FORMS 3041 :REPLACED 2182)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
-  with a hundred times an ordinary form's step budget (500 million steps;
-  sixty times until #125), and its need grows with the library: about 201
-  million steps in phase 2, a little over 300 million at phase 3's step B.
+  with two hundred times an ordinary form's step budget (a billion steps;
+  sixty times until #125, a hundred until #206, 150 until step H), and its
+  need grows with the library: about 201 million steps in phase 2, a little
+  over 300 million at phase 3's step B, a little over 750 million at phase
+  5's step H.
   A rebuild that runs out says `BudgetExhausted`.
 - `cmp c2.qi c3.qi` still reports differences, and that is expected. The
   library's `gensym` starts from `*gensym-counter*` = 0 in every rebuild, so

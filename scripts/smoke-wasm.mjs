@@ -58,7 +58,46 @@ console.log("a saved world came back with what was defined in it");
 // evaluated, and an earlier form edited and run again appears below, the
 // old result struck through. The model prints the screen as text.
 const { Model, editEvent } = await import("../crates/quokka-wasm/www/renderer.js");
-const { print, kw } = await import("../crates/quokka-wasm/www/sexp.js");
+const { print, kw, readAll } = await import("../crates/quokka-wasm/www/sexp.js");
+const { prepare, scan, marks } = await import("../crates/quokka-wasm/www/delimiters.js");
+
+// The page marks delimiters with a small scanner of its own, following the
+// syntax the world announces (#202). It must agree with the world's reader
+// about where a form ends, or the red would say a form is unfinished when
+// Enter runs it. Each text is asked of both.
+const plistOf = (list) => {
+  const out = {};
+  for (let i = 0; i + 1 < list.length; i += 2) out[list[i].name] = list[i + 1];
+  return out;
+};
+const syntax = prepare(plistOf(readAll(ask("(quokka::editor-syntax)"))[0]));
+const samples = [
+  "(a b)", "(a (b)", '"("', "; (\n", "#\\(", "|a(b|", "\\(", "#| ( |# x", "#| #| |# (",
+  '(a "b)', "(a))", "'(1 . 2)", "#(1 2", "(a #\\) b", '"a\\"b"', '(format t "~a" x',
+];
+for (const text of samples) {
+  const lisp = ask(`(quokka::%source-complete-p ${print(text)})`) === "T";
+  const page = !scan(text, syntax).open;
+  if (lisp !== page) {
+    console.error(`${JSON.stringify(text)}: the reader says ${lisp ? "complete" : "unfinished"}, the page ${page ? "complete" : "unfinished"}`);
+    process.exit(1);
+  }
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const checks = [
+  [marks("(a))", syntax, null).unmatched, [3]],
+  [marks("((a)", syntax, null).unmatched, [0]],
+  [marks("(a (b))", syntax, 7).matched, [0, 6]],
+  [marks("(a (b))", syntax, 3).matched, [3, 5]],
+  [marks('(f "x")', syntax, 6).matched, [3, 5]],
+];
+for (const [got, wanted] of checks) {
+  if (!same(got, wanted)) {
+    console.error(`a mark: wanted ${JSON.stringify(wanted)}, got ${JSON.stringify(got)}`);
+    process.exit(1);
+  }
+}
+console.log(`the page's delimiter scanner agrees with the reader on ${samples.length} texts`);
 
 const env = new Quokka(new Uint8Array(readFileSync(new URL("world.qi", www))));
 const model = new Model();
@@ -107,6 +146,21 @@ if (screen !== want) {
   process.exit(1);
 }
 console.log("the listener evaluated a form, and an edited one again below");
+
+// Tab with several candidates opens a list under the name (#201).
+const input = model.focus.id;
+model.nodes.get(input).props.text = "(mapc";
+env.post_event(editEvent(input, "(mapc", 5, 5));
+env.post_event(print([kw("key"), kw("target"), input, kw("key"), "Tab", kw("code"), "Tab",
+                      kw("modifiers"), [], kw("start"), 5, kw("end"), 5]));
+settle();
+const listed = model.dump();
+const wantList = ">> completions: *mapc mapcan mapcar mapcon | (mapc function list &rest more)";
+if (!listed.includes(wantList)) {
+  console.error(`${listed}\nshould have shown\n${wantList}`);
+  process.exit(1);
+}
+console.log(wantList);
 
 // The Tower of Hanoi tutorial (phase 5's gate, #199, as far as it is
 // built): its code typed into the listener, the viewer opened beside it,

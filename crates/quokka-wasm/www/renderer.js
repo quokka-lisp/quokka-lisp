@@ -15,6 +15,7 @@
 // about every change, and it changes the one element the change is about.
 
 import { readAll, print, isSym, kw, Sym } from "./sexp.js";
+import { prepare, marks, nameAround } from "./delimiters.js";
 
 // ---------------------------------------------------------------------------
 // The model
@@ -146,6 +147,11 @@ export class Model {
         for (let i = 1; i + 1 < args.length; i += 2) {
           const name = args[i] instanceof Sym ? args[i].name : String(args[i]);
           const value = args[i + 1];
+          if (name === "edit" && node.kind === "editor") {
+            node.lastEdit = applyEdit(node, value);
+            this.notify("set", node, name);
+            continue;
+          }
           if (name === "text" && node.kind === "text") node.text = value ?? "";
           else if (value === null) delete node.props[name];
           else node.props[name] = value;
@@ -289,6 +295,15 @@ export class Model {
       }
       case "menu":
         return `>> ${title(node)}: ${buttons(node)}\n`;
+      case "completions": {
+        // `>> completions: mapc *mapcan mapcar | (mapcan function list &rest more)`,
+        // the chosen one starred, then what is said under the list.
+        const rows = node.children.filter((c) => c.kind === "presentation")
+          .map((c) => `${c.props.selected ? "*" : ""}${c.children[0] ? c.children[0].text : ""}`);
+        const notes = node.children.filter((c) => c.kind !== "presentation")
+          .map((c) => this.dump(c).trim());
+        return `>> completions: ${rows.join(" ")}${notes.length ? ` | ${notes.join(" | ")}` : ""}\n`;
+      }
       case "button":
         return node.props.enabled ? `{${node.props.label ?? ""}}` : `{-${node.props.label ?? ""}-}`;
       case "tile":
@@ -311,6 +326,22 @@ export class Model {
         return node.children.map((c) => this.dump(c, inRow)).join("");
     }
   }
+}
+
+// A change the world made to a range of an editor's text, `(start end
+// string expected)` in characters, applied to the text the page has now if
+// the range still holds what the world saw there: the person may have typed
+// on since the key that caused it, and a whole new text would wipe that out
+// (`replace-editor-text`). Answers what happened, in units, for the view.
+function applyEdit(node, value) {
+  if (!Array.isArray(value)) return null;
+  const [start, end, string, expected] = value;
+  const text = node.props.text ?? "";
+  const from = toUnits(text, start);
+  const to = toUnits(text, end);
+  if (typeof string !== "string" || text.slice(from, to) !== expected) return { applied: false };
+  node.props.text = text.slice(0, from) + string + text.slice(to);
+  return { applied: true, from, to, length: string.length };
 }
 
 // A property list as an object, keys in lower case.
@@ -379,14 +410,57 @@ export function frameEvent(seconds) {
 }
 
 // The name a key table uses for a key: "Enter", "Shift+Enter", "Meta+Enter".
+// A key held with Alt is named by its place on the keyboard, "Alt+p" and
+// "Alt+.", because Option on a Mac turns it into another character
+// (Option-p is "π"), and the world's Meta-p is Alt-p (#200).
 export function keyName(event) {
   let name = "";
   if (event.ctrlKey) name += "Control+";
   if (event.altKey) name += "Alt+";
   if (event.shiftKey) name += "Shift+";
   if (event.metaKey) name += "Meta+";
-  return name + event.key;
+  let key = event.key;
+  if (event.altKey && typeof event.code === "string") {
+    const letter = /^Key([A-Z])$/.exec(event.code);
+    if (letter) key = letter[1].toLowerCase();
+    else if (event.code === "Period") key = ".";
+  }
+  return name + key;
 }
+
+// Does a key table want this key? An entry is a key's name, or a list of
+// the name and conditions on the caret that the page checks itself, since
+// it cannot ask the world first: `("ArrowUp" :caret :first-line)` is taken
+// only with nothing selected and the caret on the editor's first line, so
+// that elsewhere the arrow moves the caret as usual (#200).
+export function wantsKey(keys, event, area = null) {
+  if (!Array.isArray(keys)) return false;
+  const name = keyName(event);
+  return keys.some((entry) => {
+    if (typeof entry === "string") return entry === name;
+    if (!Array.isArray(entry) || entry[0] !== name) return false;
+    const conditions = plist(entry.slice(1));
+    if (conditions.caret instanceof Sym) {
+      if (!area || area.selectionStart !== area.selectionEnd) return false;
+      const where = conditions.caret.name;
+      if (where === "first-line" && area.value.lastIndexOf("\n", area.selectionStart - 1) >= 0) return false;
+      if (where === "last-line" && area.value.indexOf("\n", area.selectionEnd) >= 0) return false;
+    }
+    return true;
+  });
+}
+
+// A Cmd-click (a Ctrl-click off a Mac) on a name in a Lisp editor, with
+// where the click put the caret (#203).
+export function pointEvent(id, area) {
+  return print([kw("point"), kw("target"), id,
+                kw("start"), toCharacters(area.value, area.selectionStart),
+                kw("end"), toCharacters(area.value, area.selectionEnd)]);
+}
+
+const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || "");
+// The modifier that turns a click on a name into opening it.
+const linkKey = (event) => (MAC ? event.metaKey : event.ctrlKey);
 
 // ---------------------------------------------------------------------------
 // The view
@@ -402,6 +476,13 @@ export class View {
     // Where the pointer last went down, which is where a menu opens.
     this.lastPointer = { x: 0, y: 0 };
     root.addEventListener("pointerdown", (event) => this.pointer("down", event));
+    // The caret moved in a Lisp editor: the pair at it is marked again.
+    if (typeof document !== "undefined") {
+      document.addEventListener("selectionchange", () => {
+        const area = document.activeElement;
+        if (area && area.marksLayer) this.drawMarks(area);
+      });
+    }
     root.addEventListener("pointerup", (event) => this.pointer("up", event));
     // A right press is the world's (it opens the world's menu), except in
     // an editor, where the browser's menu cuts and pastes.
@@ -491,15 +572,15 @@ export class View {
         const parent = this.contents(node.parent);
         if (!parent) return;
         const element = this.element(node);
-        if (other && other.dom && other.dom.parentNode === parent) parent.insertBefore(element, other.dom);
+        if (other && other.dom && outer(other).parentNode === parent) parent.insertBefore(element, outer(other));
         else parent.append(element);
         break;
       }
       case "replace":
-        if (other.dom) other.dom.replaceWith(this.element(node));
+        if (other.dom) outer(other).replaceWith(this.element(node));
         break;
       case "remove":
-        if (node.dom) node.dom.remove();
+        if (node.dom) outer(node).remove();
         break;
       case "append-text":
         // The element holds the text and nothing else, so the new
@@ -621,8 +702,7 @@ export class View {
           if (node.props["raw-keys"]) {
             event.preventDefault();
             this.post(keyEvent(node.id, event, null, kind));
-          } else if (kind === "key-down" && Array.isArray(node.props.keys)
-                     && node.props.keys.includes(keyName(event))) {
+          } else if (kind === "key-down" && wantsKey(node.props.keys, event)) {
             event.preventDefault();
             this.post(keyEvent(node.id, event));
           }
@@ -646,9 +726,18 @@ export class View {
         });
         break;
       case "menu":
+      case "completions":
+        // Where the pointer was, or under a place in an editor's text when
+        // the world says (`:anchor`): a completion list, or the choice of a
+        // name's definitions (#201, #203).
         element = document.createElement("div");
-        element.style.left = `${this.lastPointer.x}px`;
-        element.style.top = `${this.lastPointer.y}px`;
+        if (Array.isArray(node.props.anchor)) {
+          const box = element;
+          queueMicrotask(() => this.placeAt(box, node.props.anchor));
+        } else {
+          element.style.left = `${this.lastPointer.x}px`;
+          element.style.top = `${this.lastPointer.y}px`;
+        }
         break;
       case "presentation":
         element = this.inPicture(node)
@@ -685,7 +774,7 @@ export class View {
     if (contents && node.kind !== "editor") {
       for (const child of node.children) contents.append(this.element(child));
     }
-    return element;
+    return outer(node);
   }
 
   editor(node) {
@@ -696,20 +785,171 @@ export class View {
     area.addEventListener("input", () => {
       node.props.text = area.value;
       this.fit(area);
+      this.drawMarks(area);
       this.post(editEvent(node.id, area.value, area.selectionStart, area.selectionEnd));
     });
     area.addEventListener("keydown", (event) => {
-      const keys = node.props.keys;
       // An Enter that confirms an input method's composition is the
       // browser's, as the rest of input methods are (decision 5).
       if (event.isComposing || event.keyCode === 229) return;
-      if (Array.isArray(keys) && keys.includes(keyName(event))) {
+      if (wantsKey(node.props.keys, event, area)) {
         event.preventDefault();
         this.post(keyEvent(node.id, event, area));
       }
     });
+    if (node.props.syntax) this.lispEditor(node, area);
     queueMicrotask(() => this.fit(area));
     return area;
+  }
+
+  // An editor that holds Lisp (#202, #203): a layer behind the text area
+  // draws the text with its delimiters marked, and the text area, its own
+  // text transparent, stays what you type into, with the browser's caret,
+  // selection, undo and input methods. Early web code editors worked this
+  // way; the two must line up exactly, so they share font, padding and
+  // wrapping, and the marks are bold only in a monospace font, where bold
+  // is as wide as regular.
+  lispEditor(node, area) {
+    const box = document.createElement("div");
+    box.className = "q-editor-box";
+    const layer = document.createElement("div");
+    layer.className = "q-marks";
+    layer.setAttribute("aria-hidden", "true");
+    box.append(layer, area);
+    area.box = box;
+    area.marksLayer = layer;
+    area.syntax = prepare(plist(node.props.syntax));
+    area.hovering = null;
+    const redraw = () => this.drawMarks(area);
+    for (const name of ["keyup", "pointerup", "focus", "blur", "select"]) area.addEventListener(name, redraw);
+    // While Cmd (Ctrl off a Mac) is held, the name under the pointer is
+    // underlined like a link; a click then opens it.
+    const unhover = () => {
+      if (area.hovering) {
+        area.hovering = null;
+        area.style.cursor = "";
+        this.drawMarks(area);
+      }
+    };
+    area.addEventListener("mousemove", (event) => (linkKey(event) ? this.hover(area, event) : unhover()));
+    area.addEventListener("mouseleave", unhover);
+    area.addEventListener("keyup", (event) => { if (!linkKey(event)) unhover(); });
+    area.addEventListener("click", (event) => {
+      if (!linkKey(event)) return;
+      event.preventDefault();
+      unhover();
+      this.post(pointEvent(node.id, area));
+    });
+    this.drawMarks(area);
+  }
+
+  // Draw a Lisp editor's text into its layer, the marked characters in
+  // spans: delimiters with no partner, the pair at the caret while the
+  // editor has the focus and nothing is selected, and the name being
+  // hovered over.
+  drawMarks(area, probe = null) {
+    const layer = area.marksLayer;
+    if (!layer) return null;
+    const text = area.value;
+    const focused = typeof document !== "undefined" && document.activeElement === area
+      && area.selectionStart === area.selectionEnd;
+    const found = marks(text, area.syntax, focused ? area.selectionStart : null);
+    const kinds = new Map();
+    for (const at of found.unmatched) kinds.set(at, "q-mark-unmatched");
+    for (const at of found.matched) kinds.set(at, "q-mark-matched");
+    const cuts = new Set([0, text.length]);
+    for (const at of kinds.keys()) { cuts.add(at); cuts.add(at + 1); }
+    const hover = area.hovering;
+    if (hover) { cuts.add(hover[0]); cuts.add(hover[1]); }
+    if (probe !== null) cuts.add(probe);
+    const places = [...cuts].filter((at) => at >= 0 && at <= text.length).sort((a, b) => a - b);
+    const parts = [];
+    let probeElement = null;
+    for (let i = 0; i < places.length; i += 1) {
+      const a = places[i];
+      if (a === probe) {
+        probeElement = document.createElement("span");
+        probeElement.textContent = "\u200b";
+        parts.push(probeElement);
+      }
+      if (i + 1 >= places.length) break;
+      const b = places[i + 1];
+      const piece = text.slice(a, b);
+      const classes = [];
+      if (b === a + 1 && kinds.has(a)) classes.push(kinds.get(a));
+      if (hover && a >= hover[0] && b <= hover[1]) classes.push("q-mark-link");
+      if (classes.length === 0) {
+        parts.push(document.createTextNode(piece));
+      } else {
+        const span = document.createElement("span");
+        span.className = classes.join(" ");
+        span.textContent = piece;
+        parts.push(span);
+      }
+    }
+    layer.replaceChildren(...parts);
+    return probeElement;
+  }
+
+  // The name under the pointer, underlined.
+  hover(area, event) {
+    const at = this.unitAtPoint(area, event.clientX, event.clientY);
+    const range = at === null ? null
+      : nameAround(area.value, area.syntax, at) ?? nameAround(area.value, area.syntax, at - 1);
+    const same = (a, b) => (a === b) || (a && b && a[0] === b[0] && a[1] === b[1]);
+    if (same(range, area.hovering)) return;
+    area.hovering = range;
+    area.style.cursor = range ? "pointer" : "";
+    this.drawMarks(area);
+  }
+
+  // The place in a Lisp editor's text under a point of the screen, found
+  // in its layer, which has the same text in the same places.
+  unitAtPoint(area, x, y) {
+    const layer = area.marksLayer;
+    area.style.pointerEvents = "none";
+    layer.style.pointerEvents = "auto";
+    let node = null;
+    let offset = 0;
+    if (document.caretPositionFromPoint) {
+      const p = document.caretPositionFromPoint(x, y);
+      if (p) { node = p.offsetNode; offset = p.offset; }
+    } else if (document.caretRangeFromPoint) {
+      const r = document.caretRangeFromPoint(x, y);
+      if (r) { node = r.startContainer; offset = r.startOffset; }
+    }
+    area.style.pointerEvents = "";
+    layer.style.pointerEvents = "";
+    if (!node || !layer.contains(node)) return null;
+    let total = 0;
+    const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      if (t === node) return total + offset;
+      total += t.length;
+    }
+    return null;
+  }
+
+  // Put ELEMENT, a list or a menu, under the place ANCHOR names: `(editor
+  // place)`, the place in characters. Above it, if there is no room below.
+  placeAt(element, anchor) {
+    const editor = this.model.nodes.get(anchor[0]);
+    const area = editor && editor.dom;
+    if (!area) return;
+    let top;
+    let bottom;
+    let left;
+    const probe = area.marksLayer ? this.drawMarks(area, toUnits(area.value, anchor[1])) : null;
+    if (probe) {
+      const r = probe.getBoundingClientRect();
+      ({ top, bottom, left } = r);
+      this.drawMarks(area);
+    } else {
+      ({ top, bottom, left } = area.getBoundingClientRect());
+    }
+    element.style.left = `${Math.max(0, left)}px`;
+    const height = element.getBoundingClientRect().height;
+    element.style.top = `${bottom + height > window.innerHeight && top > height ? top - height : bottom}px`;
   }
 
   // An editor is as tall as its text.
@@ -723,6 +963,20 @@ export class View {
     if (!element) return;
     if (node.kind === "text" && name === "text") {
       element.textContent = node.text;
+    } else if (node.kind === "editor" && name === "edit") {
+      // The world changed a range of the text; the caret moves with it, and
+      // the world is told the text the page ends with.
+      const edit = node.lastEdit;
+      if (edit && edit.applied) {
+        const shift = (at) => (at >= edit.to ? at + edit.length - (edit.to - edit.from)
+          : at > edit.from ? edit.from + edit.length : at);
+        const [start, end] = [element.selectionStart, element.selectionEnd];
+        element.value = node.props.text;
+        this.fit(element);
+        if (document.activeElement === element) element.setSelectionRange(shift(start), shift(end));
+        this.drawMarks(element);
+      }
+      this.post(editEvent(node.id, element.value, element.selectionStart, element.selectionEnd));
     } else if (node.kind === "editor" && (name === "text" || name === "start" || name === "end")) {
       const text = node.props.text ?? "";
       if (element.value !== text) {
@@ -734,6 +988,7 @@ export class View {
           toUnits(text, node.props.start),
           toUnits(text, node.props.end ?? node.props.start));
       }
+      this.drawMarks(element);
     } else if (node.kind === "button" && name === "label") {
       element.textContent = node.props.label ?? "";
     } else {
@@ -818,6 +1073,7 @@ export class View {
     if (node.kind === "editor") element.readOnly = !!node.props.readonly;
     if (node.kind === "editor") classes.push("q-editor");
     if (node.kind === "text" && node.props.title) classes.push("q-title");
+    if (node.props.selected) classes.push("q-selected");
     element.className = classes.join(" ");
     if (node.kind === "button") {
       element.textContent = node.props.label ?? "";
@@ -859,3 +1115,9 @@ const SHAPES = {
   rectangle: "rect", ellipse: "ellipse", line: "line", polyline: "polyline",
   polygon: "polygon", text: "text",
 };
+
+// The element a node is on the page as: an editor that holds Lisp is its
+// text area inside a box with the layer of marks.
+function outer(node) {
+  return (node.dom && node.dom.box) || node.dom;
+}

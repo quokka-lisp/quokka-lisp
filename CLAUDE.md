@@ -291,9 +291,9 @@ condition type CLHS names (`type-error`, `package-error`, `program-error`)
 instead of `simple-error`; `endp` (redefined in `lists.lisp`), `last`
 counts, `elt` past a fill pointer and a negative `*gensym-counter*` are
 checked; a `nil` in a `destructuring-bind` pattern is the empty pattern.
-**The rebuild's step budget is 150 × a form's** (`quokka rebuild` and
-`differential.rs`; 60 until #125, 100 until #206): a rebuild took ~201M steps then and just
-over 300M at step B's sub-step 2, and grows with the library;
+**The rebuild's step budget is 200 × a form's** (`quokka rebuild` and
+`differential.rs`; 60 until #125, 100 until #206, 150 until step H): a rebuild took ~201M steps then and just
+over 300M at step B's sub-step 2, just over 750M at phase 5 step H, and grows with the library;
 a `BudgetExhausted` rebuild that finishes in normal time with more budget is
 not a loop. Rust 0. ansi-test: **7,980**; plain failures 148.
 **Step AC is done** (#76, chapter 64): **an expander is a function of the
@@ -1283,7 +1283,34 @@ is true in every world: **the slot functions compare the instance's wrapper
 with `%plain-wrapper`** (the last found plain, forgotten by
 `%note-slot-protocol`) before asking, and `%slot-dispatching-p` finds the
 metaclass from the wrappers; a slot access is 13 steps dearer than at G1.
-Rebuild `(:FORMS 2973 :REPLACED 2129)`.
+Rebuild `(:FORMS 2973 :REPLACED 2129)` then.
+**Phase 5 step H, help while you type, is done** (#200–#203, book chapter
+116). `lisp/library/ui-editing.lisp` (after `ui-commands.lisp`): **a Lisp
+editor is one with a package** (`editor-package`, made by
+`make-lisp-editor`); it announces `:syntax`, worked out from the readtable
+(`editor-syntax`: the characters whose reader macro is the standard `(`'s,
+`"`'s and so on), and gives the world Tab and Alt-.. Tokens are found by
+`%editor-tokens` with `%char-syntax`, and a name by the reader's own
+`%start-token` and `find-symbol`, **never `intern`**. Completion
+(`%complete-name`) matches hyphenated parts (`%compound-match-p`) and opens
+a `completion-record` (kind `:completions`, `:anchor (editor place)`) whose
+keys are the editor's while it is open; `%dispatch-event` asks
+`%editing-event` **before the viewer**. Opening a name calls
+`*name-opener*`, which `inspector.lisp` sets (one definition: the
+inspector; several: a menu anchored at the name). **A library file cannot
+use a macro a later file defines**: `do-symbols` is in `packages.lisp`, the
+last, and compiled as a call to `SYMBOL` (call `%accessible-symbols`).
+**`%complete` is channels.lisp's**: it was replaced once. The listener's
+history keys carry a caret condition the page checks
+(`("ArrowUp" :caret :first-line)`); only the entry at the bottom has them.
+The page: `delimiters.js` (a scanner from the announced syntax, held to
+`%source-complete-p` in `smoke-wasm.mjs`), a marks layer behind the
+textarea (whose own text is transparent), `wantsKey`, Alt keys named by
+`code`. **The world changes an editor's text by a range,
+`replace-editor-text`** (`(:set id :edit (start end string expected))`),
+which the page applies on top of later typing and answers with an `:edit`;
+a whole `:set :text` wiped out what was typed between a key and its answer.
+Rebuild `(:FORMS 3041 :REPLACED 2182)`.
 Phase 2's scope was
 **all of tier 1** (Carsten's call): the phase ends when tier 1 is complete and
 measured *and* the compiled compiler reproduces itself byte for byte. The

@@ -1,0 +1,301 @@
+# Help while you type
+
+> *Where this fits.* Phase 4 made the listener live text: every form you
+> type stays an editor, and Enter runs it (chapters 98 and 99). Phase 5 gave the
+> environment presentations and an inspector (chapter 109), and kept every
+> definition's source, the system's own included (chapters 84 and 115). This
+> chapter uses all of that to help while you type: Up brings back a form
+> you entered before, Tab completes a name, a parenthesis with no partner is
+> drawn in red, and a click on a name opens its definition. They are the
+> things a beginner following a book misses first. The chapter is also about
+> a boundary that runs through every interactive system: what the screen
+> must decide by itself, at once, and what it may ask the program about.
+
+*Status: done, step H of phase 5, issues #200 to #203.*
+
+## What the page decides, and what it asks
+
+The page and the world talk in messages (chapter 94). A key goes to the
+world as an event, the world thinks, and its answer comes back with the next
+batch of messages. At the speeds chapter 111 measured, a round trip takes
+around 15 milliseconds in the browser. That is quick enough to complete a
+name when you press Tab, since you expect to wait a moment for a list. It
+is far too slow for anything that has to follow the caret: an arrow key
+repeats thirty times a second, and a highlight that trails the caret by a
+round trip looks broken.
+
+Chapter 97 already met this problem with keys. The page cannot ask the
+world whether Enter should run the form or make a new line, because by the
+time the answer arrived the browser would have acted. So each editor
+carries a *key table*, the keys the world wants, announced in advance, and
+the page stops the browser only for those. The world keeps the rules; the
+page applies them without asking.
+
+The four kinds of help divide the same way. Completion and opening a name
+ask the world, once a keypress, because only the world knows which symbols
+exist, what they name, and where they were defined. History and the
+delimiter marks need an answer before the next keystroke, so the world
+tells the page the rules in advance, and the page applies them itself.
+
+## History, and a key with a condition
+
+At the listener, Up should bring back the form entered before, as in a
+shell. But a form can have several lines, and on those Up must move the
+caret, as it does in any text. Chrome's console and Jupyter take Up for the
+history only when the caret is on the first line. We did the same, which
+needed one change to key tables: an entry may now carry a condition on the
+caret.
+
+```lisp
+(defvar %history-keys
+  '(("ArrowUp" :caret :first-line) ("ArrowDown" :caret :last-line) "Alt+p" "Alt+n"))
+```
+
+The page checks the condition itself, with nothing selected and no newline
+before the caret:
+
+```js
+if (where === "first-line" && area.value.lastIndexOf("\n", area.selectionStart - 1) >= 0) return false;
+```
+
+The world still decides which keys mean what and when; the page only looks
+at the caret. Only the entry at the bottom of the listener has these keys.
+When a form runs and a new entry appears below it, the old entry's key table
+loses them, so Up in an earlier form moves the caret again.
+
+SLIME, the Emacs environment for Common Lisp, recalls with Meta-p and
+Meta-n wherever the caret is, and we wanted those too. The browser's Meta
+key is Cmd on a Mac, and Chrome never lets a page have Cmd-N, so we used
+Alt. Then Option-p on a Mac turned out to arrive as the character `π`. A
+key held with Alt is therefore named by its place on the keyboard, which
+the browser reports separately as `KeyP`, and the world's key table says
+`"Alt+p"` whatever the layout makes of it.
+
+The history is the forms of the transcript's entries, newest first. A form
+that failed is kept too, since that is often the one you want to fix. What
+you had typed when you first pressed Up is kept and comes back after the
+newest form, as readline keeps it.
+
+## Completion
+
+Tab with the caret at the end of a name asks the world for the names that
+could complete it. The world first has to find the name, and the text
+around it is Lisp, not words: `"car"` is a string, `; car` a comment and
+`#\c` a character, and none of them holds a name. So `%editor-tokens`
+walks the text with the reader's own question about each character,
+`%char-syntax`, skipping strings, comments and characters as the reader
+does, and collects the *tokens*, the runs of characters the reader would
+turn into a symbol or a number (chapter 38).
+
+Finding the symbol a token names needs care too. The obvious way is to call
+`read-from-string`, but reading a name *interns* it: it makes the symbol
+if it does not exist, and leaves it in the package for good. A listener in
+which every half-typed name stayed behind as a symbol would be a strange
+place. So the world collects the token with the reader's token loop, which
+handles escapes, bars and the readtable's case exactly as `read` would, and
+then looks the name up with `find-symbol`, which never makes anything.
+
+A name matches by its beginning, and also by its hyphenated parts:
+`m-v-b` finds `multiple-value-bind`, and `w-o-t-s` finds
+`with-output-to-string`. Zmacs, the editor of the MIT Lisp Machines,
+completed this way, and SLIME's `slime-complete-symbol*` does today. The
+test walks both strings once, jumping past the next hyphen in the name
+whenever the pattern has one:
+
+```lisp
+(defun %compound-from (pattern i pn name j nn)
+  (cond ((>= i pn) t)
+        ((eq (char pattern i) #\-)
+         (let ((hyphen (%hyphen-from name j nn)))
+           (and hyphen (%compound-from pattern (+ i 1) pn name (+ hyphen 1) nn))))
+        ((and (< j nn) (eq (char pattern i) (char name j)))
+         (%compound-from pattern (+ i 1) pn name (+ j 1) nn))
+        (t nil)))
+```
+
+A plain beginning is the case of a pattern with one part, so one test
+serves both.
+
+With one candidate, it is inserted. With several that share a longer
+beginning, the beginning is inserted, as readline does. Otherwise a list
+opens under the name, showing each candidate's kind and, for the chosen
+one, its lambda list: `(mapc function list &rest more)`. The lambda list
+comes from the definition's form, which the system's own definitions keep
+as text since chapter 115. While the list is open, the editor's key table
+is the list's: Up and Down choose, Enter or Tab take one, Escape closes,
+and typing on narrows the list.
+
+Right after an open parenthesis, functions and macros come first in the
+list; elsewhere variables do. Nothing is left out because of where the
+caret is. Common Lisp is a *Lisp-2*, in which one symbol can name a
+function and a variable at once (`list` is a function, a class and a common
+variable name), so a position only says which is likelier.
+
+## Delimiters
+
+A parenthesis with no partner is drawn bold and red until it gets one, and
+with the caret next to a parenthesis, it and its partner are drawn bold and
+green. This is Emacs's `show-paren-mode`, and nearly every code editor has
+it. The red has a use beyond the colour: the outermost parenthesis of a
+form stays red until the form is complete, which is exactly when Enter runs
+it rather than starting a new line.
+
+These marks follow the caret, so the page has to work them out alone, and
+that raises the question of whose rules it uses. A parenthesis inside
+`"("`, `; (`, `#\(`, `|a(b|` or `#| ( |#` is no delimiter, and a scanner
+that only counts parentheses marks all of those wrong. We could have
+written Common Lisp's standard syntax into the page. But a program can
+change the syntax, with `set-macro-character`, and the page would never
+know. So the world announces the syntax, worked out from its readtable,
+as it announces keys:
+
+```lisp
+(:pairs "()" :quotes "\"" :escapes "\\" :bars "|" :comments ";"
+ :block ("#|" "|#") :character "#\\" :terminators "\"'(),;`")
+```
+
+`editor-syntax` asks the readtable about each character. A character
+whose reader macro is the standard `(`'s opens a list, one whose macro is
+the standard `"`'s begins a string, and so on, so a readtable in which `[`
+reads a list as `(` does gets `[` marked as an opening. A reader macro the
+page cannot know the meaning of, one a program wrote, only ends a name.
+
+The page runs a small scanner of its own with these rules after every
+change and every move of the caret (`delimiters.js`). It is a second
+reader, for delimiters only, and two readers can disagree. So the smoke
+test reads sixteen awkward texts both ways, with the world's
+`%source-complete-p` and with the page's scanner, and fails if they differ
+about where a form ends. This is the same kind of check as the one that
+holds the Lisp reader to the Rust reader (chapter 38).
+
+Drawing the marks needed a trick. The editor is a `<textarea>` (chapter
+97), because its caret, selection, undo and input methods work in every
+browser, and a text area cannot colour single characters. So a layer
+behind it draws the text, with the marked characters in coloured spans,
+and the text area's own text is made transparent while its caret stays
+visible. The two must line up exactly, so they share the font, the
+padding and the wrapping, and the marks are bold only because the editor's
+font is monospace, in which bold characters are as wide as regular ones.
+Early web code editors worked this way. The alternative was
+`contenteditable`, which makes the editor styled text but makes the caret,
+selection and undo ours to get right; syntax colouring will probably want
+it one day.
+
+Red and green are the two colours that colour-blind readers most often
+cannot tell apart, which is one reason the marks are also bold. The colours
+are the theme's inks `+unmatched+` and `+matched+` (chapter 110), so a
+theme can change either.
+
+## Opening a name
+
+Cmd-click on a name, Ctrl-click off a Mac, or Alt-. with the caret on it,
+opens the name's definition in the inspector, which shows the definition's
+text, its versions and what calls it. Alt-. is Zmacs's and SLIME's Meta-.,
+moved to Alt for the reason Meta-p was. While Cmd is held, the name under
+the pointer is underlined like a link, so you can see what a click would
+open; the page finds the character under the pointer through the layer of
+marks, which has the same text in the same places.
+
+A name can have several definitions: one symbol can name a function and a
+class. Then a short menu under the name offers them. A name with no
+definition opens the symbol itself in the inspector.
+
+The platform only finds the name. What opening it means is the
+environment's choice, so the platform calls whatever function is in
+`*name-opener*`, and the environment's inspector sets it. An application
+built on the platform could open names differently, or not at all. The
+issue also proposed a right-click menu for a name, and we left the right
+press in an editor to the browser: its menu cuts and pastes, which a page
+cannot do for itself without asking permission to use the clipboard.
+
+## A race we had lived with
+
+Trying completion in the browser turned up an old fault. We typed
+`(mapc`, pressed Tab, chose `mapcan` and pressed Enter, then went straight
+on typing ` #'list '(1 2))`. The completed name arrived, and everything
+typed after Enter vanished.
+
+This is a *race*: two things happening at once, where the result depends
+on which finishes first. The world answered Enter by sending the editor's
+whole new text. In the 15 milliseconds before that answer arrived, the page
+had taken more typing, and the answer replaced it with the text as the
+world had last seen it. The review of phase 4 had listed the same fault for
+the newline Enter inserts in an unfinished form, and proposed numbering
+every edit so that the world could tell which text its answer was based on.
+
+We fixed it more simply, by changing what the world says. Instead of *the
+text is now this*, it says *replace these characters with that*, and names
+what it expects to find there:
+
+```lisp
+(defun replace-editor-text (editor start end string)
+  (let ((text (editor-text editor)))
+    (set-editor-text editor (concatenate 'string (subseq text 0 start) string (subseq text end))
+                     :start (+ start (length string)) :notify nil)
+    (%note-change editor (list :set :edit (list start end string (subseq text start end))))
+    string))
+```
+
+The page applies the change to the text it has now, if the range still
+holds what the world expected, moves the caret with it, and sends the
+result back as an ordinary edit, which brings the world's copy up to date.
+Typing after the caret leaves the range alone, so the change applies on top
+of it. If the person has meanwhile changed the range itself, their typing
+wins, and the world is told the page's text. This works because a person
+types at the caret and the world's change is just before it; a general
+answer to two people editing one text at once is much harder, and is not
+needed here.
+
+## Two traps in the library
+
+Two mistakes on the way are worth telling, because the library sets both
+traps for anyone who adds to it.
+
+The first version of completion failed at once, saying that the function
+`SYMBOL` was undefined. The code called `do-symbols`, the standard macro
+for visiting every symbol in a package, and `do-symbols` is defined in
+`packages.lisp`, the last file of the library. When `ui-editing.lisp` was
+compiled, earlier in the build, `do-symbols` was not yet a macro. The
+compiler therefore took `(do-symbols (symbol package) ...)` for a call of a
+function named `do-symbols`, whose first argument was the call
+`(symbol package)`. A library file can use only the macros of the files
+before it, so completion calls the function `do-symbols` expands into.
+
+The second was a name. The completion command was first called
+`%complete`, and the channels library (chapter 92) already had a
+`%complete`, of three arguments, which it calls when a channel operation
+finishes. Ours replaced it, and the first listener form that waited on a
+channel failed. Every `%` name in the library shares the package `QUOKKA`
+with every other, which is why `CLAUDE.md` says to search `lisp/` before
+naming a helper. We had searched for `%completion`, not for the shorter
+name. Ours is `%complete-name` now.
+
+## What did it cost?
+
+No Rust: the help is Lisp in the world and JavaScript in the page, and the
+machine did not change. The rebuild compiles every form of the system, and
+the new forms took it over the step budget it is given, so the budget went
+from 150 to 200 times an ordinary form's; a rebuild now takes a little over
+750 million steps. Each listener entry works out its editor's syntax when
+it is made, about a millisecond. Completing a name that is one letter long,
+with 130 candidates, took 72 milliseconds natively at first; most of that
+was the printer writing each candidate's name, and a name made only of
+letters, digits and the usual punctuation is now lowered to lower case
+directly. Listing the symbols a package can see still takes 18
+milliseconds a time, which the next round of speed work looks at.
+
+## What is still missing
+
+Several things were proposed and left for later:
+
+1. The lambda list of the function being called, shown while you type its
+   arguments, as SLIME's autodoc does. It would use the same lookups and
+   the same anchor under the caret.
+2. Searching back through the history as you type, readline's Control-r.
+3. Tab to indent a line when there is nothing to complete.
+4. Completion as you type. We chose Tab only, since a list that opens by
+   itself is noise for a beginner reading a book beside the screen.
+5. Syntax colouring, which wants `contenteditable` or a renderer of its
+   own.
+6. Delimiter pairs other than the standard ones. A program that writes its
+   own reader macro for `[` cannot yet tell the page that `]` closes it.

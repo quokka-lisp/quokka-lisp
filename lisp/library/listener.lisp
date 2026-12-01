@@ -42,7 +42,12 @@
    ;; a second form inside the first.
    (busy :initform nil :accessor %listener-busy)
    ;; The thread running it.
-   (thread :initform nil :accessor %listener-thread))
+   (thread :initform nil :accessor %listener-thread)
+   ;; Where Up and Down are in the history (#200): nil when the entry at
+   ;; the bottom shows what was typed, else how many forms back; and what
+   ;; was typed, kept unsent until Down brings it back.
+   (history-place :initform nil :accessor %history-place)
+   (history-draft :initform "" :accessor %history-draft))
   (:default-initargs :title "Listener" :display-time nil))
 
 (defmethod initialize-instance :after ((listener listener) &key)
@@ -52,9 +57,20 @@
     (setf (%listener-stream listener) (make-instance 'listener-stream :listener listener))
     (%new-entry listener)))
 
-;;; The keys an entry's editor gives the listener rather than the browser.
-;;; Shift-Enter is not among them, so it makes a new line.
+;;; The keys an entry's editor gives the listener rather than the browser,
+;;; besides a Lisp editor's own (`ui-editing.lisp`). Shift-Enter is not
+;;; among them, so it makes a new line.
 (defvar %listener-keys '("Enter" "Meta+Enter" "Control+Enter"))
+
+;;; And the entry at the bottom also recalls earlier forms (#200): Up on the
+;;; editor's first line and Down on its last, as in Chrome's console and
+;;; Jupyter, so that a form of several lines can still be walked with the
+;;; arrows; and Alt-p and Alt-n wherever the caret is, as SLIME's Meta-p and
+;;; Meta-n. The condition on the caret is checked by the page, which cannot
+;;; ask first: Lisp says when, the page only looks (docs/display.md,
+;;; decision 5).
+(defvar %history-keys
+  '(("ArrowUp" :caret :first-line) ("ArrowDown" :caret :last-line) "Alt+p" "Alt+n"))
 
 ;;; The prompt in front of each form. A generic function, so that a person
 ;;; can change it from inside the world and see the next prompt change, as
@@ -77,7 +93,8 @@
 (defun %new-entry (listener)
   (let* ((block (make-block-record))
          (prompt (make-block-record :style (make-text-style :fixed nil nil) :ink +accent+))
-         (editor (make-instance 'editor-record :properties (list :keys %listener-keys)))
+         (editor (make-lisp-editor :package (listener-package listener)
+                                   :keys (append %listener-keys %history-keys)))
          (entry (%make-listener-entry :block block :prompt prompt :editor editor
                                       :number (setf (listener-count listener)
                                                     (+ (listener-count listener) 1)))))
@@ -90,6 +107,11 @@
       (add-record line editor)
       (add-record block line))
     (add-record (%listener-transcript listener) block)
+    ;; The entry that was at the bottom recalls no more.
+    (let ((old (%input-entry listener)))
+      (when old (%set-lisp-editor-keys (listener-entry-editor old) %listener-keys)))
+    (setf (%history-place listener) nil
+          (%history-draft listener) "")
     (push entry (%listener-entries listener))
     ;; The caret goes into the new form only if the listener has the focus:
     ;; a form that opened a viewer gave the focus to it (#207).
@@ -123,6 +145,10 @@
           (t (let ((entry (%entry-of listener target))
                    (run (or (event-modifier-p event :meta) (event-modifier-p event :control))))
                (cond ((null entry) nil)
+                     ;; Up and Down, or Alt-p and Alt-n, at the bottom.
+                     ((and (eq entry (%input-entry listener)) (%history-direction event))
+                      (%recall listener entry (%history-direction event))
+                      t)
                      ((not (equal (event-key event) "Enter")) nil)
                      ;; While a form runs, no other starts inside it.
                      ((%listener-busy listener) t)
@@ -145,10 +171,54 @@
   (let* ((text (editor-text editor))
          (start (min (editor-start editor) (length text)))
          (end (max start (min (editor-end editor) (length text)))))
-    (set-editor-text editor
-                     (concatenate 'string (subseq text 0 start) (string #\Newline)
-                                  (subseq text end))
-                     :start (+ start 1))))
+    (replace-editor-text editor start end (string #\Newline))))
+
+;;; ------------------------------------------------------------------------
+;;; History (#200)
+
+;;; Which way a key goes through the history: `:older`, `:newer` or nil.
+;;; Alt-p is known by its place on the keyboard, since Option-p on a Mac is
+;;; `π`.
+(defun %history-direction (event)
+  (let ((key (event-key event))
+        (modifiers (event-modifiers event)))
+    (cond ((and (null modifiers) (equal key "ArrowUp")) :older)
+          ((and (null modifiers) (equal key "ArrowDown")) :newer)
+          ((not (equal modifiers '(:alt))) nil)
+          ((or (eq (event-position event) :key-p) (equal key "p")) :older)
+          ((or (eq (event-position event) :key-n) (equal key "n")) :newer)
+          (t nil))))
+
+;;; The forms of the transcript's entries, newest first, a form entered
+;;; twice in a row kept once. A form that failed to read or signalled an
+;;; error is kept too: that is often the one you want to fix.
+(defun %listener-history (listener)
+  (let ((ran (sort (remove-if-not #'listener-entry-ran (copy-list (%listener-entries listener)))
+                   #'> :key #'listener-entry-number))
+        (forms nil))
+    (dolist (entry ran (nreverse forms))
+      (unless (equal (listener-entry-ran entry) (car forms))
+        (push (listener-entry-ran entry) forms)))))
+
+;;; Show the next older or newer form in ENTRY's editor. What was typed is
+;;; kept when Up is first pressed, and comes back at the newest end, as
+;;; readline keeps it. The caret goes where another press of the same key
+;;; goes on: to the end of the first line after Up, to the end after Down.
+(defun %recall (listener entry direction)
+  (let* ((editor (listener-entry-editor entry))
+         (history (%listener-history listener))
+         (place (%history-place listener))
+         (next (if (eq direction :older)
+                   (if place (+ place 1) 0)
+                   (if place (- place 1) nil))))
+    (when (and next (< next (length history)))
+      (when (null place) (setf (%history-draft listener) (editor-text editor)))
+      (setf (%history-place listener) (if (< next 0) nil next))
+      (let ((text (if (< next 0) (%history-draft listener) (nth next history))))
+        (set-editor-text editor text
+                         :start (if (eq direction :older)
+                                    (or (position #\Newline text) (length text))
+                                    (length text)))))))
 
 ;;; Run the form at the bottom, and open a new entry under it once it has
 ;;; run, however it is left (the debugger's "Return to the listener"
@@ -214,6 +284,9 @@
                              (%record-children (%listener-transcript listener))))
     (setf (%listener-entries listener)
           (cons before (cons entry (remove before (remove entry (%listener-entries listener))))))
+    ;; BEFORE is still the entry at the bottom, and recalls.
+    (%set-lisp-editor-keys (listener-entry-editor entry) %listener-keys)
+    (%set-lisp-editor-keys (listener-entry-editor before) (append %listener-keys %history-keys))
     (set-editor-text (listener-entry-editor entry) text)
     entry))
 
@@ -277,6 +350,9 @@
   (let ((stream (%listener-stream listener))
         (output (listener-entry-output entry)))
     (setf (listener-package listener) package)
+    ;; The form at the bottom is read in the package this one left.
+    (let ((input (%input-entry listener)))
+      (when input (setf (editor-package (listener-entry-editor input)) package)))
     (setf (%listener-busy listener) nil
           (%listener-thread listener) nil
           (%listener-current-output stream) nil)

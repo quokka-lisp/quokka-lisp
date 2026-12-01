@@ -137,7 +137,11 @@
 (defclass editor-record (output-record)
   ((text :initform "" :initarg :text :accessor editor-text)
    (start :initform 0 :accessor editor-start)
-   (end :initform 0 :accessor editor-end)))
+   (end :initform 0 :accessor editor-end)
+   ;; The package its names are read in, for an editor that holds Lisp; nil
+   ;; for one that holds anything else. A Lisp editor completes names, opens
+   ;; them, and has its delimiters marked (`ui-editing.lisp`, step H).
+   (package :initform nil :initarg :package :accessor editor-package)))
 (defmethod record-kind ((record editor-record)) :editor)
 
 ;;; A viewer's area in the layout, holding its contents.
@@ -253,6 +257,9 @@
 ;;; axis, a grid. Quieter than `+ink+`, and not a colour with a name.
 (defconstant +structure+ :structure)
 (defconstant +error+ :error)
+;;; How a Lisp editor marks delimiters (#202, `ui-editing.lisp`).
+(defconstant +unmatched+ :unmatched)
+(defconstant +matched+ :matched)
 (defconstant +success+ :success)
 (defconstant +warning+ :warning)
 (defconstant +coral+ :coral)
@@ -436,6 +443,21 @@
         (editor-end editor) end)
   (when notify (%note-change editor (list :set :text text :start start :end end)))
   text)
+
+;;; Replace the characters from START to END of an editor's text with
+;;; STRING, the caret after it, and tell the page as a change to that range
+;;; rather than a whole new text. The page may have taken more typing since
+;;; the event that caused this, a Tab or an Enter: a whole text would wipe
+;;; that typing out, a change to a range applies on top of it. The message
+;;; carries what the range held, so the page applies it only if the range
+;;; still holds that, and it then sends the text it ends with as an edit,
+;;; which brings the world's copy up to date (step H).
+(defun replace-editor-text (editor start end string)
+  (let ((text (editor-text editor)))
+    (set-editor-text editor (concatenate 'string (subseq text 0 start) string (subseq text end))
+                     :start (+ start (length string)) :notify nil)
+    (%note-change editor (list :set :edit (list start end string (subseq text start end))))
+    string))
 
 ;;; The record the caret is in, remembered so that a page shown afresh
 ;;; (`show-surface`) is told again.

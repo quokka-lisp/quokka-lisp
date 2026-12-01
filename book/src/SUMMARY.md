@@ -157,6 +157,7 @@
 - [A store that remembers](part-13-presentations/113-a-store-that-remembers.md)
 - [A world that keeps itself](part-13-presentations/114-a-world-that-keeps-itself.md)
 - [The system reads its own source](part-13-presentations/115-the-system-reads-its-own-source.md)
+- [Help while you type](part-13-presentations/116-help-while-you-type.md)
 
 # Looking ahead
 

@@ -611,7 +611,7 @@ fn the_listener_shows_a_prompt_and_an_editor() {
     assert!(first.contains("\"CL-USER> \""), "{first}");
     assert!(first.contains("(:EDITOR "), "{first}");
     assert!(
-        first.contains(":KEYS (\"Enter\" \"Meta+Enter\" \"Control+Enter\")"),
+        first.contains(":KEYS (\"Enter\" \"Meta+Enter\" \"Control+Enter\" (\"ArrowUp\""),
         "{first}"
     );
     focused(&first);
@@ -646,7 +646,8 @@ fn enter_in_an_unfinished_form_makes_a_new_line() {
     let (mut q, first) = listener();
     let editor = focused(&first);
     let after = type_in(&mut q, editor, "(+ 1", "Enter");
-    assert!(after.contains(":TEXT \"(+ 1\n\" :START 5"), "{after}");
+    // A change to a range, so that typing the page took since stays (step H).
+    assert!(after.contains(":EDIT (4 4 \"\n\" \"\")"), "{after}");
 }
 
 /// An earlier form, edited and run with Cmd-Enter, runs as a new entry
@@ -1326,6 +1327,142 @@ fn inks_are_defined_and_shaded_in_lisp() {
 // feature, which Lisp functions the steps went to (`quokka_vm::vm::profile`):
 //
 //   cargo test --release -p quokka-wasm --features step-profile profile_ -- --ignored --nocapture
+
+// ---------------------------------------------------------------------------
+// Help while you type (phase 5 step H)
+
+/// Press KEY (its `key` and `code`, held with MODIFIERS) in editor ID with
+/// the caret at AT, and return what the world sent back.
+fn press(q: &mut Quokka, id: u64, key: &str, code: &str, modifiers: &str, at: usize) -> String {
+    q.post_event(&format!(
+        "(:key :target {id} :key {} :code \"{code}\" :modifiers ({modifiers}) :start {at} :end {at})",
+        lisp_string(key)
+    ));
+    settle(q)
+}
+
+/// Put TEXT in editor ID, the caret at its end, as typing it would.
+fn edit(q: &mut Quokka, id: u64, text: &str) -> String {
+    let n = text.chars().count();
+    q.post_event(&format!(
+        "(:edit :target {id} :text {} :start {n} :end {n})",
+        lisp_string(text)
+    ));
+    settle(q)
+}
+
+/// The listener's editors hold Lisp: each announces its syntax, which the
+/// page marks delimiters by (#202), and gives the world Tab and Alt-.; the
+/// one at the bottom also takes Up on its first line and Down on its last
+/// (#200).
+#[test]
+fn a_listener_editor_announces_its_syntax_and_keys() {
+    let (_, first) = listener();
+    assert!(
+        first.contains(":SYNTAX (:PAIRS \"()\" :QUOTES \"\\\"\" :ESCAPES \"\\\\\" :BARS \"|\""),
+        "{first}"
+    );
+    assert!(first.contains(":BLOCK (\"#|\" \"|#\")"), "{first}");
+    assert!(
+        first.contains("(\"ArrowUp\" :CARET :FIRST-LINE) (\"ArrowDown\" :CARET :LAST-LINE)"),
+        "{first}"
+    );
+    assert!(first.contains("\"Tab\" \"Alt+.\""), "{first}");
+}
+
+/// Up brings back the forms entered before, newest first; Down goes the
+/// other way and ends at what was typed and not sent; Alt-p is Up wherever
+/// the caret is. An entry no longer at the bottom stops recalling (#200).
+#[test]
+fn up_and_down_walk_the_listener_history() {
+    let (mut q, first) = listener();
+    let one = focused(&first);
+    let after = type_in(&mut q, one, "(+ 1 2)", "Enter");
+    let two = focused(&after);
+    assert!(
+        after.contains(&format!(
+            "(:SET {one} :KEYS (\"Enter\" \"Meta+Enter\" \"Control+Enter\" \"Tab\" \"Alt+.\"))"
+        )),
+        "the first entry recalls no more: {after}"
+    );
+    let after = type_in(&mut q, two, "(* 2 3)", "Enter");
+    let three = focused(&after);
+    edit(&mut q, three, "(dra");
+    let up = press(&mut q, three, "ArrowUp", "ArrowUp", "", 0);
+    assert!(up.contains(":TEXT \"(* 2 3)\""), "{up}");
+    let up = press(&mut q, three, "π", "KeyP", ":alt", 7);
+    assert!(up.contains(":TEXT \"(+ 1 2)\""), "{up}");
+    let none = press(&mut q, three, "ArrowUp", "ArrowUp", "", 0);
+    assert!(!none.contains(":TEXT"), "nothing older: {none}");
+    let down = press(&mut q, three, "ArrowDown", "ArrowDown", "", 7);
+    assert!(down.contains(":TEXT \"(* 2 3)\""), "{down}");
+    let down = press(&mut q, three, "ArrowDown", "ArrowDown", "", 7);
+    assert!(
+        down.contains(":TEXT \"(dra\""),
+        "what was typed comes back: {down}"
+    );
+}
+
+/// Tab completes a name: one candidate is inserted, by its hyphenated
+/// parts too (`m-v-b`); several open a list under the name, whose keys are
+/// the editor's while it is open, and Enter takes the chosen one (#201).
+#[test]
+fn tab_completes_a_name_from_what_the_package_sees() {
+    let (mut q, first) = listener();
+    let id = focused(&first);
+    edit(&mut q, id, "(m-v-b");
+    let one = press(&mut q, id, "Tab", "Tab", "", 6);
+    assert!(
+        one.contains(":EDIT (1 6 \"multiple-value-bind\" \"m-v-b\")"),
+        "{one}"
+    );
+    edit(&mut q, id, "(mapc");
+    let list = press(&mut q, id, "Tab", "Tab", "", 5);
+    assert!(list.contains("(:COMPLETIONS "), "{list}");
+    assert!(list.contains(&format!(":ANCHOR ({id} 1)")), "{list}");
+    assert!(list.contains("\"mapc\""), "{list}");
+    assert!(list.contains("\"mapcan\""), "{list}");
+    assert!(list.contains("\"Escape\""), "the list's keys: {list}");
+    assert!(
+        list.contains("\"(mapc function list &rest more)\""),
+        "{list}"
+    );
+    let next = press(&mut q, id, "ArrowDown", "ArrowDown", "", 5);
+    assert!(next.contains(":SELECTED T"), "{next}");
+    let taken = press(&mut q, id, "Enter", "Enter", "", 5);
+    assert!(taken.contains(":EDIT (1 5 \"mapcan\" \"mapc\")"), "{taken}");
+    assert!(
+        !taken.contains("\"Escape\""),
+        "the editor's own keys again: {taken}"
+    );
+}
+
+/// Alt-. or a Cmd-click on a name opens its definition in the inspector,
+/// its source text under the table; a name with two definitions offers a
+/// choice under the name (#203).
+#[test]
+fn a_name_opens_its_definition_in_the_inspector() {
+    let (mut q, first) = listener();
+    let id = focused(&first);
+    edit(&mut q, id, "(mapcar #'car nil)");
+    let opened = press(&mut q, id, "≥", "Period", ":alt", 3);
+    assert!(opened.contains("\"Inspector · definition\""), "{opened}");
+    assert!(opened.contains("(defun mapcar"), "its text: {opened}");
+    let after = type_in(
+        &mut q,
+        id,
+        "(progn (defun two-ways () 1) (defclass two-ways () ()))",
+        "Enter",
+    );
+    let next = focused(&after);
+    edit(&mut q, next, "(two-ways)");
+    q.post_event(&format!("(:point :target {next} :start 3 :end 3)"));
+    let menu = settle(&mut q);
+    assert!(menu.contains("(:MENU "), "{menu}");
+    assert!(menu.contains(&format!(":ANCHOR ({next} 1)")), "{menu}");
+    assert!(menu.contains("\"function\""), "{menu}");
+    assert!(menu.contains("\"class\""), "{menu}");
+}
 
 /// Forms entered at the listener, one after another.
 #[test]

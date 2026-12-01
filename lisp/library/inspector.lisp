@@ -80,6 +80,27 @@
              object)
     (nreverse fields)))
 
+;;; A definition (#55): what it is, where it came from, its versions and
+;;; what calls it. Its text is shown under the table (`%inspector-text`).
+(defmethod inspector-fields ((object definition))
+  (let ((name (definition-name object)))
+    (append (list (cons "kind" (definition-kind object))
+                  (cons "name" name)
+                  (cons "package" (definition-package object))
+                  (cons "source" (or (definition-source object) "typed in")))
+            (if (definition-object object) (list (cons "object" (definition-object object))) nil)
+            (list (cons "versions" (length (definition-versions object))))
+            (if (symbolp name)
+                (let ((callers (who-calls name)))
+                  (if callers (list (cons "called by" callers)) nil))
+                nil))))
+
+;;; Text shown under an object's table, in a fixed font, or nil: a
+;;; definition's source.
+(defgeneric %inspector-text (object))
+(defmethod %inspector-text ((object t)) nil)
+(defmethod %inspector-text ((object definition)) (definition-text object))
+
 (defmethod inspector-fields ((object symbol))
   (append (list (cons "name" (symbol-name object))
                 (cons "package" (symbol-package object)))
@@ -123,7 +144,14 @@
               (present (cdr field) (presentation-type-of (cdr field)) :stream out))
           (add-record row label)
           (add-record row cell)
-          (add-record table row))))))
+          (add-record table row))))
+    (let ((text (%inspector-text object)))
+      (when text
+        (let ((block (make-block-record :style (make-text-style :fixed nil nil) :bar t))
+              (run (make-text-record)))
+          (%extend-text run text 0 (length text))
+          (add-record block run)
+          (add-record (stream-container stream) block))))))
 
 ;;; "A list of 3", "An instance of POINT", "A FIXNUM".
 (defun %object-kind-text (object)
@@ -180,3 +208,19 @@
 (define-command (inspect-object :applies-to t :label "Inspect") (object)
   "Look inside OBJECT in the inspector."
   (inspect object))
+
+;;; A name opened in an editor (#203, `ui-editing.lisp`): its one
+;;; definition in the inspector; a choice when it has several, a function
+;;; and a class say; and the symbol itself when it names nothing defined.
+(defun %open-definitions (symbol definitions editor place)
+  (cond ((null definitions) (%show-in-inspector symbol))
+        ((null (cdr definitions)) (%show-in-inspector (car definitions)))
+        (t (%open-choice-menu
+            editor place (let ((*package* (find-package "KEYWORD"))) (prin1-to-string symbol))
+            (mapcar (lambda (definition)
+                      (cons (string-downcase (%kind-name (definition-kind definition)))
+                            (lambda () (%show-in-inspector definition))))
+                    (sort (copy-list definitions) #'string<
+                          :key (lambda (d) (symbol-name (definition-kind d)))))))))
+
+(setq *name-opener* #'%open-definitions)

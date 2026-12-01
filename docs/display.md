@@ -205,20 +205,41 @@ Phase 4 draws an editor as a `<textarea>` that grows with its text, because
 its caret and selection are reliable in every engine; `contenteditable`,
 needed for coloured code, is a renderer change later.
 
-Phase 5's help while you type (design, *Help while you type*) proposes
-two additions to this decision and keeps it otherwise: a key table entry
-may carry a condition on the caret, such as Up only on the first line
-(#200), and an editor announces its syntax, worked out from its readtable,
-so the page can mark unmatched and matching delimiters on a layer behind
-the text area without a round trip for every move of the caret (#202).
+Phase 5's help while you type (design, *Help while you type*; step H,
+built 1 Dec 2026) adds four things to this decision and keeps it otherwise.
+
+1. A key table entry may carry a condition on the caret, which the page
+   checks itself: `("ArrowUp" :caret :first-line)` is taken only with
+   nothing selected and the caret on the first line, so that elsewhere the
+   arrow moves the caret (#200). A key held with Alt is named by its place
+   on the keyboard (`"Alt+p"`, `"Alt+."`), since Option on a Mac turns the
+   key into another character.
+2. A Lisp editor (`make-lisp-editor`) announces its syntax, worked out from
+   its readtable: `:syntax (:pairs "()" :quotes "\"" :escapes "\\" :bars
+   "|" :comments ";" :block ("#|" "|#") :character "#\\" :terminators
+   ...)`. The page's scanner (`delimiters.js`) follows it to mark a
+   delimiter with no partner and the pair at the caret, on a layer behind
+   the text area, without a round trip for every move of the caret (#202).
+   The text area's own text is transparent, and the layer draws it; the two
+   share font, padding and wrapping.
+3. The world changes an editor's text it did not just receive by a change
+   to a range, `(:set id :edit (start end string expected))`, which the
+   page applies on top of whatever was typed since, if the range still
+   holds EXPECTED, and answers with an `:edit` event (`replace-editor-text`).
+   A whole new text, as `:set :text` sends, wiped out typing the page took
+   between the key and the answer.
+4. A record may be placed under a place in an editor's text,
+   `:anchor (editor place)`: the list Tab opens (`:completions`, #201), and
+   the menu that offers a name's definitions (#203).
 
 ### Known limits (review of #138–#143)
 
-- A `:set :text` the world sends in answer to a key (a newline inserted
-  where Enter was pressed) overwrites anything typed in the editor after
-  the key, if the world is slow to answer; the page and the world then
-  disagree until the next edit. A fix wants edits numbered, so the world
-  can tell which text its answer was computed from.
+- A `:set :text` the world sends in answer to a key overwrote anything
+  typed in the editor after the key, if the world was slow to answer.
+  Step H changed a newline inserted by Enter, and a completion, into a
+  change to a range (addition 3 above), which applies on top of later
+  typing; the listener's history still replaces the whole text, since Up
+  means the whole text should change.
 - While a form reads through the nested loop, `%listener-evaluating` stays
   bound, so an error in another viewer's command would be taken for the
   form's. Nothing reaches this with one viewer.
@@ -448,6 +469,7 @@ them, applied in order.
 | `(:replace id node)` | put NODE where record ID is |
 | `(:remove id)` | take record ID away |
 | `(:set id property value...)` | change properties; nil removes one |
+| `(:set id :edit (start end string expected))` | replace characters START to END of editor ID's text with STRING, if they are still EXPECTED; the page answers with an `:edit` |
 | `(:append-text id string)` | add STRING to the end of text record ID's text |
 | `(:focus id)` | put the caret in editor ID, or give tile ID the focus |
 | `(:theme (:name n :inks (...) :roles (...)))` | the theme: every ink's colours, light and dark, and each role's look |
@@ -468,7 +490,10 @@ The properties are names, never CSS: `:style` (a text style), `:ink`, `:text`
 `:keys` (an editor's key table, or the keys a tile's commands want),
 `:title` (the text that is a frame's or a menu's title), `:label` and
 `:enabled` (a button's), `:raw-keys` and `:every-frame` (a tile's),
-`:readonly` (an editor that keeps what was typed), `:layout :row` (a block
+`:readonly` (an editor that keeps what was typed), `:syntax` (a Lisp
+editor's, for marking delimiters), `:anchor (editor place)` (a list or menu
+placed under a place in an editor's text), `:selected` (the chosen row of a
+completion list), `:layout :row` (a block
 whose children stand side by side), and three the listener uses, `:strike`
 (struck through), `:note` (a small note) and `:bar` (output set apart by a
 bar).
@@ -486,6 +511,7 @@ Events go from the page to the world, one per `%await-event`.
 | `(:key-down ...)`, `(:key-up ...)` | every key, for a tile with `:raw-keys` |
 | `(:pointer :target id :action :down\|:up :x x :y y :button b :modifiers (...))` | a press or release over record ID |
 | `(:click :target id)` | button ID was pressed |
+| `(:point :target id :start n :end n)` | a Cmd-click (Ctrl-click off a Mac) in Lisp editor ID, which put the caret at N: open the name there |
 | `(:resize :target id :width w :height h)` | tile ID is now this big |
 | `(:frame :seconds s)` | an animation frame, while an `:every-frame` viewer is on the page |
 | `(:interrupted)` | the page abandoned a computation and restarted the loop |

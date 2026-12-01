@@ -413,7 +413,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
         &mut heap,
         "(quokka::%rebuild-world)",
         // As `quokka rebuild` gives it (`crates/quokka/src/main.rs`, #75).
-        BUDGET * 150,
+        BUDGET * 200,
         SLICE,
         &mut host,
         |outcome| {
@@ -424,7 +424,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 2973 :REPLACED 2129)".into())],
+        [Outcome::Value("(:FORMS 3041 :REPLACED 2182)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -482,7 +482,7 @@ fn a_rebuild_keeps_classes_and_their_instances() {
                (eq *mi* #'make-instance) (area *i*) (prin1-to-string *i*) \
                (list (slot-value *m* 'a) (slot-value *m* 'b)) \
                (tallied *i*) (collected *i*) (summed *i*))",
-        BUDGET * 150,
+        BUDGET * 200,
         SLICE,
         &mut host,
         |outcome| {

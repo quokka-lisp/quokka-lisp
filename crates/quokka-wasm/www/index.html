@@ -96,6 +96,33 @@
                   border: 0; border-radius: 4px; padding: 2px 6px; margin: 0; outline: none; }
       .q-editor:focus { box-shadow: 0 0 0 1px var(--q-accent); }
       .q-editor[readonly] { background: transparent; }
+      /* A Lisp editor (#202): its text drawn by a layer behind the text
+         area, which keeps the caret and the selection; both share font,
+         padding and wrapping, so that every character lies in one place. */
+      .q-editor { white-space: pre-wrap; overflow-wrap: break-word; }
+      .q-editor-box { position: relative; display: block; width: 100%; border-radius: 4px;
+                      background: var(--q-editor); }
+      .q-editor-box:has(> .q-editor[readonly]) { background: transparent; }
+      .q-layout-row > .q-editor-box { flex: 1; }
+      .q-editor-box > .q-editor { position: relative; background: transparent; color: transparent;
+                                  caret-color: var(--q-ink); }
+      .q-editor-box > .q-editor::selection {
+        color: transparent; background: color-mix(in srgb, var(--q-accent) 30%, transparent); }
+      .q-marks { position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+                 box-sizing: border-box; padding: 2px 6px; font: 14px/1.5 var(--font-mono);
+                 color: var(--q-ink); white-space: pre-wrap; overflow-wrap: break-word; }
+      .q-mark-unmatched { color: var(--q-unmatched, #c62828); font-weight: 700; }
+      .q-mark-matched { color: var(--q-matched, #2e7d32); font-weight: 700; }
+      .q-mark-link { color: var(--q-accent); text-decoration: underline; }
+      /* The names Tab found (#201), under the name being completed. */
+      .q-completions { position: fixed; z-index: 10; display: flex; flex-direction: column;
+                       padding: 4px; min-width: 220px; max-height: 50vh; overflow: auto;
+                       background: var(--q-surface); border: 1px solid var(--q-structure);
+                       border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+                       font: 13px/1.5 var(--font-mono); white-space: pre; }
+      .q-completions > .q-presentation { display: block; padding: 0 6px; }
+      .q-completions > .q-selected { background: var(--q-editor); }
+      .q-completions > .q-block { padding: 2px 6px 0; white-space: pre-wrap; }
       .q-family-fixed { font-family: var(--font-mono); }
       .q-family-sans { font-family: var(--font-sans); }
       .q-family-serif { font-family: Georgia, serif; }

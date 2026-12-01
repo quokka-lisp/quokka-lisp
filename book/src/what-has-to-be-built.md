@@ -375,6 +375,7 @@ Each chapter answers one question.
 | 113 | [A store that remembers](part-13-presentations/113-a-store-that-remembers.md) | How does a collection of objects survive a crash between two snapshots? |
 | 114 | [A world that keeps itself](part-13-presentations/114-a-world-that-keeps-itself.md) | How does a world in a browser tab survive a reload, or a crash, with no Save button? |
 | 115 | [The system reads its own source](part-13-presentations/115-the-system-reads-its-own-source.md) | How can a world with no files beside it show the source of its own functions? |
+| 116 | [Help while you type](part-13-presentations/116-help-while-you-type.md) | What must the screen decide by itself, at once, and what may it ask the program? |
 | — | [The environment, on paper](looking-ahead/the-environment-on-paper.md) | What will a person see and use once phases 4 to 6 are built, and what changes when a program is a live database of definitions instead of a pile of files? |
 
 Chapters 3 and 4 come before 5 and 6 because of the contracts-first rule: 3
@@ -435,7 +436,7 @@ Still to come, and deliberately so:
   and what it let the tests find, chapter 107 a screen that keeps turning
   while a form runs, chapter 108 which of two matching records survives, and
   chapter 109 presentations, commands and the inspector, chapter 110
-  themes as Lisp objects, chapter 111 the first round of speed work, chapter 112 the slot protocol, chapter 113 journalled stores, chapter 114 a world that keeps itself, and chapter 115 the system's own source in the world.
+  themes as Lisp objects, chapter 111 the first round of speed work, chapter 112 the slot protocol, chapter 113 journalled stores, chapter 114 a world that keeps itself, chapter 115 the system's own source in the world, and chapter 116 help while you type.
   Still to come are the
   rest of the condition system, `loop` and the rest, in phases 3 to 5.
 - **Bytecode**, which is two things. A **bytecode VM** in Rust that executes a
