@@ -317,7 +317,16 @@ impl Heap {
         };
         if header.object_type == ObjectType::PackedString {
             let first = name + HEADER_WORDS + 1;
-            return (0..words[first - 1] as usize)
+            let count = words[first - 1];
+            if count & super::PACKED_WIDE != 0 {
+                return (0..(count & !super::PACKED_WIDE) as usize)
+                    .map(|i| {
+                        let code = (words[first + i / 4] >> ((i % 4) * 16)) as u16;
+                        char::from_u32(u32::from(code)).unwrap_or('?')
+                    })
+                    .collect();
+            }
+            return (0..count as usize)
                 .map(|i| char::from((words[first + i / 8] >> ((i % 8) * 8)) as u8))
                 .collect();
         }
@@ -353,7 +362,18 @@ impl Heap {
             ObjectType::FuncallableInstance => header.slots == crate::instance::FUNCALLABLE_SLOTS,
             ObjectType::Process => header.slots == crate::process::SLOTS,
             ObjectType::DoubleFloat | ObjectType::NilVector => header.slots >= 1,
-            ObjectType::PackedString => counted(8),
+            // Eight characters a word, or four with the wide flag; any other
+            // bit set in the count makes it too large.
+            ObjectType::PackedString => {
+                let wide = header.slots >= 1 && words[at + HEADER_WORDS] & super::PACKED_WIDE != 0;
+                if wide {
+                    header.slots >= 1
+                        && words[at + HEADER_WORDS] & !super::PACKED_WIDE
+                            <= ((header.slots - 1) as u64) * 4
+                } else {
+                    counted(8)
+                }
+            }
             ObjectType::BitVector => counted(64),
             ObjectType::ByteVector => counted(8),
             _ => true,

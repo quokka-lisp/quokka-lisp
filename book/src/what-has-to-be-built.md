@@ -372,6 +372,9 @@ Each chapter answers one question.
 | 110 | [Colours a program can name](part-13-presentations/110-colours-a-program-can-name.md) | How does a theme move from the page's style sheet into Lisp, so that a program can define and shade a colour? |
 | 111 | [Where the time went](part-13-presentations/111-where-the-time-went.md) | How do you find where a slow system spends its time, in Lisp and in the machine under it? |
 | 112 | [Slots a metaclass can see](part-13-presentations/112-slots-a-metaclass-can-see.md) | How can a library see every write to an object's slots without slowing every other object? |
+| 113 | [A store that remembers](part-13-presentations/113-a-store-that-remembers.md) | How does a collection of objects survive a crash between two snapshots? |
+| 114 | [A world that keeps itself](part-13-presentations/114-a-world-that-keeps-itself.md) | How does a world in a browser tab survive a reload, or a crash, with no Save button? |
+| 115 | [The system reads its own source](part-13-presentations/115-the-system-reads-its-own-source.md) | How can a world with no files beside it show the source of its own functions? |
 | — | [The environment, on paper](looking-ahead/the-environment-on-paper.md) | What will a person see and use once phases 4 to 6 are built, and what changes when a program is a live database of definitions instead of a pile of files? |
 
 Chapters 3 and 4 come before 5 and 6 because of the contracts-first rule: 3
@@ -432,7 +435,7 @@ Still to come, and deliberately so:
   and what it let the tests find, chapter 107 a screen that keeps turning
   while a form runs, chapter 108 which of two matching records survives, and
   chapter 109 presentations, commands and the inspector, chapter 110
-  themes as Lisp objects, chapter 111 the first round of speed work, and chapter 112 the slot protocol.
+  themes as Lisp objects, chapter 111 the first round of speed work, chapter 112 the slot protocol, chapter 113 journalled stores, chapter 114 a world that keeps itself, and chapter 115 the system's own source in the world.
   Still to come are the
   rest of the condition system, `loop` and the rest, in phases 3 to 5.
 - **Bytecode**, which is two things. A **bytecode VM** in Rust that executes a

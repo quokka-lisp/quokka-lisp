@@ -947,6 +947,8 @@
   (declare (ignore ignored))
   (unless *surface*
     (setq *surface* (and *environment-surface* (funcall *environment-surface*))))
+  ;; What the journals hold that the snapshot does not (#209).
+  (%replay-journals)
   (show-surface *surface*)
   (flush-display)
   (read-event-loop (lambda () nil))

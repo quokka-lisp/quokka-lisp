@@ -291,6 +291,8 @@
 ;;; the form's thread.
 (defun %listener-evaluate (listener text values-block)
   (let* ((%listener-evaluating t)
+         ;; The definitions the person installs here are journalled (#209).
+         (%journalling-definitions t)
          (stream (%listener-stream listener))
          (*standard-output* stream)
          (*standard-input* stream)
@@ -307,7 +309,11 @@
               (setq form (read in nil end))
               (when (eq form end) (return))
               (setq - form)
-              (let ((values (multiple-value-list (%eval-read-form form in start nil))))
+              (let* ((package *package*)
+                     (values (multiple-value-list (%eval-read-form form in start nil))))
+                ;; Installed without an error: into the definitions journal,
+                ;; with the package it was read in.
+                (%journal-definition form (subseq text start (%stream-position in)) package)
                 (setq +++ ++ ++ + + form)
                 (setq /// // // / / values)
                 (setq *** ** ** * * (car values))

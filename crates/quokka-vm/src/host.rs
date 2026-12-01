@@ -157,6 +157,22 @@ pub trait Host {
         let _ = deadline;
     }
 
+    /// Answer a [`Request::Journal`]: keep ENTRY at the end of the world's
+    /// journal of KIND, `definitions` or `data` (#209). By default there is
+    /// no journal and it goes nowhere: a host whose worlds are saved only
+    /// when asked, as the terminal's are with `:save`.
+    fn journal(&mut self, kind: &str, entry: &str) {
+        let _ = (kind, entry);
+    }
+
+    /// Answer a [`Request::JournalEntries`]: every entry of the journal of
+    /// KIND written since the last checkpoint, oldest first. By default
+    /// there are none.
+    fn journal_entries(&mut self, kind: &str) -> Vec<String> {
+        let _ = kind;
+        Vec::new()
+    }
+
     // Note: there is deliberately no `should_yield` method here.
     //
     // Rule 4 says the VM must be able to yield, and something has to decide when
@@ -255,6 +271,28 @@ pub enum Request {
     /// before ([`next_due`]); a process woken first gives it up, and the
     /// host finds it answered (`host::withdraw`).
     Timer(u64),
+    /// An entry for one of the world's journals: its kind, `definitions` or
+    /// `data`, and its text. Made by `%journal` (#209). Answered with an
+    /// empty string.
+    Journal(String, String),
+    /// Every entry of a journal since the last checkpoint. Made by
+    /// `%journal-entries` with the kind. Answered with each entry as its
+    /// length in characters, a colon and itself, one after another
+    /// ([`encode_entries`]).
+    JournalEntries(String),
+}
+
+/// ENTRIES as `%journal-entries` answers them: each its length in
+/// characters, a colon, and itself. A length, rather than a separator,
+/// because an entry is any text, a definition's source included.
+pub fn encode_entries(entries: &[String]) -> String {
+    let mut out = String::new();
+    for entry in entries {
+        out.push_str(&entry.chars().count().to_string());
+        out.push(':');
+        out.push_str(entry);
+    }
+    out
 }
 
 /// Make a waiting request record. Called by the VM when it intercepts a
@@ -326,6 +364,13 @@ fn decode<'h>(mc: &Mutation<'h>, record: Value<'h>) -> Option<Request> {
     }
     if mc.symbol_is(kind, "%DISPLAY") {
         return Some(Request::Display(text));
+    }
+    if mc.symbol_is(kind, "%JOURNAL") {
+        let (kind, entry) = text.split_once('\n').unwrap_or((text.as_str(), ""));
+        return Some(Request::Journal(kind.to_string(), entry.to_string()));
+    }
+    if mc.symbol_is(kind, "%JOURNAL-ENTRIES") {
+        return Some(Request::JournalEntries(text));
     }
     None
 }
@@ -588,6 +633,11 @@ pub fn serve_request(heap: &mut Heap, host: &mut dyn Host, at: usize, request: R
         }
         Request::CurrentTime => Ok(host.now().to_string()),
         Request::Timer(_) => Ok(String::new()),
+        Request::Journal(kind, entry) => {
+            host.journal(&kind, &entry);
+            Ok(String::new())
+        }
+        Request::JournalEntries(kind) => Ok(encode_entries(&host.journal_entries(&kind))),
     };
     reply_in_order(heap, at, reply.map(Some))
 }

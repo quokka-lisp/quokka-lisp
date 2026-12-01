@@ -1229,3 +1229,10 @@ must be able to stop and hand control back.
 a new one. A [generational](#generational-collector) collector needs it; the
 simple copying collector here does not.
 ([6](part-1-substrate/06-cheneys-algorithm.md))
+
+<a id="write-ahead-logging"></a>
+**Write-ahead logging.** Writing a record of a change to a log before making it, so that after a crash the log can be replayed. Quokka's journalled stores log commands, such as *add this card*, rather than every write. ([113](part-13-presentations/113-a-store-that-remembers.md))
+
+<a id="system-prevalence"></a>
+**System prevalence.** Keeping a program's state in memory and making it durable with snapshots and a journal of the changes since the last one, replayed on start. Prevayler named it; a Quokka world in the browser saves itself this way. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))
+

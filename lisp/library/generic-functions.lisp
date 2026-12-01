@@ -47,11 +47,21 @@
 (defun %note-slot-protocol (gf)
   (when (and %slot-protocol-methods
              (member (%gf-name gf) %slot-protocol-functions :test #'equal))
-    (setq %slot-dispatch-anywhere
-          (some (lambda (name)
-                  (some (lambda (method) (not (%member-eq method %slot-protocol-methods)))
-                        (%gf-methods (%defined-function name))))
-                %slot-protocol-functions))))
+    (let ((anywhere nil) (on-standard nil)
+          (standard (append (%class-precedence-list (find-class 'standard-class))
+                            (%class-precedence-list (find-class 'funcallable-standard-class))
+                            (%class-precedence-list (find-class 'condition-class)))))
+      (dolist (name %slot-protocol-functions)
+        (let ((at (if (consp name) 1 0)))
+          (dolist (method (%gf-methods (%defined-function name)))
+            (unless (%member-eq method %slot-protocol-methods)
+              (setq anywhere t)
+              (let ((specializer (nth at (%method-specializers method))))
+                (when (or (%eql-specializer-p specializer) (%member-eq specializer standard))
+                  (setq on-standard t)))))))
+      (setq %slot-dispatch-anywhere anywhere
+            %slot-dispatch-on-standard on-standard
+            %plain-wrapper nil))))
 
 ;;; ------------------------------------------------------------------------
 ;;; The metaobject classes
@@ -1664,10 +1674,16 @@
          (entry (%assoc-eq functions entries)))
     (if (and entry (eq (second entry) %dispatch-epoch))
         (third entry)
+        ;; An entry of an older epoch goes too: a rebuild recompiles the
+        ;; caller, whose new list is not `eq` to the old, and kept, the old
+        ;; entries made every generation larger than the last (#151).
         (let ((valid (%compute-valid-initargs class functions nil)))
           (setf (gethash class %method-initargs-cache)
                 (cons (list functions %dispatch-epoch valid)
-                      (remove functions entries :key #'car)))
+                      (remove-if (lambda (entry)
+                                   (or (eq (car entry) functions)
+                                       (not (eq (second entry) %dispatch-epoch))))
+                                 entries)))
           valid))))
 
 ;;; The methods this file defines on `allocate-instance`,

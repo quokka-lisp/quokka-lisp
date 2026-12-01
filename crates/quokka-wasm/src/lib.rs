@@ -100,6 +100,11 @@ pub struct Quokka {
     /// How many times in a row the started program has failed without
     /// once waiting for the person: three, and it is not started again.
     failures: u32,
+    /// The journals the page read from its storage, by kind, which the world
+    /// replays when it starts (#209); and the entries the world has written
+    /// since the page last took them, by kind, for the page to keep.
+    journals: Vec<(String, Vec<String>)>,
+    written: Vec<(String, Vec<String>)>,
 }
 
 /// Send a panic's message to the browser's console before the trap.
@@ -152,6 +157,8 @@ impl Quokka {
             messages: Vec::new(),
             events: VecDeque::new(),
             failures: 0,
+            journals: Vec::new(),
+            written: Vec::new(),
         })
     }
 
@@ -342,6 +349,29 @@ impl Quokka {
         core::mem::take(&mut self.output)
     }
 
+    /// Give the world the journal of KIND the page keeps (#209): the
+    /// entries written since its last checkpoint, as `%journal-entries`
+    /// answers them (each its length, a colon and itself). Set before the
+    /// world starts, which is when it replays them.
+    pub fn set_journal(&mut self, kind: &str, entries: &str) {
+        let entries = decode_entries(entries);
+        self.journals.retain(|(k, _)| k != kind);
+        self.journals.push((kind.to_string(), entries));
+    }
+
+    /// The entries of KIND the world has written since the last call, as
+    /// [`Quokka::set_journal`] takes them, and forget them: the page adds
+    /// them to its stored journal.
+    pub fn take_journal(&mut self, kind: &str) -> String {
+        let mut taken = Vec::new();
+        for (k, entries) in &mut self.written {
+            if k == kind {
+                taken.append(entries);
+            }
+        }
+        host::encode_entries(&taken)
+    }
+
     /// The world as an image, to download and load again — mid-computation
     /// included, which is phase 1's gate.
     pub fn save(&mut self) -> Vec<u8> {
@@ -460,6 +490,22 @@ impl Quokka {
             // that is (`next_timer`) and runs the world again then.
             Request::Timer(deadline) if now() < deadline => return None,
             Request::Timer(_) => Ok(Some(String::new())),
+            Request::Journal(kind, entry) => {
+                match self.written.iter_mut().find(|(k, _)| *k == kind) {
+                    Some((_, entries)) => entries.push(entry),
+                    None => self.written.push((kind, vec![entry])),
+                }
+                Ok(Some(String::new()))
+            }
+            Request::JournalEntries(kind) => {
+                let entries = self
+                    .journals
+                    .iter()
+                    .find(|(k, _)| *k == kind)
+                    .map(|(_, e)| e.clone())
+                    .unwrap_or_default();
+                Ok(Some(host::encode_entries(&entries)))
+            }
             Request::AwaitEvent => match self.events.pop_front() {
                 Some(event) => Ok(Some(event)),
                 // The environment waits for the person; the read-eval-print
@@ -469,6 +515,30 @@ impl Quokka {
             },
         })
     }
+}
+
+/// ENTRIES in `%journal-entries`' encoding, taken apart; whatever does not
+/// follow it ends the list, since the page's storage could hold anything.
+fn decode_entries(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut entries = Vec::new();
+    let mut at = 0;
+    while at < chars.len() {
+        let digits: String = chars[at..]
+            .iter()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        let Ok(length) = digits.parse::<usize>() else {
+            break;
+        };
+        let start = at + digits.len() + 1;
+        if start > chars.len() || chars[start - 1] != ':' || start + length > chars.len() {
+            break;
+        }
+        entries.push(chars[start..start + length].iter().collect());
+        at = start + length;
+    }
+    entries
 }
 
 /// The time in milliseconds since the Unix epoch: the page's clock, which is

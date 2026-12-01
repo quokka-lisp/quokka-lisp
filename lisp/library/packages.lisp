@@ -779,9 +779,14 @@
 ;;; `listener-prompt` here.
 (defvar %quokka-env-package
   (make-package "QUOKKA-ENV" :use '("COMMON-LISP" "QUOKKA-GRAY" "QUOKKA-UI")))
+;;; The stores library (`stores.lisp`, #209): journalled and private stores,
+;;; `stored-class`, transactions. A library, built on the MOP and knowing
+;;; nothing of the platform.
+(defvar %quokka-stores-package
+  (make-package "QUOKKA-STORES" :use '("COMMON-LISP" "QUOKKA-MOP")))
 (defvar %quokka-package
   (make-package "QUOKKA" :use '("COMMON-LISP" "QUOKKA-MOP" "QUOKKA-DEBUG" "QUOKKA-THREAD"
-                                "QUOKKA-GRAY" "QUOKKA-UI" "QUOKKA-ENV")))
+                                "QUOKKA-GRAY" "QUOKKA-UI" "QUOKKA-ENV" "QUOKKA-STORES")))
 (defvar %cl-user-package
   (make-package "COMMON-LISP-USER" :nicknames '("CL-USER") :use '("COMMON-LISP")))
 
@@ -905,6 +910,13 @@
     ;; `inspector.lisp`
     "INSPECTOR" "INSPECTOR-OBJECT" "INSPECTOR-FIELDS" "INSPECT-OBJECT" "INSPECTOR-BACK"))
 
+;;; The names `QUOKKA-STORES` exports (`stores.lisp`).
+(defvar %quokka-stores-symbol-names
+  '("STORED-CLASS" "PRIVATE-OBJECT" "STORE" "STOREP" "MAKE-STORE" "STORE-ADD" "STORE-REMOVE"
+    "STORE-ITEMS" "STORE-UPDATE" "WITH-TRANSACTION" "OBJECT-STORE" "STORE-NAME"
+    "STORE-JOURNALLED" "STORE-PRIVATE" "CHANGED-OUTSIDE-TRANSACTION" "CHANGED-STORE"
+    "CHANGED-OBJECT" "JOURNAL-CHANGE" "CHANGE-UNJOURNALLED" "REPLAY-DATA-JOURNAL"))
+
 ;;; Sort every symbol in the Rust system table into a package: each of the
 ;;; standard's 978 names into `COMMON-LISP`, as an external symbol — creating
 ;;; the ones nothing has used yet, such as `LOOP` — and everything else into
@@ -923,6 +935,8 @@
     (%adopt (%intern name) %quokka-ui-package t))
   (dolist (name %quokka-env-symbol-names)
     (%adopt (%intern name) %quokka-env-package t))
+  (dolist (name %quokka-stores-symbol-names)
+    (%adopt (%intern name) %quokka-stores-package t))
   (%adopt-the-rest (%system-symbols))
   ;; The names have done their job — each symbol has its own copy now — and a
   ;; list of 978 strings is not worth carrying in every image.

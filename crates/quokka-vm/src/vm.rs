@@ -1015,6 +1015,10 @@ impl<'a, 'h> Vm<'a, 'h> {
             Some("%AWAIT-EVENT")
         } else if index == primitives::index(primitives::Prim::CurrentTime) {
             Some("%CURRENT-TIME")
+        } else if index == primitives::index(primitives::Prim::Journal) {
+            Some("%JOURNAL")
+        } else if index == primitives::index(primitives::Prim::JournalEntries) {
+            Some("%JOURNAL-ENTRIES")
         } else {
             None
         };

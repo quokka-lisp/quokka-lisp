@@ -1372,3 +1372,54 @@ fn profile_hanoi_keys() {
     #[cfg(feature = "step-profile")]
     eprintln!("{}", quokka_vm::vm::profile::report(120));
 }
+
+/// The journals (#209 G3): what a person installs at the listener goes to
+/// the definitions journal, and a journalled store's transactions to the
+/// data journal; a world given those journals when it starts, as the page
+/// gives a snapshot after a crash, replays them, in the order they were
+/// written, and has the definitions and the store's contents again.
+#[test]
+fn a_world_replays_its_journals_when_it_starts() {
+    let (mut q, first) = listener();
+    let mut at = focused(&first);
+    for form in [
+        "(defpackage :rolo (:use :common-lisp :quokka-stores))",
+        "(in-package :rolo)",
+        "(defun twice (x) (* 2 x))",
+        "(defclass card () ((name :initarg :name :accessor name)) (:metaclass stored-class))",
+        "(defvar *cards* (make-store :journalled t))",
+        "(store-add *cards* (make-instance 'card :name \"Ada\"))",
+        "(store-add *cards* (make-instance 'card :name \"John\"))",
+        "(with-transaction (*cards*) (setf (name (first (store-items *cards*))) \"Ada L.\"))",
+    ] {
+        let after = type_in(&mut q, at, form, "Enter");
+        at = focused(&after);
+    }
+    let definitions = q.take_journal("definitions");
+    let data = q.take_journal("data");
+    assert!(definitions.contains("(defun twice"), "{definitions}");
+    assert!(
+        !definitions.contains("store-add"),
+        "only definitions: {definitions}"
+    );
+    assert!(data.contains(":ADD 2"), "{data}");
+    assert_eq!(q.take_journal("data"), "", "taken once");
+
+    // A crash: a world from the same image, with the journals the page kept.
+    let mut again = world();
+    again.set_journal("definitions", &definitions);
+    again.set_journal("data", &data);
+    again.start("%RUN-ENVIRONMENT").expect("starts");
+    let shown = settle(&mut again);
+    let at = focused(&shown);
+    let answer = type_in(
+        &mut again,
+        at,
+        "(list (rolo::twice 21) (mapcar #'rolo::name (rolo::store-items rolo::*cards*)))",
+        "Enter",
+    );
+    assert!(
+        answer.contains("(42 (\\\"Ada L.\\\" \\\"John\\\"))"),
+        "{answer}"
+    );
+}

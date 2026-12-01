@@ -329,6 +329,10 @@ pub const MAX_OBJECT_SLOTS: usize = {
     }
 };
 
+/// Set in a [`ObjectType::PackedString`]'s count word when its characters
+/// are two bytes each rather than one; the count is the word without it.
+pub const PACKED_WIDE: u64 = 1 << 56;
+
 /// What a heap object is.
 ///
 /// The header carries this so the collector knows two things: how to print or
@@ -443,6 +447,13 @@ pub enum ObjectType {
     /// *is* the character's code — Latin-1 is Unicode's first 256 scalars — so
     /// reading character `i` is one shift, and stays O(1). UTF-8 would be as
     /// small for ASCII but would make `char` a scan from the start.
+    ///
+    /// A constant whose characters are all below U+10000 but not all Latin-1
+    /// is packed two bytes a character, four to a word: the count word then
+    /// has [`PACKED_WIDE`] set. The kept text of the system's definitions has
+    /// an em-dash or an arrow in a sixth of its characters, and at a word a
+    /// character that text cost 1.3 MB of every world (#151). The flag is a
+    /// bit that was always zero, so images made before it read unchanged.
     ///
     /// Only constants are packed, because only a constant's characters are
     /// all known when it is made and can never change. That is every symbol
@@ -1071,6 +1082,16 @@ impl<'h> Mutation<'h> {
             }
             return v;
         }
+        if kind == ObjectType::ConstantString && chars.iter().all(|&ch| (ch as u32) < 0x10000) {
+            let v = self.alloc(ObjectType::PackedString, 1 + chars.len().div_ceil(4));
+            self.set_raw_slot(v, 0, chars.len() as u64 | PACKED_WIDE);
+            for (index, ch) in chars.iter().enumerate() {
+                let code = *ch as u32;
+                self.set_raw_byte(v, 8 + 2 * index, code as u8);
+                self.set_raw_byte(v, 9 + 2 * index, (code >> 8) as u8);
+            }
+            return v;
+        }
         let v = self.alloc(kind, chars.len());
         for (index, ch) in chars.iter().enumerate() {
             self.set_raw_slot(v, index, *ch as u64);
@@ -1086,7 +1107,7 @@ impl<'h> Mutation<'h> {
         let header = self.header(v);
         assert!(header.object_type.is_string(), "not a string");
         if header.object_type == ObjectType::PackedString {
-            self.raw_slot(v, 0) as usize
+            (self.raw_slot(v, 0) & !PACKED_WIDE) as usize
         } else {
             header.slots
         }
@@ -1103,7 +1124,14 @@ impl<'h> Mutation<'h> {
             "index past the end of a string"
         );
         if self.header(v).object_type == ObjectType::PackedString {
-            char::from(self.raw_byte(v, 8 + index))
+            if self.raw_slot(v, 0) & PACKED_WIDE == 0 {
+                char::from(self.raw_byte(v, 8 + index))
+            } else {
+                let code = u32::from(self.raw_byte(v, 8 + 2 * index))
+                    | (u32::from(self.raw_byte(v, 9 + 2 * index)) << 8);
+                // Only an image made by hand can hold a lone surrogate here.
+                char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER)
+            }
         } else {
             char::from_u32(self.raw_slot(v, index) as u32).expect("a string holds characters")
         }

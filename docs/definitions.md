@@ -68,13 +68,26 @@ in hand.
 Two boundaries follow from where definitions are recorded. They are
 recorded where a top-level form is evaluated: by `load`, by the host's
 read-eval-print loop, and by `eval` given a defining form, which knows the
-form but has no text. And **the system's own definitions are not recorded
-in this step**: the cold build loads the library with the Rust reader, not
-`load`, and `%rebuild-world` reads files the system keeps; recording them
-would put the 850 KB of the library's and the compiler's source in every
-image, as writable strings of a word per character, several times the
-image's own 1.9 MB, before anything uses it. Phase 4's file-in was to record them and did not; how the system's own definitions get their source is #151. The plan then was that it records them
-when the environment needs to browse the system itself.
+form but has no text. **The system's own definitions are recorded once
+the system is built** (#151, phase 5 step G4): the cold build loads the
+library with the Rust reader, not `load`, and `%rebuild-world` reads files
+the system keeps, so neither goes through the recording above. Both note
+where each form began and ended as they read it, and once the library is
+loaded `%record-system-definitions` records every defining form's text
+from those places: as a packed constant string, and with no form, which
+`definition-form` reads back from the text when it is asked. That puts the
+text of the prelude, the compiler and the library in every image, about
+1.1 million characters; with the definition objects a world grew from 3.1
+to 5.1 MB. A packed string with a character above Latin-1 (an em-dash in a
+comment, a sixth of the text) is two bytes a character, not a word
+(`PACKED_WIDE`). Reading the files a second time with the Lisp reader
+instead would have cost 15 seconds a build. A system definition has no
+references noted and number 0; it is never stale. System definitions are
+kept in a table of their own, `%system-definitions`, which
+`find-definition` consults after the person's: there are thousands, and
+`who-calls`, `all-definitions` and `%mark-stale` (run on every `defmacro`)
+walk only the person's. A person who redefines a system function finds the
+system's text as the first version of the new definition.
 
 ## Limits, known and accepted
 

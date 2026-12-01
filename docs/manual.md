@@ -216,6 +216,16 @@ a debugger command, at its `0]` prompt. **Stop** (or Cmd-period) abandons a
 form that will not end, and **Save world** downloads the world as an image
 — serve it as `world.qi` to carry on from it.
 
+**A world in the browser keeps itself** (#209): the page stores worlds in
+the browser's Origin Private File System, and reloading the tab opens the
+world you had, with its listener as it was. The world journals each
+definition you install and each transaction of a journalled store, and the
+page takes a checked snapshot whenever the world has been idle a moment.
+**Worlds** in the bar opens the start page: your worlds with their sizes,
+New, Upload, and for each Open, Download and Delete. **Download** saves the
+open world as a `.qi` file. A form after `#` in the address always runs in a
+new world kept nowhere, never in one of yours.
+
 Each viewer is in a **tile**, whose frame shows its title and its command
 bar, ending in *Zoom*, *Split* and *Close* (phase 5, #206). A value the
 listener shows is a presentation: a right press on it opens a menu of what
@@ -335,7 +345,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 2920 :REPLACED 2100)`, and the numbers
+- Every rebuild reports `(:FORMS 2973 :REPLACED 2129)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with a hundred times an ordinary form's step budget (500 million steps;
   sixty times until #125), and its need grows with the library: about 201

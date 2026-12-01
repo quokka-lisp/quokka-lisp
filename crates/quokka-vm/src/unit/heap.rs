@@ -200,15 +200,32 @@ fn a_latin1_constant_is_packed() {
     });
 }
 
-/// A constant with a character Latin-1 lacks stays one scalar per word, and
-/// a writable string is always wide, so a write never has to widen it.
+/// A constant whose characters are all below U+10000 but not all Latin-1
+/// packs two bytes a character, four to a word, with the wide flag in the
+/// count word (#151): an em-dash no longer costs a word a character.
 #[test]
-fn only_latin1_constants_are_packed() {
+fn a_constant_of_the_basic_plane_is_packed_two_bytes_a_character() {
     let mut heap = Heap::new();
     heap.mutate(|mc| {
-        let wide = mc.alloc_constant_string("\u{3bb}x");
+        let s = mc.alloc_constant_string("a \u{2014} \u{3bb}\u{e9}\u{ffff}");
+        assert_eq!(mc.header(s).object_type, ObjectType::PackedString);
+        assert_eq!(mc.header(s).slots, 1 + 2);
+        assert_eq!(mc.string_length(s), 7);
+        assert_eq!(mc.string_char(s, 2), '\u{2014}');
+        assert_eq!(mc.string_char(s, 6), '\u{ffff}');
+        assert_eq!(mc.string_to_rust(s), "a \u{2014} \u{3bb}\u{e9}\u{ffff}");
+    });
+}
+
+/// A constant with a character past U+FFFF stays one scalar per word, and
+/// a writable string is always wide, so a write never has to widen it.
+#[test]
+fn only_basic_plane_constants_are_packed() {
+    let mut heap = Heap::new();
+    heap.mutate(|mc| {
+        let wide = mc.alloc_constant_string("\u{1f998}x");
         assert_eq!(mc.header(wide).object_type, ObjectType::ConstantString);
-        assert_eq!(mc.string_to_rust(wide), "\u{3bb}x");
+        assert_eq!(mc.string_to_rust(wide), "\u{1f998}x");
         let mutable = mc.alloc_string("abc");
         assert_eq!(mc.header(mutable).object_type, ObjectType::String);
         assert_eq!(mc.string_length(mutable), 3);

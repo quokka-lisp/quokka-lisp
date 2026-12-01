@@ -12,14 +12,17 @@
 ;;;; which the debugger (phase 3, step F) and the environment (phases 4 to 6)
 ;;;; are built on.
 ;;;;
-;;;; The system's own definitions are not recorded: the cold build loads
-;;;; the library with the Rust reader, and the warm rebuild turns recording
-;;;; off (`%recording-definitions`).
+;;;; The system's own definitions are recorded separately, from their files'
+;;;; text, once the library is loaded (`%record-system-definitions`, #151):
+;;;; the cold build loads the library with the Rust reader, and the warm
+;;;; rebuild turns ordinary recording off (`%recording-definitions`).
 
 (defclass definition ()
   ((kind :initarg :kind :reader definition-kind)
    (name :initarg :name :reader definition-name)
-   (form :initarg :form :reader definition-form)
+   ;; Nil for a system definition, whose form is read from its text when it
+   ;; is asked for (`definition-form`).
+   (form :initarg :form :reader %definition-form)
    (text :initarg :text :initform nil :reader definition-text)
    (source :initarg :source :initform nil :reader definition-source)
    (position :initarg :position :initform nil :reader definition-position)
@@ -37,6 +40,16 @@
    ;; The order definitions were made in, which recompiling follows.
    (number :initarg :number :initform 0 :reader definition-number)))
 
+;;; The form a definition was made from: kept for a person's, read again
+;;; from the text for the system's, which keep only their text (#151).
+(defun definition-form (definition)
+  (or (%definition-form definition)
+      (let ((text (definition-text definition)))
+        (and text
+             (let ((*package* (or (definition-package definition) *package*))
+                   (*read-eval* nil))
+               (ignore-errors (read-from-string text)))))))
+
 ;;; `#<DEFINITION :FUNCTION FOO>`.
 (defmethod print-object ((definition definition) stream)
   (print-unreadable-object (definition stream :type t)
@@ -44,6 +57,13 @@
 
 ;;; Every definition the world has recorded, keyed by (kind . name).
 (defvar %definitions (make-hash-table :test 'equal))
+
+;;; The system's own definitions, kept apart (#151): there are thousands,
+;;; and what walks the person's (`who-calls`, `%mark-stale` on every
+;;; `defmacro`, `all-definitions`) would walk them all for nothing, since a
+;;; system definition notes no references. `find-definition` looks here
+;;; second, so a person's redefinition of a system function is found first.
+(defvar %system-definitions (make-hash-table :test 'equal))
 
 ;;; Whether evaluating a defining form records it: false while the world
 ;;; rebuilds itself (`rebuild.lisp`).
@@ -61,6 +81,11 @@
 ;;; The defining operators the world records, and the kind each defines.
 ;;; A program's own `def...` macro is not among them: there is no telling
 ;;; from its name what, if anything, it defines.
+;;; True while the listener evaluates a person's forms: the definitions it
+;;; installs then are journalled (`journals.lisp`, #209), never one that
+;;; `load` or a replay makes. Here, before the listener binds it.
+(defvar %journalling-definitions nil)
+
 (defvar %definition-kinds
   '((defun . :function) (defmacro . :macro) (defgeneric . :generic-function)
     (defmethod . :method) (defvar . :variable) (defparameter . :variable)
@@ -98,13 +123,18 @@
 
 ;;; The definition of KIND named NAME, or nil.
 (defun find-definition (name &optional (kind :function))
-  (gethash (cons kind name) %definitions))
+  (let ((key (cons kind name)))
+    (or (gethash key %definitions) (gethash key %system-definitions))))
 
 ;;; Every definition named NAME, of any kind.
 (defun definitions-named (name)
   (let ((found nil))
     (maphash (lambda (key definition) (when (equal (cdr key) name) (push definition found)))
              %definitions)
+    (maphash (lambda (key definition)
+               (when (and (equal (cdr key) name) (not (gethash key %definitions)))
+                 (push definition found)))
+             %system-definitions)
     found))
 
 ;;; How many definitions the world has made, for their order.
@@ -123,7 +153,10 @@
                (when kind
                  (multiple-value-bind (text position) (%place-text place)
                  (let* ((key (cons kind name))
-                        (old (gethash key %definitions))
+                        ;; A system definition redefined becomes the
+                        ;; new one's first version, with its text.
+                        (old (or (gethash key %definitions)
+                                 (gethash key %system-definitions)))
                         (new (make-instance 'definition
                                             :kind kind :name name :form form :text text
                                             :source source :position position
@@ -205,8 +238,16 @@
       (values nil nil)))
 
 ;;; Past a comment that ends the line END is on, if there is one, and not
-;;; past LIMIT, the end of what the stream may read.
+;;; past LIMIT, the end of what the stream may read. `read` takes the one
+;;; whitespace character after a top-level form, as SBCL's does: when that
+;;; was the newline, the form's line has ended and a comment after END is
+;;; the next definition's (#151 found `1-` keeping `oddp`'s comment).
 (defun %trailing-comment-end (string end limit)
+  (if (and (> end 0) (char= (char string (- end 1)) #\Newline))
+      end
+      (%same-line-comment-end string end limit)))
+
+(defun %same-line-comment-end (string end limit)
   (let ((i end))
     (do () ((or (>= i limit) (not (member (char string i) '(#\Space #\Tab)))))
       (setq i (+ i 1)))
@@ -350,3 +391,53 @@
 
 (defun definition-key (definition)
   (cons (definition-kind definition) (definition-name definition)))
+
+;;; ------------------------------------------------------------------------
+;;; The system's own definitions (#151, #209 G4)
+;;;
+;;; A world records the text of the system's own definitions, as it does a
+;;; person's, so that *find where something lives* works in a downloaded
+;;; world with no files beside it: `function-lambda-expression`,
+;;; `documentation` and the inspector answer for `car` as for a function of
+;;; your own. Both builds read every system file once already, the cold
+;;; build with the Rust reader and the warm rebuild with the Lisp one, and
+;;; each notes where every form began and ended as it reads; the world is
+;;; handed those places once the library is loaded, in load order, so that
+;;; every rebuilt world is the same. Reading the files a second time, with
+;;; the Lisp reader, cost 15 seconds a build (11 microseconds a character,
+;;; 1.3 million characters). Each defining form is recorded with its text,
+;;; as a packed constant string (#44), and no form: the form is read from
+;;; the text when it is asked for, so the world does not keep the library
+;;; twice. Nothing is evaluated.
+
+;;; Where the cold build hands its sources over (`boot::build_image`), and
+;;; empties again; declared here so that the symbol exists, and is adopted
+;;; into QUOKKA, before the build names it.
+(defvar %system-sources nil)
+
+;;; SOURCES is a list of (name text . forms), the files in the order they
+;;; load, each form `(form start . end)`, where it was read in TEXT.
+(defun %record-system-definitions (sources)
+  ;; A rebuild records afresh: a definition gone from the files goes.
+  (clrhash %system-definitions)
+  (let ((*package* %quokka-package))
+    (dolist (source sources)
+      (let* ((name (car source))
+             (text (car (cdr source)))
+             (limit (length text)))
+        (dolist (span (cdr (cdr source)))
+          (%record-system-definition (car span) name
+                                     (list text (car (cdr span)) (cdr (cdr span)) limit)))))))
+
+(defun %record-system-definition (form name place)
+  (multiple-value-bind (kind definition-name) (%definition-key form)
+    (when kind
+      (multiple-value-bind (text position) (%place-text-cut place)
+        (setf (gethash (cons kind definition-name) %system-definitions)
+              (make-instance 'definition
+                             :kind kind :name definition-name :form nil :text text
+                             :source name :position position :package *package*
+                             ;; Number 0, before everything a person
+                             ;; defines; their counter is left alone, or a
+                             ;; rebuild would renumber their definitions.
+                             :object (%definition-object kind definition-name)))))))

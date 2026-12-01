@@ -154,6 +154,9 @@
 - [Colours a program can name](part-13-presentations/110-colours-a-program-can-name.md)
 - [Where the time went](part-13-presentations/111-where-the-time-went.md)
 - [Slots a metaclass can see](part-13-presentations/112-slots-a-metaclass-can-see.md)
+- [A store that remembers](part-13-presentations/113-a-store-that-remembers.md)
+- [A world that keeps itself](part-13-presentations/114-a-world-that-keeps-itself.md)
+- [The system reads its own source](part-13-presentations/115-the-system-reads-its-own-source.md)
 
 # Looking ahead
 

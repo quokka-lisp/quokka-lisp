@@ -238,6 +238,8 @@ pub enum Prim {
     MakeByteVector = 178,
     MakeDoubleVector = 179,
     PostEvent = 180,
+    Journal = 181,
+    JournalEntries = 182,
 }
 
 impl Prim {
@@ -851,6 +853,17 @@ const TABLE: &[(Prim, &str, Arity)] = &[
     // its next `%await-event` answers `(:posted)` at once, so a post that
     // falls between its look at its queue and its wait is not lost.
     (Prim::PostEvent, "%POST-EVENT", Arity::Exactly(0)),
+    // ---- the journals (phase 5 step G3, #209) -----------------------------
+    //
+    // A world saves itself as snapshots and, between them, journals: the
+    // definitions it installs and the commands its journalled stores run
+    // (docs/design.md, *Saving and coming back*). The journals are the
+    // host's, in its storage, so writing to one is a request, as reading a
+    // file is. `%journal` takes the kind and the entry, a line apart;
+    // `%journal-entries` the kind, and answers every entry written since the
+    // last checkpoint, each its length in characters, a colon, and itself.
+    (Prim::Journal, "%JOURNAL", Arity::Exactly(1)),
+    (Prim::JournalEntries, "%JOURNAL-ENTRIES", Arity::Exactly(1)),
 ];
 
 /// The event that wakes the command loop to run what was posted to it.
@@ -1719,7 +1732,9 @@ pub fn call_slice<'h>(
         | Prim::WriteErrorConsole
         | Prim::ReadConsole
         | Prim::Display
-        | Prim::AwaitEvent => Err(EvalError::Fault {
+        | Prim::AwaitEvent
+        | Prim::Journal
+        | Prim::JournalEntries => Err(EvalError::Fault {
             operator: name,
             detail: "asks the host for something, which only compiled code can do: \
                      the interpreter is the bootstrap evaluator and has no I/O",

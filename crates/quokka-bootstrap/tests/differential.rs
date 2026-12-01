@@ -424,7 +424,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 2920 :REPLACED 2100)".into())],
+        [Outcome::Value("(:FORMS 2973 :REPLACED 2129)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -533,7 +533,9 @@ fn definitions_keep_their_source() {
          (progn (defun in-progn-a () 1) (defun in-progn-b () 2)) \
          (mapcar (lambda (n) (not (null (quokka::find-definition n)))) '(in-progn-a in-progn-b)) \
          (function-lambda-expression #'car) \
-         (quokka::find-definition 'mapcar) \
+         (subseq (quokka::definition-text (quokka::find-definition 'mapcar)) 0 13) \
+         (quokka::definition-source (quokka::find-definition 'mapcar)) \
+         (second (function-lambda-expression #'mapcar)) \
          (defun early (x) \"Doc.\" (declare (ignorable x)) (if x (return-from early :yes)) :no) \
          (funcall (compile nil (function-lambda-expression #'early)) t) \
          (load (make-string-input-stream (concatenate 'string \";;; head\" (string #\\Return) \"
@@ -547,7 +549,15 @@ fn definitions_keep_their_source() {
          (length (quokka::definition-versions (quokka::find-definition \"DPK\" :package))) \
          (load (make-string-input-stream \"(defvar *bounded* 1) ; past the end\" 0 20)) \
          (quokka::definition-text (quokka::find-definition '*bounded* :variable)) \
-         (third (multiple-value-list (function-lambda-expression (lambda (y) y))))",
+         (third (multiple-value-list (function-lambda-expression (lambda (y) y)))) \
+         (load (make-string-input-stream \"(defun nl-a () 1)
+;; About nl-b.
+(defun nl-b () 2)\")) \
+         (list (quokka::definition-text (quokka::find-definition 'nl-a)) \
+               (quokka::definition-text (quokka::find-definition 'nl-b))) \
+         (load (make-string-input-stream \"(defun 1- (number) (- number 1)) ; mine\")) \
+         (mapcar #'quokka::definition-text \
+                 (quokka::definition-versions (quokka::find-definition '1-)))",
     );
     assert_eq!(
         out,
@@ -556,9 +566,12 @@ fn definitions_keep_their_source() {
          => \";; Doubles.\n(defun twice (x) (* 2 x))\"\n\
          => \"(defvar *dc* 0)   ; a counter\"\n=> \"(defun after () 1)\"\n\
          => #<STANDARD-METHOD DM (STRING)>\n=> :METHOD\n=> DMM\n=> (NIL :MACRO)\n\
-         => IN-PROGN-B\n=> (T T)\n=> NIL\n=> NIL\n=> EARLY\n=> :YES\n=> T\n\
+         => IN-PROGN-B\n=> (T T)\n=> NIL\n=> \"(defun mapcar\"\n\
+         => \"lisp/library/lists.lisp\"\n=> (FUNCTION LIST &REST QUOKKA::MORE)\n=> EARLY\n=> :YES\n=> T\n\
          => \";; own\r\n(defun crlf-f () 1)\"\n=> #<PACKAGE \"DPK\">\n=> #<PACKAGE \"DPK\">\n=> 1\n\
-         => T\n=> \"(defvar *bounded* 1)\"\n=> NIL\n"
+         => T\n=> \"(defvar *bounded* 1)\"\n=> NIL\n=> T\n\
+         => (\"(defun nl-a () 1)\" \";; About nl-b.\n(defun nl-b () 2)\")\n\
+         => T\n=> (\"(defun 1- (number) (- number 1))\")\n"
     );
 }
 
@@ -1818,7 +1831,18 @@ fn string_at(heap: &[u64], at: usize, object_type: u8, slots: usize) -> String {
     if object_type == quokka_vm::heap::ObjectType::PackedString as u8 {
         // Bounded by the object's size: read with the other world's layout,
         // the count word may belong to something else.
-        let count = (heap[at + 1] as usize).min(slots.saturating_sub(1) * 8);
+        let wide = heap[at + 1] & quokka_vm::heap::PACKED_WIDE != 0;
+        let raw = (heap[at + 1] & !quokka_vm::heap::PACKED_WIDE) as usize;
+        if wide {
+            let count = raw.min(slots.saturating_sub(1) * 4);
+            return (0..count)
+                .map(|i| {
+                    let code = (heap[at + 2 + i / 4] >> ((i % 4) * 16)) as u16;
+                    char::from_u32(u32::from(code)).unwrap_or('?')
+                })
+                .collect();
+        }
+        let count = raw.min(slots.saturating_sub(1) * 8);
         (0..count)
             .map(|i| char::from((heap[at + 2 + i / 8] >> ((i % 8) * 8)) as u8))
             .collect()
@@ -2841,4 +2865,60 @@ fn top_level_forms(source: &str) -> Vec<String> {
         }
     }
     forms
+}
+
+/// The journalled core of the stores library (#209 G2): a store of a
+/// `stored-class`'s instances journals each transaction as one entry of
+/// commands; a write outside a transaction is an error whose restart makes
+/// it a transaction; a transaction that does not end is undone; and the
+/// journal, replayed into an emptied store, gives the same cards.
+#[test]
+fn a_journalled_store_writes_ahead_and_replays() {
+    let out = run_compiled(
+        "(progn (setq quokka::%journal-data (lambda (text) (push text quokka::%data-journal))) :ok) \
+         (defpackage :rolodex (:use :common-lisp :quokka-stores)) \
+         (in-package :rolodex) \
+         (progn (defclass card (private-object) \
+                  ((name :initarg :name :accessor name) \
+                   (phone :initarg :phone :initform \"\" :accessor phone) \
+                   (email :initarg :email :initform \"\" :accessor email)) \
+                  (:metaclass stored-class)) :ok) \
+         (progn (defvar *cards* (make-store :private t :journalled t :name \"*CARDS*\")) :ok) \
+         (progn (store-add *cards* (make-instance 'card :name \"Ada\" :phone \"1\")) \
+                (store-add *cards* (make-instance 'card :name \"John\" :phone \"2\")) :ok) \
+         (mapcar #'name (store-items *cards*)) \
+         (with-transaction (*cards*) (setf (email (first (store-items *cards*))) \"ada@x\")) \
+         (handler-case (setf (email (first (store-items *cards*))) \"no\") \
+           (changed-outside-transaction () :refused)) \
+         (handler-bind ((changed-outside-transaction \
+                          (lambda (c) (declare (ignore c)) (invoke-restart 'journal-change)))) \
+           (setf (phone (second (store-items *cards*))) \"3\")) \
+         (handler-case (with-transaction (*cards*) \
+                         (setf (email (first (store-items *cards*))) \"lost\") (error \"boom\")) \
+           (error () :aborted)) \
+         (email (first (store-items *cards*))) \
+         (progn (store-update *cards* (second (store-items *cards*)) :email \"john@x\") :ok) \
+         (length quokka::%data-journal) \
+         (let ((texts (reverse quokka::%data-journal))) \
+           (setf (quokka::store-contents *cards*) nil) \
+           (clrhash (quokka::store-numbers *cards*)) \
+           (clrhash (quokka::store-objects *cards*)) \
+           (replay-data-journal texts) \
+           (mapcar (lambda (c) (list (name c) (phone c) (email c))) (store-items *cards*)))",
+    );
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines[6], "=> (\"Ada\" \"John\")", "{out}");
+    assert_eq!(lines[7], "=> \"ada@x\"", "{out}");
+    assert_eq!(lines[8], "=> :REFUSED", "{out}");
+    assert_eq!(lines[9], "=> \"3\"", "{out}");
+    assert_eq!(lines[10], "=> :ABORTED", "{out}");
+    assert_eq!(
+        lines[11], "=> \"ada@x\"",
+        "the aborted change was undone: {out}"
+    );
+    assert_eq!(lines[13], "=> 5", "one entry a transaction: {out}");
+    assert_eq!(
+        lines[14], "=> ((\"Ada\" \"1\" \"ada@x\") (\"John\" \"3\" \"john@x\"))",
+        "{out}"
+    );
 }

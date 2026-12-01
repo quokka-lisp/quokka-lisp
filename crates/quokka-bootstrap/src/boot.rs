@@ -253,6 +253,14 @@ pub const LIBRARY: &[(&str, &str)] = &[
         include_str!("../../../lisp/library/inspector.lisp"),
     ),
     (
+        "stores.lisp",
+        include_str!("../../../lisp/library/stores.lisp"),
+    ),
+    (
+        "journals.lisp",
+        include_str!("../../../lisp/library/journals.lisp"),
+    ),
+    (
         "rebuild.lisp",
         include_str!("../../../lisp/library/rebuild.lisp"),
     ),
@@ -638,6 +646,10 @@ pub struct Built {
     pub forms: usize,
 }
 
+/// The symbol the cold build hands the system's source files to the world
+/// under, `(name . text)` in load order, for `%record-system-definitions`.
+const SYSTEM_SOURCES: &str = "%SYSTEM-SOURCES";
+
 /// Build a world in which **everything is compiled**: the prelude, its
 /// macros, and the compiler itself (#33).
 ///
@@ -655,7 +667,9 @@ pub struct Built {
 ///    means a top-level form only calls what earlier forms have replaced.
 /// 4. **The library**: the tier-1 Lisp, compiled and run by the compiler
 ///    pass 2 installed — the first code this world compiles for itself.
-/// 5. **Prove it**: collect, then scan the heap. Any closure or macro whose
+/// 5. **The system's definitions**: every system file's text handed to the
+///    world, which records each definition with its text (#151).
+/// 6. **Prove it**: collect, then scan the heap. Any closure or macro whose
 ///    body is not compiled code is a build failure naming who holds it.
 ///
 /// Two passes rather than one because the compiler is itself interpreted Lisp
@@ -750,6 +764,82 @@ pub fn build_image(heap: &mut quokka_vm::heap::Heap) -> Result<Built, BootError>
         if let Some(e) = failure {
             return Err(e);
         }
+    }
+
+    // The system's definitions keep their text (#151). Every system file,
+    // named as the warm rebuild names it, is read again here, natively,
+    // noting where each form begins and ends, and handed to the world as
+    // `(name text . ((form start . end) ...))`; the world records each
+    // definition's text from those places. Reading the files in the world,
+    // with the Lisp reader, would add 15 seconds to every build. Every
+    // symbol these forms name was made when the file was first read, so
+    // reading again makes none.
+    let read_again = heap.mutate(|mc| -> Result<(), crate::reader::ReadError> {
+        let mut sources = Value::NIL;
+        let mut files: Vec<(String, &str)> = vec![("lisp/prelude.lisp".to_string(), PRELUDE)];
+        files.extend(
+            COMPILER
+                .iter()
+                .map(|(n, t)| (format!("lisp/compiler/{n}"), *t)),
+        );
+        files.extend(
+            LIBRARY
+                .iter()
+                .map(|(n, t)| (format!("lisp/library/{n}"), *t)),
+        );
+        for (name, text) in files.into_iter().rev() {
+            let chars = crate::reader::Reader::chars_of(text);
+            let mut reader = crate::reader::Reader::new(&chars);
+            let mut spans = Vec::new();
+            loop {
+                let start = reader.position();
+                match reader.read(mc)? {
+                    None => break,
+                    Some(form) => spans.push((form, start, reader.position())),
+                }
+            }
+            let mut forms = Value::NIL;
+            for (form, start, end) in spans.into_iter().rev() {
+                // A source file's offsets are far below a fixnum's limit.
+                let at = |n: usize| Value::fixnum(n as i64).unwrap_or(Value::NIL);
+                let place = mc.cons(at(start), at(end));
+                let span = mc.cons(form, place);
+                forms = mc.cons(span, forms);
+            }
+            let name = mc.alloc_constant_string(&name);
+            // Packed, eight characters a word: the sources are 1.3 MB.
+            let text = mc.alloc_constant_string(text);
+            let rest = mc.cons(text, forms);
+            let source = mc.cons(name, rest);
+            sources = mc.cons(source, sources);
+        }
+        let symbol = mc.intern(SYSTEM_SOURCES);
+        mc.set_slot(symbol, symbol::VALUE, sources);
+        Ok(())
+    });
+    read_again.map_err(BootError::Read)?;
+    let mut failure = None;
+    let recorded = crate::boot::compile_and_run_forms(
+        heap,
+        "(progn (%record-system-definitions %system-sources) (setq %system-sources nil))",
+        BOOT_BUDGET * 20,
+        2_000,
+        &mut host,
+        |_mc, outcome| match outcome {
+            Ok(_) => true,
+            Err(error) => {
+                failure = Some(BootError::Library {
+                    file: "definitions.lisp",
+                    form: 0,
+                    error,
+                });
+                false
+            }
+        },
+    );
+    recorded.map_err(BootError::Read)?;
+    if let Some(e) = failure {
+        return Err(e);
     }
 
     // Leave nothing of the build behind, and then look.

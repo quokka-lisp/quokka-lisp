@@ -1091,7 +1091,7 @@ Greenwich time unless a zone is given, `get-internal-real-time` (ms,
 `internal-time-units-per-second` 1000), `time`. **`documentation`**
 (`documentation.lisp`) reads `(setf documentation)`'s table, then the
 recorded definition's form, then the CLOS object's slot; the system's own
-definitions are not recorded, so `car` has none until #151. `y-or-n-p`,
+definitions were not recorded then; since G4 (#151) they are. `y-or-n-p`,
 `yes-or-no-p` on `*query-io*`. The build's Rust reader has **no `#x`
 syntax**: write library constants in decimal. **Before naming a `%`
 helper, search `lisp/`**: step C hit two clashes (`%stream-column`,
@@ -1183,7 +1183,7 @@ CSS has no colours of its own but fallbacks for its chrome (`--q-page` …);
 `renderer.js`'s `applyTheme` writes variables and classes; a record property
 the theme has a role for gets `q-role-NAME`. `:focus` puts an editor's caret
 where `:start`/`:end` say.
-Rebuild `(:FORMS 2920 :REPLACED 2100)`.
+Rebuild `(:FORMS 2964 :REPLACED 2124)`.
 **#169, first round** (book chapter 111): measure Lisp changes with the step
 benchmark and the machine with `sample` (macOS) on `quokka` running a loop.
 **The release profile is `opt-level = 3`** (was `"s"`; wasm 299 → 354 KB).
@@ -1229,6 +1229,61 @@ nil while no other method exists, and then nothing is asked**. Constructors
 and accessor effective methods only for plain classes; `%shared-initialize`
 writes through the protocol otherwise. The four are in `%epoch-functions`
 (compared with `equal`, for the setf name).
+**G2, the journalled core of stores, is done** (book chapter 113):
+`lisp/library/stores.lisp` (after `inspector.lisp`), package
+**`QUOKKA-STORES`**: `stored-class` (its `(setf slot-value-using-class)`
+`:around` notes writes in the open transaction, or signals
+`changed-outside-transaction` with restarts `journal-change` and
+`change-unjournalled`), `make-store` (`:journalled :private :name`),
+`store-add`, `store-remove`, `store-items`, `store-update`,
+`with-transaction` (undone if it does not end normally), `replay-data-journal`.
+Entries are text, `(:transaction store (:add n class (slot value)...) (:set n
+slot value) (:remove n))`, stores and objects by number; they go to
+`%journal-data`, a function. `%replaying` true means a write is the
+journal's own.
+**G3, the journals and the page's worlds, is done** (book chapter 114): host
+requests **`%journal`** (kind and entry a line apart) and
+**`%journal-entries`** (answer: each entry as its length, a colon and itself,
+`host::encode_entries`); `Host::journal`/`journal_entries` default to
+nothing; the browser host keeps them (`Quokka::set_journal`, `take_journal`).
+`lisp/library/journals.lisp` (after `stores.lisp`): every entry has a
+sequence number (`%journal-sequence`, in the snapshot), and
+**`%replay-journals`**, called by `%run-environment` before the surface is
+shown, merges both journals by it and skips what the snapshot holds. The
+listener binds `%journalling-definitions` (its `defvar` is in
+`definitions.lisp`, which loads first) and journals each form whose operator
+is in `%journalled-operators`. **The page** (`index.html`): worlds in OPFS
+(`worlds/<id>/meta.json`, `snapshot-a.qi`/`snapshot-b.qi`, two journals),
+journals appended as taken, a checkpoint 1.5 s after the world goes idle
+(save, load back to verify, switch `meta.current`, trim the journals by
+what was taken before the save), the last world reopened on load, a start
+page at `?worlds`; a `#form` address runs in a new world kept nowhere.
+**G4, the system's definitions keep their text, is done, and with it step
+G** (#151, book chapter 115): both builds note `(form start . end)` as they
+read each system file (the cold build reads again natively in
+`build_image`, handing `%system-sources` over; `%for-each-form` returns
+them in the rebuild), and `%record-system-definitions` records each
+defining form's text, form nil, number 0, **in `%system-definitions`, a
+table of their own** (`find-definition` looks there second; a person's
+redefinition keeps the system's as its first version; nothing that walks
+the person's definitions walks them); **`definition-form` reads a
+system definition's form back from its text** (the slot reader is
+`%definition-form`). A world 3.1 → 5.1 MB. **A packed string may be two
+bytes a character** (`heap::PACKED_WIDE` in the count word, for constants
+below U+10000; 0 still means one byte, so the image format is unchanged).
+`read` takes the newline after a top-level form, as SBCL's does, so
+`%trailing-comment-end` stops when the character before END is a newline
+(a definition kept the next one's comment). **The rebuild empties
+`%constructors`, `%method-initargs-cache` and `%plain-class-cache` at its
+end**: recording makes instances, and a one-entry `eq` table keyed by a
+class lies where its address says (C2 ≠ C3). `%method-initargs-cache`
+drops entries of older epochs on a miss (it grew a generation at a time).
+Since the stores library has a slot-protocol method, `%slot-dispatch-anywhere`
+is true in every world: **the slot functions compare the instance's wrapper
+with `%plain-wrapper`** (the last found plain, forgotten by
+`%note-slot-protocol`) before asking, and `%slot-dispatching-p` finds the
+metaclass from the wrappers; a slot access is 13 steps dearer than at G1.
+Rebuild `(:FORMS 2973 :REPLACED 2129)`.
 Phase 2's scope was
 **all of tier 1** (Carsten's call): the phase ends when tier 1 is complete and
 measured *and* the compiled compiler reproduces itself byte for byte. The

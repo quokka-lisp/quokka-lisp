@@ -45,6 +45,19 @@
       /* Layout (decision 8): splits are flexible boxes, weights their flex. */
       .q-split { display: flex; gap: 8px; min-width: 0; min-height: 0; }
       .q-split.q-vertical { flex-direction: column; }
+      /* The start page (#209): the worlds kept in this browser. */
+      .start { max-width: 720px; margin: 24px auto; padding: 0 16px; }
+      .start h1 { font-size: 20px; font-weight: 600; }
+      .start .note { color: var(--q-dim); font-size: 13px; }
+      .start .warn { color: #a32d2d; }
+      .start .actions { display: flex; gap: 8px; margin: 12px 0; }
+      .start .upload { font-size: 14px; color: var(--q-accent); border: 1px solid var(--q-rule);
+                       border-radius: 4px; padding: 0 8px; cursor: pointer; }
+      .start ul { list-style: none; padding: 0; }
+      .start li { display: flex; gap: 8px; align-items: center; padding: 8px 0;
+                  border-bottom: 1px solid var(--q-rule); flex-wrap: wrap; }
+      .start .name { font-weight: 600; }
+      .start .meta { flex: 1; color: var(--q-dim); font-size: 12px; }
       /* A tile: its frame, drawn by the world (#206), then the viewer. */
       .q-tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; outline: none;
                 background: var(--q-surface); border: 1px solid var(--q-rule); border-radius: 8px; }
@@ -105,16 +118,27 @@
       <img src="favicon-32x32.png" alt="" />Quokka
       <span id="status"></span>
       <span class="space"></span>
+      <button type="button" id="worlds" title="Your worlds">Worlds</button>
       <button type="button" id="stop" disabled title="Stop the running form (Cmd-.)">Stop</button>
-      <button type="button" id="save">Save world</button>
+      <button type="button" id="save" title="Download this world as a file">Download</button>
     </div>
     <div id="surface"></div>
     <div id="console"></div>
     <script type="module">
-      // The page is a host (crates/quokka-vm/src/host.rs): it owns the clock
-      // and the screen. It fetches the world, starts the environment's
-      // command loop, runs slices while the world has work, hands what the
-      // world displayed to the renderer, and posts what the person does.
+      // The page is a host (crates/quokka-vm/src/host.rs): it owns the clock,
+      // the screen and the storage. It opens a world, starts the
+      // environment's command loop, runs slices while the world has work,
+      // hands what the world displayed to the renderer, and posts what the
+      // person does.
+      //
+      // A world saves itself (docs/design.md, *Saving and coming back*;
+      // #209): the page keeps each world in the Origin Private File System,
+      // as a snapshot and two journals. The world writes journal entries as
+      // it installs definitions and runs store transactions, and the page
+      // appends them at once; when the world has been idle a moment the page
+      // takes a snapshot, loads it back to check it, makes it the current
+      // one, and only then trims the journals: a checkpoint. Opening a world
+      // loads its snapshot and the world replays the journals written since.
       // The dev console that was here is console.html.
       import init, { Quokka } from "./pkg/quokka_wasm.js";
       import { View } from "./renderer.js";
@@ -124,20 +148,238 @@
       const status = document.getElementById("status");
       const stop = document.getElementById("stop");
       const save = document.getElementById("save");
+      const worldsButton = document.getElementById("worlds");
 
       await init();
 
-      let vm;
-      try {
+      // ---- storage ----------------------------------------------------------
+      //
+      // worlds/<id>/meta.json        {name, current: "a" | "b", opened, size}
+      // worlds/<id>/snapshot-a.qi, snapshot-b.qi   the current one and the last
+      // worlds/<id>/definitions.journal, data.journal   entries since the
+      //                                 current snapshot, each its length, a
+      //                                 colon and itself (`%journal-entries`)
+
+      // A form in the address runs in a new world kept nowhere, so the page
+      // does not open storage for it. Headless Chrome's virtual time does not
+      // wait for storage, and the smoke test's page never started.
+      const formInAddress = location.hash.length > 1;
+      let root = null;
+      if (!formInAddress) {
+        try {
+          root = await (await navigator.storage.getDirectory())
+            .getDirectoryHandle("worlds", { create: true });
+        } catch (error) {
+          console.warn("no storage for worlds: they will not be kept", error);
+        }
+      }
+      // A browser may evict a site's storage under pressure unless the page
+      // asks to keep it (design.md, *Saving and coming back*). The answer is
+      // the browser's to give; a world is kept either way until it is evicted.
+      if (root && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+      const readText = async (dir, name) => {
+        try { return await (await (await dir.getFileHandle(name)).getFile()).text(); }
+        catch { return null; }
+      };
+      const readBytes = async (dir, name) =>
+        new Uint8Array(await (await (await dir.getFileHandle(name)).getFile()).arrayBuffer());
+      const write = async (dir, name, data) => {
+        const handle = await dir.getFileHandle(name, { create: true });
+        const writable = await handle.createWritable();
+        await writable.write(data);
+        await writable.close();
+      };
+
+      async function listWorlds() {
+        const worlds = [];
+        if (!root) return worlds;
+        for await (const [id, dir] of root.entries()) {
+          if (dir.kind !== "directory") continue;
+          const meta = JSON.parse((await readText(dir, "meta.json")) ?? "null");
+          if (meta) worlds.push({ id, dir, meta });
+        }
+        return worlds.sort((a, b) => (b.meta.opened ?? 0) - (a.meta.opened ?? 0));
+      }
+
+      // A new world in storage, from the bytes of an image.
+      async function createWorld(name, bytes) {
+        const id = `w${Date.now()}`;
+        const dir = await root.getDirectoryHandle(id, { create: true });
+        await write(dir, "snapshot-a.qi", bytes);
+        await write(dir, "definitions.journal", "");
+        await write(dir, "data.journal", "");
+        const meta = { name, current: "a", opened: Date.now(), size: bytes.length };
+        await write(dir, "meta.json", JSON.stringify(meta));
+        return { id, dir, meta };
+      }
+
+      const freshImage = async () => {
         const response = await fetch("./world.qi");
         if (!response.ok) throw new Error(`world.qi: ${response.status}`);
-        vm = new Quokka(new Uint8Array(await response.arrayBuffer()));
-      } catch (error) {
-        surface.textContent = `No world: ${error}. Build one with: ` +
-          "cargo run --release -p quokka -- build crates/quokka-wasm/www/world.qi";
-        throw error;
+        return new Uint8Array(await response.arrayBuffer());
+      };
+
+      // ---- the start page ---------------------------------------------------
+
+      async function startPage(message = "") {
+        surface.replaceChildren();
+        const page = document.createElement("div");
+        page.className = "start";
+        const worlds = await listWorlds();
+        const size = (n) => `${(n / 1048576).toFixed(1)} MB`;
+        const when = (t) => (t ? new Date(t).toLocaleString() : "");
+        page.innerHTML = `<h1>Your worlds</h1>
+          ${message ? `<p class="warn"></p>` : ""}
+          <p class="note">A world saves itself as you work. A change to Quokka's
+          image format may make an older world impossible to open: download a
+          world to keep a copy.</p>
+          <div class="actions"><button type="button" class="new">New world</button>
+          <label class="upload"><input type="file" accept=".qi" hidden />Upload…</label></div>
+          <ul></ul>`;
+        if (message) page.querySelector(".warn").textContent = message;
+        const list = page.querySelector("ul");
+        for (const world of worlds) {
+          const item = document.createElement("li");
+          item.innerHTML = `<span class="name"></span><span class="meta"></span>
+            <button type="button" class="open">Open</button>
+            <button type="button" class="download">Download</button>
+            <button type="button" class="delete">Delete</button>`;
+          item.querySelector(".name").textContent = world.meta.name;
+          item.querySelector(".meta").textContent =
+            `${size(world.meta.size ?? 0)} · last opened ${when(world.meta.opened)}`;
+          item.querySelector(".open").onclick = () => openWorld(world);
+          item.querySelector(".download").onclick = async () =>
+            download(await readBytes(world.dir, `snapshot-${world.meta.current}.qi`), world.meta.name);
+          item.querySelector(".delete").onclick = async () => {
+            if (!confirm(`Delete ${world.meta.name}? It cannot be brought back.`)) return;
+            await root.removeEntry(world.id, { recursive: true });
+            startPage();
+          };
+          list.append(item);
+        }
+        page.querySelector(".new").onclick = async () => {
+          const world = await createWorld(`World ${worlds.length + 1}`, await freshImage());
+          openWorld(world);
+        };
+        page.querySelector("input").onchange = async (event) => {
+          const file = event.target.files[0];
+          if (!file) return;
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          try {
+            new Quokka(bytes);
+          } catch (error) {
+            return startPage(`${file.name} is not a world this Quokka can open: ${error}`);
+          }
+          await createWorld(file.name.replace(/\.qi$/, ""), bytes);
+          startPage();
+        };
+        surface.append(page);
+        status.textContent = "";
       }
-      status.textContent = vm.banner();
+
+      function download(bytes, name) {
+        const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+        const link = Object.assign(document.createElement("a"), { href: url, download: `${name}.qi` });
+        link.click();
+        URL.revokeObjectURL(url);
+      }
+
+      // ---- running a world --------------------------------------------------
+
+      let vm = null;
+      let world = null;        // the stored world open now, or null for one kept nowhere
+      let journal = { definitions: [], data: [] };   // encoded entries since the snapshot
+      let dirty = false;       // changed since the last snapshot?
+
+      // Take the entries the world wrote and append them to the stored
+      // journals at once: a crash a second later loses nothing.
+      let journalWrite = Promise.resolve();
+      function keepJournals() {
+        if (!vm) return;
+        let changed = false;
+        for (const kind of ["definitions", "data"]) {
+          const text = vm.take_journal(kind);
+          if (text) {
+            journal[kind].push(text);
+            changed = true;
+          }
+        }
+        if (changed) {
+          dirty = true;
+          if (world) {
+            const kept = { definitions: journal.definitions.join(""), data: journal.data.join("") };
+            const dir = world.dir;
+            journalWrite = journalWrite.then(async () => {
+              await write(dir, "definitions.journal", kept.definitions);
+              await write(dir, "data.journal", kept.data);
+            });
+          }
+        }
+      }
+
+      // A checkpoint, when the world has been idle a moment: snapshot,
+      // check it by loading it back, switch to it, and only then drop the
+      // journal entries it holds. A failure before the switch leaves the
+      // old snapshot and the whole journal; after it, the world skips the
+      // entries it already holds when it replays (#209).
+      let checkpointTimer = null;
+      let checkpointing = false;
+      function scheduleCheckpoint() {
+        if (!world || !dirty || failed) return;
+        clearTimeout(checkpointTimer);
+        checkpointTimer = setTimeout(checkpoint, 1500);
+      }
+      async function checkpoint() {
+        if (!world || !dirty || failed || checkpointing) return;
+        if (pumping) return scheduleCheckpoint();
+        checkpointing = true;
+        try {
+          keepJournals();
+          const cut = { definitions: journal.definitions.length, data: journal.data.length };
+          const bytes = vm.save();
+          dirty = false;
+          new Quokka(bytes);   // loads and verifies the heap, or throws
+          const next = world.meta.current === "a" ? "b" : "a";
+          await journalWrite;
+          await write(world.dir, `snapshot-${next}.qi`, bytes);
+          world.meta = { ...world.meta, current: next, size: bytes.length };
+          await write(world.dir, "meta.json", JSON.stringify(world.meta));
+          for (const kind of ["definitions", "data"]) journal[kind] = journal[kind].slice(cut[kind]);
+          const kept = { definitions: journal.definitions.join(""), data: journal.data.join("") };
+          await write(world.dir, "definitions.journal", kept.definitions);
+          await write(world.dir, "data.journal", kept.data);
+        } catch (error) {
+          console.error("the checkpoint failed; the last one stands", error);
+          dirty = true;
+        } finally {
+          checkpointing = false;
+        }
+      }
+
+      // Open a stored world: its snapshot, and the journals since it, which
+      // the world replays as it starts.
+      async function openWorld(stored) {
+        let bytes, machine;
+        try {
+          bytes = await readBytes(stored.dir, `snapshot-${stored.meta.current}.qi`);
+          machine = new Quokka(bytes);
+        } catch (error) {
+          return startPage(`${stored.meta.name} cannot be opened by this Quokka: ${error}`);
+        }
+        world = stored;
+        journal = {
+          definitions: [(await readText(stored.dir, "definitions.journal")) ?? ""].filter(Boolean),
+          data: [(await readText(stored.dir, "data.journal")) ?? ""].filter(Boolean),
+        };
+        machine.set_journal("definitions", journal.definitions.join(""));
+        machine.set_journal("data", journal.data.join(""));
+        world.meta = { ...world.meta, opened: Date.now() };
+        await write(world.dir, "meta.json", JSON.stringify(world.meta));
+        try { localStorage.setItem("quokka.world", world.id); } catch {}
+        try { navigator.storage.persist(); } catch {}
+        run(machine, world.meta.name);
+      }
 
       // How long a slice may hold the page: about half a frame at 60 Hz. The
       // budget is in steps, not milliseconds (docs/design.md, "Slices"), and
@@ -146,18 +388,33 @@
       let steps = 20000;
       let pumping = false;
       let failed = false;
+      let view = null;
 
-      const view = new View(surface, (event) => {
-        vm.post_event(event);
+      function run(machine, name) {
+        vm = machine;
+        surface.replaceChildren();
+        status.textContent = `${vm.banner()}${name ? ` · ${name}` : ""}`;
+        view = new View(surface, (event) => {
+          vm.post_event(event);
+          dirty = true;
+          pump();
+        });
+        window.quokka = { vm, view };
+        try {
+          vm.start("%RUN-ENVIRONMENT");
+        } catch (error) {
+          surface.textContent = `The world has no environment: ${error}`;
+          throw error;
+        }
         pump();
-      });
-      window.quokka = { vm, view };
+      }
 
       const fail = (error) => {
         failed = true;
         console.error(error);
         consoleOut.textContent += "\nQuokka's machine failed, which is a bug in Quokka and not in " +
-          "your program. The browser's console has the details.\n";
+          "your program. The browser's console has the details." +
+          (world ? " Reload the page to open the world as it was at its last checkpoint.\n" : "\n");
         stop.disabled = true;
       };
 
@@ -203,6 +460,7 @@
         // The strip keeps the end of what was written: a thread that
         // prints for ever must not grow the page for ever (#195).
         if (output) consoleOut.textContent = (consoleOut.textContent + output).slice(-20000);
+        keepJournals();
         stop.disabled = !more;
         if (more) {
           const scale = Math.min(2, Math.max(0.5, TARGET_MS / Math.max(took, 0.1)));
@@ -214,6 +472,7 @@
           // due (#147). The world has no clock; the page's is the time.
           const wait = vm.next_timer();
           if (wait >= 0) setTimeout(pump, wait);
+          scheduleCheckpoint();
           idle();
         }
       }
@@ -221,6 +480,7 @@
       // Stop a form that will not end: the environment starts again and
       // redraws from its records (docs/display.md, decision 6).
       const interrupt = () => {
+        if (!vm) return;
         vm.interrupt();
         pump();
       };
@@ -233,24 +493,29 @@
       });
 
       save.addEventListener("click", () => {
+        if (!vm) return;
         let bytes;
         try {
           bytes = vm.save();
         } catch (error) {
-          // After the machine itself failed the instance cannot be used;
-          // the dev console (console.html) keeps a snapshot for this case.
-          consoleOut.textContent += "\nThe world cannot be saved after the machine failed.\n";
+          // After the machine itself failed the instance cannot be used.
+          consoleOut.textContent += "\nThe world cannot be saved after the machine failed" +
+            (world ? "; its last checkpoint is in your worlds.\n" : ".\n");
           return;
         }
-        const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
-        const link = Object.assign(document.createElement("a"), { href: url, download: "world.qi" });
-        link.click();
-        URL.revokeObjectURL(url);
+        download(bytes, world ? world.meta.name : "world");
+      });
+
+      worldsButton.addEventListener("click", async () => {
+        if (world && dirty) await checkpoint();
+        location.search = "?worlds";
       });
 
       // A form after `#` in the address is typed into the listener and
       // run, as a person would: index.html#(+ 1 2). How CI drives the page
-      // in a headless browser, which has no keyboard.
+      // in a headless browser, which has no keyboard. Only ever in a new
+      // world kept nowhere: a crafted link must never act on a person's own
+      // world (#145).
       let typed = location.hash.length <= 1;
       function idle() {
         if (typed) return;
@@ -267,12 +532,28 @@
         editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter" }));
       }
 
+      // ---- which world ------------------------------------------------------
+
       try {
-        vm.start("%RUN-ENVIRONMENT");
+        if (formInAddress || !root) {
+          run(new Quokka(await freshImage()), formInAddress ? "not kept" : "not kept: no storage");
+        } else if (new URLSearchParams(location.search).has("worlds")) {
+          await startPage();
+        } else {
+          const worlds = await listWorlds();
+          let last = null;
+          try { last = localStorage.getItem("quokka.world"); } catch {}
+          const chosen = worlds.find((w) => w.id === last);
+          if (chosen) await openWorld(chosen);
+          else if (worlds.length === 0) await openWorld(await createWorld("World 1", await freshImage()));
+          else await startPage();
+        }
       } catch (error) {
-        surface.textContent = `The world has no environment: ${error}`;
+        surface.textContent = `No world: ${error}. Build one with: ` +
+          "cargo run --release -p quokka -- build crates/quokka-wasm/www/world.qi";
         throw error;
       }
-      pump();
+
+      window.addEventListener("pagehide", () => { keepJournals(); });
     </script>
   </body>

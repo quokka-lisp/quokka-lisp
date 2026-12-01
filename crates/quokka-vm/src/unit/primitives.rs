@@ -214,7 +214,9 @@ fn the_table_order_is_pinned() {
             "%CURRENT-TIME",
             "%MAKE-BYTE-VECTOR",
             "%MAKE-DOUBLE-VECTOR",
-            "%POST-EVENT"
+            "%POST-EVENT",
+            "%JOURNAL",
+            "%JOURNAL-ENTRIES"
         ]
     );
 }

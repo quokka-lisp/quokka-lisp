@@ -56,6 +56,7 @@
     "lisp/library/ui-drawing.lisp" "lisp/library/ui-presentations.lisp"
     "lisp/library/ui-commands.lisp"
     "lisp/library/listener.lisp" "lisp/library/inspector.lisp"
+    "lisp/library/stores.lisp" "lisp/library/journals.lisp"
     "lisp/library/rebuild.lisp" "lisp/library/packages.lisp"))
 
 ;;; `(%rebuild-world)` — rebuild every function from source, and say how many
@@ -70,43 +71,65 @@
         (%recording-definitions nil)
         (old (%current-definitions))
         (defined nil)
-        (forms 0))
+        (forms 0)
+        ;; Each file read, as `(name text . forms)`, for its definitions.
+        (sources nil))
     ;; Pass 1: compile the prelude and the compiler, installing nothing.
     (let ((compiled nil))
-      (%for-each-form (cons %prelude-file %compiler-files)
-                      (lambda (form)
-                        (setq defined (%note-definition form defined))
-                        (setq compiled (cons (compile-form form) compiled))))
+      (setq sources
+            (%for-each-form (cons %prelude-file %compiler-files)
+                            (lambda (form)
+                              (setq defined (%note-definition form defined))
+                              (setq compiled (cons (compile-form form) compiled)))))
       ;; Pass 2: install them, in file order.
       (%run-in-order (reverse compiled))
       (setq forms (length compiled)))
     ;; The library, by the compiler just installed: each form compiled and run
     ;; before the next is read, as `load` does.
-    (%for-each-form %library-files
-                    (lambda (form)
-                      (setq defined (%note-definition form defined))
-                      (setq forms (+ forms 1))
-                      (eval form)))
+    (setq sources
+          (append sources
+                  (%for-each-form %library-files
+                                  (lambda (form)
+                                    (setq defined (%note-definition form defined))
+                                    (setq forms (+ forms 1))
+                                    (eval form)))))
     ;; `defvar` does not reassign, so the current readtable still holds the
     ;; old generation's reader macros. A rebuilt world starts with the
     ;; standard one, which the reloaded `reader.lisp` filled with new ones.
     (setq *readtable* (copy-readtable %standard-readtable))
+    ;; The system's definitions with their text, from where each form was
+    ;; read, as the cold build records them (#151).
+    (%record-system-definitions sources)
+    ;; Recording made `definition`s, which filled three caches keyed by the
+    ;; class's address: where its one entry lies depends on that address,
+    ;; and nothing the rebuild leaves may (step 7 of #124). They are memos,
+    ;; refilled on first use.
+    (clrhash %constructors)
+    (clrhash %method-initargs-cache)
+    (clrhash %plain-class-cache)
     (%check-replaced defined old)
     (list :forms forms :replaced (length defined))))
 
 ;;; Call FUNCTION on every form of every file in FILES, in order, each read
-;;; with the Lisp reader after the previous form has been dealt with.
+;;; with the Lisp reader after the previous form has been dealt with. The
+;;; value lists each file as `(name text . forms)`, each form as `(form
+;;; start . end)`, where it was read, for `%record-system-definitions`.
 (defun %for-each-form (files function)
   (if files
-      (progn (%for-each-form-of (make-string-input-stream (%read-source (car files))) function)
-             (%for-each-form (cdr files) function))))
+      (let* ((text (%read-source (car files)))
+             (forms (%for-each-form-of (make-string-input-stream text) function nil)))
+        (cons (cons (car files) (cons text forms))
+              (%for-each-form (cdr files) function)))
+      nil))
 
-(defun %for-each-form-of (stream function)
-  (let ((form (read stream nil %end-of-input)))
+(defun %for-each-form-of (stream function forms)
+  (let* ((start (%string-input-stream-position stream))
+         (form (read stream nil %end-of-input)))
     (if (eq form %end-of-input)
-        nil
-        (progn (funcall function form)
-               (%for-each-form-of stream function)))))
+        (nreverse forms)
+        (let ((end (%string-input-stream-position stream)))
+          (funcall function form)
+          (%for-each-form-of stream function (cons (cons form (cons start end)) forms))))))
 
 (defun %run-in-order (functions)
   (if functions
@@ -138,7 +161,8 @@
     (%note-functions (%package-externals %common-lisp-package) table)
     (%note-functions (%package-internals %quokka-package) table)
     (dolist (package (list %quokka-mop-package %quokka-debug-package %quokka-thread-package
-                           %quokka-gray-package %quokka-ui-package %quokka-env-package))
+                           %quokka-gray-package %quokka-ui-package %quokka-env-package
+                           %quokka-stores-package))
       (%note-functions (%package-externals package) table)
       (%note-functions (%package-internals package) table))
     table))
