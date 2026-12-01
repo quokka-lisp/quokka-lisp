@@ -198,7 +198,62 @@ the text area without a round trip for every move of the caret (#202).
   console did; a link can run code in a fresh world, which cannot read
   files and keeps nothing.
 
-### 6. The command loop is the main process; input is read by nested loops
+### 6. The command loop is the main process, and owns the records
+
+*Revised in phase 5 step D (#148, #149), 28 Nov 2026; what phase 4 built
+follows the revision, for the record.*
+
+**Records belong to the command loop.** Only the main process, which runs
+the command loop, creates, changes or removes output records and flushes the
+display. Any other process that wants something on the screen *posts* a
+thunk: `(post-to-command-loop thunk)` queues it and wakes the command loop,
+which runs it between events, followed by redisplay, as it runs a command;
+`(call-in-command-loop thunk)` posts and waits for its values. Viewer code
+holds no lock. This is the rule of CLIM's event queue and of most toolkits
+(Swing's `invokeLater` and `invokeAndWait`). We rejected one lock around
+every record operation and every flush, which every operation would pay
+for, and under which a viewer could still see another process's half-made
+change. The review measured what the old way lost: a thread queueing 3,000
+notes while the main process flushed lost a few hundred of them between
+`(reverse %display-queue)` and `(setq %display-queue nil)`.
+
+Waking the command loop needs the machine, since it waits on the host for
+`%await-event`: `%post-event` answers that request with the event
+`(:posted)`, or, when the command loop is not waiting, marks it so that its
+next `%await-event` answers `(:posted)` at once, and a post that falls
+between its look at its queue and its wait is not lost (the permit of #147
+again). The command loop runs everything posted before it waits.
+Identities of records are taken with an atomic compare-and-swap, so a
+process may build records detached, as a drawing is built, and post only
+the attaching.
+
+**A listener form runs in a thread of its own** (#148). Enter starts one
+for the entry. Its standard streams are a listener stream that keeps what
+the thread writes and hands it to the command loop every `%lines-a-flush`
+lines, or when the thread reads, shows values, flushes or ends; that reads
+the lines entered in the entry, the thread parked until `%enter-line` wakes
+it; and through which the debugger talks. Values, the new `*package*` and
+the end of the run are posted. So the command loop always turns: other
+viewers redraw while a form computes, and an error opens the debugger in
+the form's thread, at its `0]` prompt in the entry, while the screen goes
+on. A thread's `*standard-output*` is the host console unless it is given a
+stream that posts, as the listener's form threads are.
+
+**Events the page sends** besides `:edit` and `:key`: `(:key-down ...)` and
+`(:key-up ...)` for a viewer made with `:raw-keys t`, which its record says
+to the page, every key going down and up, unless an editor in it has the
+focus; `(:pointer :target id :action :down|:up :x x :y y :button b)` for a
+press or release over a record, in the drawing's own units inside a picture
+and in pixels from the record's corner elsewhere; and `(:frame :seconds s)`
+at every animation frame while a viewer whose display time is
+`:every-frame` is on the page, which its record also says. A frame calls
+`viewer-tick` on each such viewer and draws it again. Two frames the world
+has not taken become one, their seconds added. Pointer motion, and the
+fall-through of an unused raw key to the viewer's command keys, wait for
+the commands of step E.
+
+#### As phase 4 built it
+
 
 The environment's top level is a **command loop** running in the main
 process: wait for an event, give it to the viewer it is for, run what it asks,

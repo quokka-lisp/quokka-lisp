@@ -22,6 +22,19 @@
 
 (defvar %record-count 0)
 
+;;; The next identity, taken atomically (#149): a listener form's process
+;;; builds a drawing's records while the command loop makes its own, and a
+;;; read and a write of `%record-count` could be interleaved. Begun at the
+;;; old count, so a rebuilt world goes on counting.
+(defvar %record-counter (vector %record-count))
+
+(defun %next-record-id ()
+  (let* ((old (aref %record-counter 0))
+         (new (+ old 1)))
+    (if (eq old (%compare-and-swap-svref %record-counter 0 old new))
+        new
+        (%next-record-id))))
+
 ;;; Every record has an identity, a parent once it is in a tree, properties
 ;;; the renderer is told (its style and ink, an editor's keys), an optional
 ;;; key that redisplay matches records by (`ui-viewers.lisp`), and the
@@ -39,7 +52,7 @@
    (%noted :initform nil :accessor %record-noted)))
 
 (defmethod initialize-instance :after ((record output-record) &key)
-  (setf (slot-value record 'id) (setq %record-count (+ %record-count 1)))
+  (setf (slot-value record 'id) (%next-record-id))
   (unless (record-drawn-by record)
     (setf (record-drawn-by record) (%drawing-function))))
 

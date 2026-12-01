@@ -386,6 +386,32 @@ pub(crate) fn withdraw<'h>(mc: &mut Mutation<'h>, record: Value<'h>) {
     }
 }
 
+/// The main process's `%await-event`, if it is waiting on one: the command
+/// loop of the environment, which `%post-event` wakes (#149).
+pub(crate) fn mains_event_request<'h>(mc: &Mutation<'h>) -> Option<Value<'h>> {
+    let record = match crate::process::main(mc) {
+        Some(main) => crate::process::request_of(mc, main)?,
+        None => {
+            let record = mc.register(crate::heap::Register::Request);
+            let waiting = record.is_object()
+                && mc.header(record).object_type == crate::heap::ObjectType::Vector
+                && mc.header(record).slots == request::SLOTS
+                && mc.symbol_is(mc.slot(record, request::STATE), request::WAITING);
+            if !waiting {
+                return None;
+            }
+            record
+        }
+    };
+    mc.symbol_is(mc.slot(record, request::KIND), "%AWAIT-EVENT")
+        .then_some(record)
+}
+
+/// Answer RECORD, a request still waiting, with TEXT, as the host would.
+pub(crate) fn answer_with<'h>(mc: &mut Mutation<'h>, record: Value<'h>, text: &str) {
+    fill(mc, record, Ok(Some(text.to_string())));
+}
+
 /// Write REPLY into the request RECORD.
 fn fill<'h>(mc: &mut Mutation<'h>, record: Value<'h>, reply: Result<Option<String>, HostError>) {
     let (state, answer) = match reply {

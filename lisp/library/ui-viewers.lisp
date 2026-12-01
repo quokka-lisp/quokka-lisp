@@ -27,7 +27,11 @@
    ;; by itself, for a viewer that keeps what was written to it, as the
    ;; listener does.
    (display-time :initform :command-loop :initarg :display-time
-                 :accessor viewer-display-time)))
+                 :accessor viewer-display-time)
+   ;; True for a viewer that is given every key as it goes down and up
+   ;; (`:key-down`, `:key-up`), as a game wants, rather than the keys its
+   ;; editors' tables name (#148).
+   (raw-keys :initform nil :initarg :raw-keys :reader viewer-raw-keys)))
 
 ;;; A viewer's own record, the root of its tree, knows the viewer.
 (defclass viewer-root (viewer-record)
@@ -35,8 +39,23 @@
 
 (defmethod initialize-instance :after ((viewer viewer) &key)
   (setf (slot-value viewer 'record)
-        (make-instance 'viewer-root :viewer viewer
-                                    :properties (list :title (viewer-title viewer)))))
+        (make-instance 'viewer-root
+                       :viewer viewer
+                       ;; What the page must know of the viewer: whether it
+                       ;; wants every key, and whether to send it a frame
+                       ;; event at every animation frame (#148).
+                       :properties (append (list :title (viewer-title viewer))
+                                           (and (viewer-raw-keys viewer) (list :raw-keys t))
+                                           (and (eq (viewer-display-time viewer) :every-frame)
+                                                (list :every-frame t))))))
+
+;;; Called at every frame the page shows, with the seconds since the last,
+;;; for a viewer whose display time is `:every-frame`, before it is drawn
+;;; again: where a game moves things on. By default nothing happens.
+(defgeneric viewer-tick (viewer seconds))
+(defmethod viewer-tick ((viewer viewer) seconds)
+  (declare (ignore seconds))
+  nil)
 
 (defgeneric viewer-title (viewer))
 (defmethod viewer-title ((viewer viewer))
@@ -93,7 +112,10 @@
 ;;; so its keys do not move with the keyboard's layout (design, *Keys*).
 
 (defstruct (event (:constructor %make-event))
-  kind target key code modifiers repeat text start end)
+  kind target key code modifiers repeat text start end
+  ;; A pointer event's place, button and `:down` or `:up`; a frame event's
+  ;; seconds since the last (#148).
+  x y button action seconds)
 
 (defun event-position (event)
   (let ((code (event-code event)))
@@ -140,17 +162,88 @@
                              :repeat (getf plist :repeat)
                              :text (of-type :text #'stringp)
                              :start (of-type :start (lambda (n) (and (integerp n) (>= n 0))))
-                             :end (of-type :end (lambda (n) (and (integerp n) (>= n 0)))))))
+                             :end (of-type :end (lambda (n) (and (integerp n) (>= n 0))))
+                             :x (of-type :x #'realp)
+                             :y (of-type :y #'realp)
+                             :button (of-type :button #'integerp)
+                             :action (of-type :action #'keywordp)
+                             :seconds (of-type :seconds (lambda (n) (and (realp n) (>= n 0)))))))
             nil))
     (error () nil)))
 
+;;; ------------------------------------------------------------------------
+;;; Posting to the command loop (phase 5 step D, #149)
+;;;
+;;; Output records belong to the command loop, which runs in the main
+;;; process: only it creates, changes or removes records and flushes the
+;;; display. Another process that wants something on the screen posts a
+;;; thunk, which the command loop runs between events, followed by
+;;; redisplay, as it runs a command; viewer code holds no lock. This is the
+;;; rule of CLIM's event queue, and of most toolkits (Swing's `invokeLater`
+;;; and `invokeAndWait`). The other choice was one lock around every record
+;;; operation and every flush, which every operation would pay for, and
+;;; under which a viewer could still see another process's half-finished
+;;; change.
+
+;;; What was posted and not yet run, newest first, in a cell that only an
+;;; atomic compare-and-swap changes, so that two processes posting at once
+;;; lose nothing.
+(defvar %posted-thunks (vector nil))
+
+;;; Set by the machine's `%post-event` when it found the command loop not
+;;; waiting; its next `%await-event` then answers `(:posted)` at once.
+(defvar %event-posted nil)
+
+;;; Queue THUNK for the command loop, and wake it.
+(defun post-to-command-loop (thunk)
+  (do () ((let ((old (svref %posted-thunks 0)))
+            (eq old (%compare-and-swap-svref %posted-thunks 0 old (cons thunk old))))))
+  (%post-event)
+  nil)
+
+;;; Run THUNK in the command loop and answer its values: at once in the
+;;; command loop itself, and from another process by posting it and waiting
+;;; (parked, #147) until it has run. An error in THUNK is the command
+;;; loop's, reported in the focused viewer; the caller gets no values.
+(defun call-in-command-loop (thunk)
+  (if (%process-main-p (%current-process))
+      (funcall thunk)
+      (let ((done (vector nil nil)))
+        (post-to-command-loop
+         (lambda ()
+           (unwind-protect (setf (svref done 1) (multiple-value-list (funcall thunk)))
+             (setf (svref done 0) t)
+             (%process-wake done))))
+        (%wait-until (lambda () (svref done 0)) :on done)
+        (values-list (svref done 1)))))
+
+;;; Everything posted so far, oldest first, taken off the queue at once.
+(defun %take-posted ()
+  (do () (nil)
+    (let ((old (svref %posted-thunks 0)))
+      (when (eq old (%compare-and-swap-svref %posted-thunks 0 old nil))
+        (return (reverse old))))))
+
+;;; Run what was posted, each as a command is run, and redisplay once after
+;;; them all; whether there was anything.
+(defun %run-posted ()
+  (let ((thunks (%take-posted)))
+    (when thunks
+      (dolist (thunk thunks) (%run-command thunk))
+      (%after-event)
+      t)))
+
 ;;; The next event from the host, or nil when the host will never have one.
-;;; Anything it cannot read is skipped.
+;;; Anything it cannot read is skipped. What other processes posted is run
+;;; first, and whenever they wake the loop with `(:posted)`.
 (defun %next-event ()
-  (do ((text (%await-event) (%await-event)))
-      ((null text) nil)
-    (let ((event (%parse-event text)))
-      (when event (return event)))))
+  (do () (nil)
+    (%run-posted)
+    (let ((text (%await-event)))
+      (cond ((null text) (return nil))
+            ((equal text "(:posted)"))
+            (t (let ((event (%parse-event text)))
+                 (when event (return event))))))))
 
 ;;; ------------------------------------------------------------------------
 ;;; The surface and its layout (decision 8)
@@ -362,7 +455,16 @@
 ;;; and the page is told what changed.
 (defun %after-event ()
   (dolist (viewer (visible-viewers))
-    (when (eq (viewer-display-time viewer) :command-loop)
+    (when (member (viewer-display-time viewer) '(:command-loop :every-frame))
+      (%redisplay-contents viewer)))
+  (flush-display))
+
+;;; A frame: every visible viewer that draws every frame moves on and is
+;;; drawn again; nothing else is (#148).
+(defun %tick-viewers (seconds)
+  (dolist (viewer (visible-viewers))
+    (when (eq (viewer-display-time viewer) :every-frame)
+      (viewer-tick viewer seconds)
       (%redisplay-contents viewer)))
   (flush-display))
 
@@ -373,21 +475,28 @@
 (defvar %listener-evaluating nil)
 
 (defun %handle-event (event)
+  ;; A key, or anything else that may be a command, is followed by
+  ;; redisplay. An edit is the page saying what was typed, once for every
+  ;; character: the editor record has it already, and the viewers are drawn
+  ;; again only if the one it was for says it used it (`viewer-input`
+  ;; answering true). Redrawing every viewer for every character cost a
+  ;; list of a hundred rows two seconds a keystroke (#167).
+  (%run-command (lambda ()
+                  (cond ((eq (event-kind event) :frame)
+                         (%tick-viewers (or (event-seconds event) 0)))
+                        ((or (%dispatch-event event) (not (eq (event-kind event) :edit)))
+                         (%after-event))
+                        (t (flush-display))))))
+
+;;; Run THUNK as a command: an error it does not handle is reported in the
+;;; focused viewer, and the loop goes on.
+(defun %run-command (thunk)
   (restart-case
       (handler-bind ((error (lambda (condition)
                               (unless %listener-evaluating
                                 (%report-command-error condition)
                                 (invoke-restart 'abort)))))
-        ;; A key, or anything else that may be a command, is followed by
-        ;; redisplay. An edit is the page saying what was typed, once for
-        ;; every character: the editor record has it already, and the
-        ;; viewers are drawn again only if the one it was for says it used
-        ;; it (`viewer-input` answering true). Redrawing every viewer for
-        ;; every character cost a list of a hundred rows two seconds a
-        ;; keystroke (#167).
-        (if (or (%dispatch-event event) (not (eq (event-kind event) :edit)))
-            (%after-event)
-            (flush-display)))
+        (funcall thunk))
     (abort ()
       :report "Return to the command loop."
       (flush-display)

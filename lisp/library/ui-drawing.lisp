@@ -59,10 +59,16 @@
 (defmethod stream-record-stream ((stream record-stream)) stream)
 
 (defun %add-drawing (stream drawing)
-  (let ((target (stream-record-stream stream)))
-    (unless target (error "~S cannot show a drawing" stream))
-    (add-record (stream-container target) drawing)
-    (setf (%stream-current target) nil)))
+  ;; Records belong to the command loop (#149): a picture drawn in another
+  ;; process, a listener form's, is built there, detached, and only put on
+  ;; the page by the command loop, after what the stream has written so far.
+  (force-output stream)
+  (call-in-command-loop
+   (lambda ()
+     (let ((target (stream-record-stream stream)))
+       (unless target (error "~S cannot show a drawing" stream))
+       (add-record (stream-container target) drawing)
+       (setf (%stream-current target) nil)))))
 
 ;;; A number as the renderer reads it: an integer, or a double; a ratio
 ;;; such as 1/3, which the page could not read, becomes the double it

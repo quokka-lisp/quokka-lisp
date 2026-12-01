@@ -213,7 +213,8 @@ fn the_table_order_is_pinned() {
             "%PROCESS-PARK",
             "%CURRENT-TIME",
             "%MAKE-BYTE-VECTOR",
-            "%MAKE-DOUBLE-VECTOR"
+            "%MAKE-DOUBLE-VECTOR",
+            "%POST-EVENT"
         ]
     );
 }

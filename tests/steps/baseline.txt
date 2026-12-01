@@ -18,7 +18,7 @@ structure-accessor 15
 make-instance 1468
 make-instance-10-slots 2899
 make-structure 26
-make-text-record 7837
+make-text-record 7859
 class-of-instance 16
 class-of-structure 52
 typep-class 366

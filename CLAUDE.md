@@ -1106,6 +1106,26 @@ its plist when the `defvar` runs; the runner has `compile-and-load`. Left:
 `PRINT.ARRAY.2.21` (SBCL's `#A((0 2) T)` syntax). ansi-test **16,772 of
 18,481**, 481 timeouts (tests drawing tens of thousands of random numbers).
 Rebuild `(:FORMS 2655 :REPLACED 1927)`.
+**Phase 5 step D is done** (#148, #149; book chapter 107; `docs/display.md`
+decision 6 revised). **Output records belong to the command loop** (the
+main process): any other process calls `post-to-command-loop` (a thunk,
+queued by CAS in `%posted-thunks`, woken with the primitive `%post-event`,
+which answers the command loop's `%await-event` with `(:posted)` or sets
+`%event-posted` so its next `%await-event` answers at once) or
+`call-in-command-loop` (posts and parks for the values). **Never touch a
+record from another process**; build detached and post the attach, as
+`%add-drawing` does. Record identities are taken by CAS
+(`%next-record-id`). **A listener form runs in a thread of its own**
+(`%run-entry` starts it, `%run-entry-thread`, `%entry-finished` posted at
+its end): the listener stream buffers a thread's writes (`%pending-output`,
+handed over by `%flush-output`), a thread's read posts the reading line and
+parks until `%enter-line` wakes the stream. The debugger waits for the
+console only when `*debug-io*` is a console stream (`%console-io-p`).
+**Page events**: `(:key-down ...)`/`(:key-up ...)` for a viewer made with
+`:raw-keys t`; `(:pointer :target :action :x :y :button)`; `(:frame :seconds
+s)` while an `:every-frame` viewer is shown, which calls `viewer-tick` and
+redraws; the host merges waiting frames. Rebuild `(:FORMS 2674 :REPLACED
+1941)`.
 Phase 2's scope was
 **all of tier 1** (Carsten's call): the phase ends when tier 1 is complete and
 measured *and* the compiled compiler reproduces itself byte for byte. The

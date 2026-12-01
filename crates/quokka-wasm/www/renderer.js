@@ -296,18 +296,37 @@ export const editEvent = (id, text, start, end) =>
   print([kw("edit"), kw("target"), id, kw("text"), text,
          kw("start"), toCharacters(text, start), kw("end"), toCharacters(text, end)]);
 
-export function keyEvent(id, event, area = null) {
+function modifiersOf(event) {
   const modifiers = [];
   if (event.shiftKey) modifiers.push(kw("shift"));
   if (event.ctrlKey) modifiers.push(kw("control"));
   if (event.altKey) modifiers.push(kw("alt"));
   if (event.metaKey) modifiers.push(kw("meta"));
+  return modifiers;
+}
+
+// KIND is "key" for a key an editor's key table names, "key-down" or
+// "key-up" for every key in a viewer that asks for them all (#148).
+export function keyEvent(id, event, area = null, kind = "key") {
   const where = area
     ? [kw("start"), toCharacters(area.value, area.selectionStart),
        kw("end"), toCharacters(area.value, area.selectionEnd)]
     : [];
-  return print([kw("key"), kw("target"), id, kw("key"), event.key, kw("code"), event.code,
-                kw("modifiers"), modifiers, kw("repeat"), !!event.repeat, ...where]);
+  return print([kw(kind), kw("target"), id, kw("key"), event.key, kw("code"), event.code,
+                kw("modifiers"), modifiersOf(event), kw("repeat"), !!event.repeat, ...where]);
+}
+
+// A pointer pressed or let go over a record (#148): where, in the
+// drawing's own units for a picture and in pixels from the record's corner
+// for anything else, and which button.
+export function pointerEvent(id, action, x, y, event) {
+  return print([kw("pointer"), kw("target"), id, kw("action"), kw(action), kw("x"), x,
+                kw("y"), y, kw("button"), event.button, kw("modifiers"), modifiersOf(event)]);
+}
+
+// A frame of the page's animation, and the seconds since the last (#148).
+export function frameEvent(seconds) {
+  return print([kw("frame"), kw("seconds"), seconds]);
 }
 
 // The name a key table uses for a key: "Enter", "Shift+Enter", "Meta+Enter".
@@ -330,6 +349,56 @@ export class View {
     this.root = root;
     this.post = post;
     this.model = new Model((...change) => this.change(...change));
+    this.animating = false;
+    root.addEventListener("pointerdown", (event) => this.pointer("down", event));
+    root.addEventListener("pointerup", (event) => this.pointer("up", event));
+  }
+
+  // A pointer pressed or let go over a record: the world is told, with the
+  // innermost record under it. Not in an editor, whose clicks place the
+  // caret and are the browser's (decision 5).
+  pointer(action, event) {
+    if (event.target.closest && event.target.closest("textarea")) return;
+    const element = event.target.closest ? event.target.closest("[data-id]") : null;
+    if (!element) return;
+    let x, y;
+    const svg = element instanceof SVGElement ? (element.ownerSVGElement ?? element) : null;
+    if (svg && svg.getScreenCTM && svg.getScreenCTM()) {
+      const point = svg.createSVGPoint();
+      point.x = event.clientX;
+      point.y = event.clientY;
+      const local = point.matrixTransform(svg.getScreenCTM().inverse());
+      x = local.x;
+      y = local.y;
+    } else {
+      const box = element.getBoundingClientRect();
+      x = event.clientX - box.left;
+      y = event.clientY - box.top;
+    }
+    const round = (n) => Math.round(n * 100) / 100;
+    this.post(pointerEvent(Number(element.dataset.id), action, round(x), round(y), event));
+  }
+
+  // While some viewer on the page draws every frame (its record says
+  // `:every-frame`), a frame event goes to the world at each of the
+  // browser's animation frames, and none when none does (#148).
+  animate() {
+    const wanted = () => [...this.model.nodes.values()].some(
+      (node) => node.kind === "viewer" && node.props["every-frame"] && node.dom && node.dom.isConnected);
+    if (this.animating || !wanted()) return;
+    this.animating = true;
+    let last = null;
+    const tick = (time) => {
+      if (!wanted()) {
+        this.animating = false;
+        return;
+      }
+      const seconds = last === null ? 0 : (time - last) / 1000;
+      last = time;
+      this.post(frameEvent(Math.round(seconds * 10000) / 10000));
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   }
 
   change(what, node, other) {
@@ -405,6 +474,16 @@ export class View {
       case "viewer": {
         element = document.createElement("section");
         element.className = "q-viewer";
+        // A viewer that asks for every key (`:raw-keys`) is given each as
+        // it goes down and up, unless an editor in it has the focus (#148).
+        element.tabIndex = -1;
+        const raw = (kind) => (event) => {
+          if (!node.props["raw-keys"] || event.target.closest("textarea")) return;
+          event.preventDefault();
+          this.post(keyEvent(node.id, event, null, kind));
+        };
+        element.addEventListener("keydown", raw("key-down"));
+        element.addEventListener("keyup", raw("key-up"));
         const title = document.createElement("header");
         title.className = "q-title";
         const contents = document.createElement("div");
@@ -600,6 +679,7 @@ export class View {
 
   apply(text) {
     this.model.applyText(text);
+    if (typeof requestAnimationFrame === "function") this.animate();
   }
 }
 

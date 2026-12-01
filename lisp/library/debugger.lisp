@@ -158,13 +158,20 @@
       (return-from %debugger (%without-a-debugger condition)))
     ;; In a background thread, the console is held for the whole session,
     ;; and waited for first (#34): the banner is shown only when the person
-    ;; can answer it.
-    (when %threads-made
-      (%await-console))
-    (let ((%holding-console t))
-      (unwind-protect (%debugger-session condition level)
-        (let ((%holding-console nil))
-          (when %threads-made (%release-console)))))))
+    ;; can answer it. Only the console: a debugger that talks through
+    ;; another stream, a listener form's (#148), has nothing to wait for.
+    (if (and %threads-made (%console-io-p *debug-io*))
+        (progn
+          (%await-console)
+          (let ((%holding-console t))
+            (unwind-protect (%debugger-session condition level)
+              (let ((%holding-console nil))
+                (%release-console)))))
+        (%debugger-session condition level))))
+
+;;; Does STREAM read the console?
+(defun %console-io-p (stream)
+  (or (eq stream %console-io) (eq stream %console-input) (%console-stream-p stream)))
 
 ;;; The session itself: the banner, then commands until one leaves.
 (defun %debugger-session (condition level)

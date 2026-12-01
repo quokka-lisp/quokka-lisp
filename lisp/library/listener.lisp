@@ -12,11 +12,17 @@
 ;;;;
 ;;;; The listener is a *recorded* viewer (docs/display.md, decision 4): it
 ;;;; keeps what was written to it, and changes an entry only when something
-;;;; says so. Evaluation happens in the command loop's process, inside the
-;;;; command that handles the key (decision 6), with the standard streams
-;;;; bound to the listener's own stream: what a form prints goes into its
-;;;; entry, and what it reads, `read-line` or the debugger's prompt, is
-;;;; typed into its entry while a nested command loop waits for the line.
+;;;; says so. A form runs in a thread of its own (#148, phase 5 step D),
+;;;; with the standard streams bound to the listener's own stream, so the
+;;;; command loop goes on turning while it computes: other viewers redraw,
+;;;; and an error stops the form's thread, in the debugger, and not the
+;;;; screen. Records belong to the command loop (#149), so what the form
+;;;; prints is handed to it, a line or a flush at a time, and what the form
+;;;; reads, `read-line` or the debugger's prompt, is typed into its entry
+;;;; while the thread waits for the line. Phase 4 ran the form inside the
+;;;; command that handled the key (docs/display.md, decision 6), because a
+;;;; thread that waited by polling kept the world from ever resting; #147
+;;;; took that reason away.
 
 ;;; ------------------------------------------------------------------------
 ;;; Entries
@@ -34,7 +40,9 @@
    (stream :accessor %listener-stream)
    ;; True while a form runs, so that Enter in another entry does not start
    ;; a second form inside the first.
-   (busy :initform nil :accessor %listener-busy))
+   (busy :initform nil :accessor %listener-busy)
+   ;; The thread running it.
+   (thread :initform nil :accessor %listener-thread))
   (:default-initargs :title "Listener" :display-time nil))
 
 (defmethod initialize-instance :after ((listener listener) &key)
@@ -139,19 +147,24 @@
                                   (subseq text end))
                      :start (+ start 1))))
 
-;;; Run the form at the bottom, and open a new entry under it.
+;;; Run the form at the bottom, and open a new entry under it once it has
+;;; run, however it is left (the debugger's "Return to the listener"
+;;; included, review of #141).
 (defun %run-input (listener entry)
   (unless (%blank-p (editor-text (listener-entry-editor entry)))
-    ;; A new entry however the form is left, the debugger's "Return to
-    ;; the command loop" included (review of #141).
-    (unwind-protect (%run-entry listener entry)
-      (%new-entry listener))))
+    (%run-entry listener entry (lambda () (%new-entry listener)))))
 
 ;;; After the command loop was abandoned and started again: nothing runs,
 ;;; nothing reads, and the entry at the bottom waits for a form.
 (defmethod viewer-restarted ((listener listener))
-  (let ((stream (%listener-stream listener)))
-    (setf (%listener-busy listener) nil)
+  (let ((stream (%listener-stream listener))
+        (thread (%listener-thread listener)))
+    ;; Stop ends every thread already; one that is somehow alive is told to.
+    (when (and thread (thread-alive-p thread))
+      (terminate-thread thread))
+    (setf (%listener-busy listener) nil
+          (%listener-thread listener) nil)
+    (%clear-pending stream)
     (let ((reading (%listener-reading-editor stream)))
       (when reading
         (setf (record-property reading :readonly) t)
@@ -183,8 +196,7 @@
       (%note-entry entry (format nil "↑ from ~D form~:P up"
                                  (- (position (listener-entry-block entry) entries)
                                     (position (listener-entry-block old) entries)))))
-    (%run-entry listener entry)
-    (focus-record (listener-entry-editor input))))
+    (%run-entry listener entry (lambda () (focus-record (listener-entry-editor input))))))
 
 ;;; A new entry holding TEXT, put in front of BEFORE, which keeps its place
 ;;; at the bottom.
@@ -218,34 +230,62 @@
 (defvar /// nil)
 (defvar - nil)
 
-;;; Run ENTRY's text: each form in it, in the listener's package, with the
-;;; standard streams bound to the listener's stream, what it prints into
-;;; its output block, and its values under it.
-(defun %run-entry (listener entry)
+;;; Run ENTRY's text in a thread of its own (#148): each form in it, in the
+;;; listener's package, with the standard streams bound to the listener's
+;;; stream, what it prints into its output block, and its values under it.
+;;; The records are made here, in the command loop, which the thread then
+;;; leaves alone (#149); THEN runs in the command loop when the form is done.
+(defun %run-entry (listener entry then)
   (let* ((editor (listener-entry-editor entry))
          (text (copy-seq (editor-text editor)))
          (output (make-block-record :bar t :style (make-text-style :fixed nil nil)))
-         (values-block (make-block-record :style (make-text-style :fixed nil nil))))
+         (values-block (make-block-record :style (make-text-style :fixed nil nil)))
+         (stream (%listener-stream listener))
+         (package (listener-package listener)))
     (setf (listener-entry-ran entry) text)
     (add-record (listener-entry-block entry) output)
     (add-record (listener-entry-block entry) values-block)
     (setf (listener-entry-output entry) output
           (listener-entry-values entry) values-block)
-    (let ((stream (%listener-stream listener)))
-      (setf (%listener-current-output stream) (make-record-stream output))
-      (setf (%listener-busy listener) t)
-      (unwind-protect
-           (let ((*package* (listener-package listener)))
-             (%listener-evaluate listener text values-block)
-             (setf (listener-package listener) *package*))
-        (setf (%listener-busy listener) nil)
-        (setf (%listener-current-output stream) nil)
-        (%clear-line-buffer stream)))
-    ;; An output block nothing was written to says nothing.
-    (unless (record-children output) (remove-record output) (setf (listener-entry-output entry) nil))
+    (setf (%listener-current-output stream) (make-record-stream output))
+    (setf (%listener-busy listener) t)
+    (setf (%listener-thread listener)
+          (make-thread (lambda () (%run-entry-thread listener entry text package then))
+                       :name (format nil "listener form ~D" (listener-entry-number entry))))
     entry))
 
-;;; The forms of TEXT, one after another, as SBCL's REPL takes a line.
+;;; The form's thread: evaluate, then tell the command loop it is done,
+;;; however it ends, terminated by Stop included.
+(defun %run-entry-thread (listener entry text package then)
+  (let ((me (current-thread))
+        (*package* package))
+    (unwind-protect (%listener-evaluate listener text (listener-entry-values entry))
+      (let ((package *package*)
+            (stream (%listener-stream listener)))
+        (%flush-output stream)
+        (post-to-command-loop
+         (lambda ()
+           ;; A listener started again after Stop has forgotten this thread.
+           (when (eq (%listener-thread listener) me)
+             (%entry-finished listener entry package then))))))))
+
+;;; In the command loop, once the form's thread is done.
+(defun %entry-finished (listener entry package then)
+  (let ((stream (%listener-stream listener))
+        (output (listener-entry-output entry)))
+    (setf (listener-package listener) package)
+    (setf (%listener-busy listener) nil
+          (%listener-thread listener) nil
+          (%listener-current-output stream) nil)
+    (%clear-line-buffer stream)
+    ;; An output block nothing was written to says nothing.
+    (when (and output (null (record-children output)))
+      (remove-record output)
+      (setf (listener-entry-output entry) nil))
+    (funcall then)))
+
+;;; The forms of TEXT, one after another, as SBCL's REPL takes a line. In
+;;; the form's thread.
 (defun %listener-evaluate (listener text values-block)
   (let* ((%listener-evaluating t)
          (stream (%listener-stream listener))
@@ -268,7 +308,10 @@
                 (setq +++ ++ ++ + + form)
                 (setq /// // // / / values)
                 (setq *** ** ** * * (car values))
-                (%show-values values-block values)))
+                ;; What was printed first, then the values, in the command
+                ;; loop and in that order.
+                (%flush-output stream)
+                (post-to-command-loop (lambda () (%show-values values-block values)))))
           (abort ()
             :report "Return to the listener."
             (fresh-line stream)
@@ -315,10 +358,17 @@
 (defclass listener-stream (fundamental-character-input-stream
                            fundamental-character-output-stream)
   ((listener :initarg :listener :reader %stream-listener)
+   ;; What a form's thread has written and the command loop has not yet
+   ;; been handed (#149), and how many lines of it.
+   (pending :initform (make-array 64 :element-type 'character :fill-pointer 0 :adjustable t)
+            :accessor %pending-output)
+   (pending-lines :initform 0 :accessor %pending-lines)
    (output :initform nil :accessor %listener-current-output)
    (buffer :initform "" :accessor %line-buffer)
    (at :initform 0 :accessor %line-at)
    (reading :initform nil :accessor %listener-reading-editor)
+   ;; Where a thread's line is being read, until it is entered.
+   (reading-out :initform nil :accessor %reading-out)
    (entered :initform nil :accessor %line-entered)
    ;; Lines written since the page was last told (`%note-lines`).
    (lines :initform 0 :accessor %lines-unsent)))
@@ -349,16 +399,49 @@
       (flush-display))))
 
 (defmethod stream-write-char ((stream listener-stream) char)
-  (write-char char (%listener-out stream))
-  (%note-lines stream (eql char #\Newline))
+  (stream-write-string stream (string char) 0 1)
   char)
+
+;;; In the command loop a write goes straight into the entry's records; in
+;;; a form's thread it is kept, and handed to the command loop every
+;;; `%lines-a-flush` lines, or when the thread reads, shows values, flushes
+;;; or ends (#149).
 (defmethod stream-write-string ((stream listener-stream) string &optional (start 0) end)
   (let ((end (or end (length string))))
-    (write-string string (%listener-out stream) :start start :end end)
-    (%note-lines stream (position #\Newline string :start start :end end))
+    (if (%process-main-p (%current-process))
+        (progn (write-string string (%listener-out stream) :start start :end end)
+               (%note-lines stream (position #\Newline string :start start :end end)))
+        (let ((pending (%pending-output stream)))
+          (do ((i start (+ i 1))) ((>= i end))
+            (vector-push-extend (char string i) pending))
+          (when (position #\Newline string :start start :end end)
+            (setf (%pending-lines stream) (+ (%pending-lines stream) 1))
+            (when (>= (%pending-lines stream) %lines-a-flush)
+              (%flush-output stream)))))
     string))
+
+;;; Hand what the thread wrote to the command loop, which writes it into the
+;;; entry and shows it. Posted, not waited for: the thread goes on.
+(defun %flush-output (stream)
+  (let ((pending (%pending-output stream)))
+    (when (> (length pending) 0)
+      (let ((text (coerce pending 'simple-string)))
+        (%clear-pending stream)
+        (post-to-command-loop
+         (lambda () (write-string text (%listener-out stream))))))))
+
+(defun %clear-pending (stream)
+  (setf (fill-pointer (%pending-output stream)) 0
+        (%pending-lines stream) 0))
+
+;;; The column: of the entry's records, moved on by what is still pending.
 (defmethod stream-line-column ((stream listener-stream))
-  (stream-line-column (%listener-out stream)))
+  (let* ((pending (%pending-output stream))
+         (newline (position #\Newline pending :from-end t)))
+    (if newline
+        (- (length pending) newline 1)
+        (let ((column (stream-line-column (%listener-out stream))))
+          (and column (+ column (length pending)))))))
 
 ;;; A drawing written to the listener goes into the running entry
 ;;; (`ui-drawing.lisp`).
@@ -367,12 +450,16 @@
 ;;; Show what was written so far: a form that prints and then computes for a
 ;;; long time is seen printing.
 (defmethod stream-force-output ((stream listener-stream))
-  (setf (%lines-unsent stream) 0)
-  (flush-display)
+  (if (%process-main-p (%current-process))
+      (progn (setf (%lines-unsent stream) 0) (flush-display))
+      (%flush-output stream))
   nil)
+;;; From a form's thread, waits until the command loop has shown it.
 (defmethod stream-finish-output ((stream listener-stream))
-  (setf (%lines-unsent stream) 0)
-  (flush-display)
+  (if (%process-main-p (%current-process))
+      (progn (setf (%lines-unsent stream) 0) (flush-display))
+      (progn (%flush-output stream)
+             (call-in-command-loop (lambda () (flush-display)))))
   nil)
 
 (defmethod stream-read-char ((stream listener-stream))
@@ -399,16 +486,31 @@
 (defun %clear-line-buffer (stream)
   (setf (%line-buffer stream) "" (%line-at stream) 0))
 
-;;; Wait for a line: show the prompt, an editor to type it in, and run the
-;;; command loop until Enter is pressed in it. At the end of the host's
-;;; events, the buffer stays empty, which the reader sees as end of file.
+;;; Wait for a line: show the prompt and an editor to type it in, and wait
+;;; until Enter is pressed in it. A form's thread asks the command loop to
+;;; show them, and parks until `%enter-line` wakes it (#148); in the command
+;;; loop itself, the command loop runs nested until the line is entered, as
+;;; in phase 4, and at the end of the host's events the buffer stays empty,
+;;; which the reader sees as end of file.
 (defun %await-line (stream)
+  (if (%process-main-p (%current-process))
+      (%show-reading-line stream t)
+      (progn
+        (%flush-output stream)
+        (setf (%line-entered stream) nil)
+        (let ((prompt %console-prompt))
+          (setq %console-prompt "")
+          (call-in-command-loop (lambda () (%show-reading-line stream nil prompt))))
+        (%wait-until (lambda () (%line-entered stream)) :on stream))))
+
+;;; The prompt and an editor for a line, in the command loop; with NESTED,
+;;; run the command loop until it is entered.
+(defun %show-reading-line (stream nested &optional (prompt %console-prompt))
   (let* ((out (%listener-out stream))
-         (prompt %console-prompt)
          (line (make-block-record :layout :row))
          (editor (make-instance 'editor-record
                                 :properties (list :keys '("Enter")))))
-    (setq %console-prompt "")
+    (when nested (setq %console-prompt ""))
     (fresh-line out)
     ;; The prompt and the line side by side, as at the bottom of the
     ;; transcript.
@@ -418,14 +520,19 @@
         (add-record line text)))
     (add-record line editor)
     (add-record (stream-container out) line)
-    (setf (%listener-reading-editor stream) editor
-          (%line-entered stream) nil)
+    (setf (%listener-reading-editor stream) editor)
+    (when nested (setf (%line-entered stream) nil))
     (focus-record editor)
     (flush-display)
-    (unwind-protect (read-event-loop (lambda () (%line-entered stream)))
-      (setf (%listener-reading-editor stream) nil)
-      ;; What follows the line is written after it.
-      (setf (%listener-current-output stream) (make-record-stream (stream-container out))))))
+    (if nested
+        (unwind-protect (read-event-loop (lambda () (%line-entered stream)))
+          (%after-reading-line stream out))
+        (setf (%reading-out stream) out))))
+
+;;; What follows the line is written after it.
+(defun %after-reading-line (stream out)
+  (setf (%listener-reading-editor stream) nil)
+  (setf (%listener-current-output stream) (make-record-stream (stream-container out))))
 
 ;;; Enter in the line being read: the line, with its newline, is what the
 ;;; reader reads next, and its editor stays as a record of what was typed.
@@ -437,7 +544,13 @@
           (%line-at stream) 0
           (%line-entered stream) t)
     (setf (record-property editor :readonly) t)
-    (setf (record-property editor :keys) nil)))
+    (setf (record-property editor :keys) nil)
+    ;; A form's thread waiting for this line goes on (#148).
+    (let ((out (%reading-out stream)))
+      (when out
+        (setf (%reading-out stream) nil)
+        (%after-reading-line stream out)))
+    (%process-wake stream)))
 
 ;;; ------------------------------------------------------------------------
 ;;; The environment's surface

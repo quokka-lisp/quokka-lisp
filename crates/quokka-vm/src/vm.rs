@@ -211,6 +211,9 @@ const TERMINATE: &str = "%TERMINATE-PROCESS";
 /// be ended yet (`%without-interrupts` in `threads.lisp`).
 const DEFERRED: &str = "%INTERRUPTS-DEFERRED";
 
+/// The flag `%post-event` leaves when the command loop is not waiting.
+const POSTED: &str = "%EVENT-POSTED";
+
 /// What the machine knows about the error it is raising, beyond the error
 /// itself: the Lisp values a condition's initargs are made from (#125,
 /// sub-step 3), which an `EvalError` cannot hold since it outlives the heap.
@@ -996,6 +999,26 @@ impl<'a, 'h> Vm<'a, 'h> {
                     name: kind,
                     wanted: "a string",
                 }));
+            }
+            // Something posted to the command loop while it was busy: the
+            // event that says so, at once, rather than a wait (#149).
+            if kind == "%AWAIT-EVENT" {
+                let posted = self
+                    .mc
+                    .cached_symbol(crate::heap::symbol_cache::EVENT_POSTED, POSTED);
+                let flag = self.mc.slot(posted, crate::heap::symbol::VALUE);
+                if flag != Value::NIL && flag != Value::UNBOUND {
+                    self.mc
+                        .set_slot(posted, crate::heap::symbol::VALUE, Value::NIL);
+                    let event = self.mc.alloc_string(primitives::POSTED_EVENT);
+                    return Some(if tail {
+                        self.mc.set_register(Register::Values, Value::UNBOUND);
+                        self.do_return(event)
+                    } else {
+                        self.push_fresh(event);
+                        Transition::Continue
+                    });
+                }
             }
             let request = crate::host::make_request(self.mc, kind, name, tail);
             self.mc.set_register(Register::Request, request);

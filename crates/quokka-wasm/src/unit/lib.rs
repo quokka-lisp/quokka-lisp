@@ -338,6 +338,54 @@ fn counter() -> (Quokka, String) {
     (q, first)
 }
 
+/// The page's new events (#148): a viewer whose display time is
+/// `:every-frame` says so on its record, and each `(:frame :seconds s)` ticks
+/// it and draws it again; one with `:raw-keys` says so and is given every
+/// key going down and up; a pointer event names the record under it. Two
+/// frames the world has not taken are one, their seconds added.
+#[test]
+fn frames_raw_keys_and_pointers_reach_a_viewer() {
+    let mut seen = Vec::new();
+    let mut q = world();
+    pump(
+        &mut q,
+        "(defpackage :ticking (:use :common-lisp :quokka-ui)) (in-package :ticking) \
+         (defclass ticker (viewer) ((time :initform 0 :accessor time-of) (last :initform nil :accessor last-of))) \
+         (defmethod viewer-tick ((v ticker) seconds) (incf (time-of v) seconds)) \
+         (defmethod display-viewer ((v ticker) stream) \
+           (format stream \"~,2F ~S\" (time-of v) (last-of v))) \
+         (defmethod viewer-input ((v ticker) event) \
+           (setf (last-of v) (list (event-kind event) (event-key event) (event-action event) \
+                                   (event-x event) (event-button event))) \
+           t) \
+         (setf *surface* (make-instance 'ticker :title \"Ticker\" :display-time :every-frame :raw-keys t))",
+        1_000_000,
+    );
+    q.start("%RUN-ENVIRONMENT").expect("starts");
+    let first = q_ids(&mut seen, &settle(&mut q));
+    assert_eq!(
+        first,
+        "((:RESET (:VIEWER R1 (:TITLE \"Ticker\" :RAW-KEYS T :EVERY-FRAME T) (:TEXT R2 NIL \"0.00 NIL\")) :PROTOCOL 1))"
+    );
+    q.post_event("(:frame :seconds 0.25)");
+    q.post_event("(:frame :seconds 0.25)");
+    assert_eq!(q.events.len(), 1, "two frames waiting are one");
+    assert_eq!(
+        q_ids(&mut seen, &settle(&mut q)),
+        "((:SET R2 :TEXT \"0.50 NIL\"))"
+    );
+    q.post_event("(:key-down :target 1 :key \"a\" :code \"KeyA\")");
+    assert_eq!(
+        q_ids(&mut seen, &settle(&mut q)),
+        "((:SET R2 :TEXT \"0.50 (:KEY-DOWN \\\"a\\\" NIL NIL NIL)\"))"
+    );
+    q.post_event("(:pointer :target 2 :action :down :x 3.5 :y 1 :button 0)");
+    assert_eq!(
+        q_ids(&mut seen, &settle(&mut q)),
+        "((:SET R2 :TEXT \"0.50 (:POINTER NIL :DOWN 3.5 0)\"))"
+    );
+}
+
 #[test]
 fn the_environment_shows_its_surface_and_redraws_what_changed() {
     let mut seen = Vec::new();
@@ -571,6 +619,26 @@ fn an_error_opens_the_debugger_in_the_listener() {
     assert!(back.contains("\"CL-USER> \""), "a new prompt: {back}");
     let next = type_in(&mut q, focused(&back), "(+ 40 2)", "Enter");
     assert!(next.contains("\"42\n\""), "{next}");
+}
+
+/// A form at the listener runs in a process of its own (#148), so the
+/// command loop goes on while it waits: a form that posts something to the
+/// command loop (#149) and waits for its answer gets it. When forms ran
+/// inside the command loop, the post could not run until the form had
+/// ended, and the form waited for ever.
+#[test]
+fn the_command_loop_turns_while_a_form_runs() {
+    let (mut q, first) = listener();
+    let after = type_in(
+        &mut q,
+        focused(&first),
+        "(let ((c (quokka-thread:make-channel :capacity 1))) (quokka-ui:post-to-command-loop (lambda () (quokka-thread:send c (quokka-thread:thread-name (quokka-thread:current-thread))))) (list (quokka-thread:receive c) (quokka-thread:thread-name (quokka-thread:current-thread))))",
+        "Enter",
+    );
+    assert!(
+        after.contains(r#"(\"main thread\" \"listener form 1\")"#),
+        "{after}"
+    );
 }
 
 /// The prompt is drawn by a generic function a person can change, and its

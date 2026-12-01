@@ -263,8 +263,11 @@ pub mod symbol_cache {
     pub const INTERRUPTS_DEFERRED: usize = 14;
     /// `%TERMINATE-PROCESS`, what such a process unwinds towards.
     pub const TERMINATE_PROCESS: usize = 15;
+    /// `%EVENT-POSTED`, true when something was posted to the command loop
+    /// while it was not waiting for an event (`%post-event`, #149).
+    pub const EVENT_POSTED: usize = 16;
     /// How many slots the cache has.
-    pub const SLOTS: usize = 16;
+    pub const SLOTS: usize = 17;
 }
 
 /// How many buckets the obarray's index starts with

@@ -237,6 +237,7 @@ pub enum Prim {
     CurrentTime = 177,
     MakeByteVector = 178,
     MakeDoubleVector = 179,
+    PostEvent = 180,
 }
 
 impl Prim {
@@ -841,7 +842,19 @@ const TABLE: &[(Prim, &str, Arity)] = &[
         "%MAKE-DOUBLE-VECTOR",
         Arity::Exactly(1),
     ),
+    // ---- posting to the command loop (phase 5 step D, #149) --------------
+    //
+    // Output records belong to the command loop, which waits for the next
+    // event on the host (`%await-event`); another process that has posted
+    // it something wakes it with this, which answers that request with the
+    // event `(:posted)`. A command loop not waiting is marked instead, and
+    // its next `%await-event` answers `(:posted)` at once, so a post that
+    // falls between its look at its queue and its wait is not lost.
+    (Prim::PostEvent, "%POST-EVENT", Arity::Exactly(0)),
 ];
+
+/// The event that wakes the command loop to run what was posted to it.
+pub(crate) const POSTED_EVENT: &str = "(:posted)";
 
 /// The Lisp function an arithmetic primitive hands over to when its fixnum
 /// fast path cannot answer — on overflow, or when an argument is a bignum
@@ -1454,6 +1467,17 @@ pub fn call_slice<'h>(
         Prim::MakeBitVector => crate::array::make_bits(mc, args[0]),
         Prim::MakeNilVector => crate::array::make_nil_vector(mc, args[0]),
         Prim::MakeByteVector => crate::array::make_bytes(mc, args[0]),
+        Prim::PostEvent => {
+            if let Some(record) = crate::host::mains_event_request(mc) {
+                crate::host::answer_with(mc, record, POSTED_EVENT);
+                Ok(Value::T)
+            } else {
+                let posted =
+                    mc.cached_symbol(crate::heap::symbol_cache::EVENT_POSTED, "%EVENT-POSTED");
+                mc.set_slot(posted, symbol::VALUE, Value::T);
+                Ok(Value::NIL)
+            }
+        }
         Prim::MakeDoubleVector => crate::array::make_doubles(mc, args[0]),
         Prim::MakeRatio => {
             // Only `%ratio` should call this, with a ratio already in lowest

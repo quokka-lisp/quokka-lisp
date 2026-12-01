@@ -208,6 +208,17 @@ impl Quokka {
             (Some(waiting), Some(target)) => edit_target(waiting) == Some(target),
             _ => false,
         };
+        // A frame the world has not yet taken is replaced by the next: a
+        // world slower than the page sees one frame with the time since the
+        // one it last handled, not a queue that grows for ever (#148). The
+        // seconds of the two are added.
+        let waiting_frame = self.events.back().and_then(|e| frame_seconds(e));
+        if let (Some(before), Some(now)) = (waiting_frame, frame_seconds(event)) {
+            self.events.pop_back();
+            self.events
+                .push_back(format!("(:frame :seconds {})", before + now));
+            return;
+        }
         if same_editor {
             self.events.pop_back();
         }
@@ -481,6 +492,12 @@ fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// The seconds of a `(:frame :seconds s)` event; `None` for any other.
+fn frame_seconds(event: &str) -> Option<f64> {
+    let rest = event.strip_prefix("(:frame :seconds ")?.strip_suffix(')')?;
+    rest.trim().parse().ok()
 }
 
 /// The editor an `:edit` event is for, as the text of its record number;
