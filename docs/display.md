@@ -139,6 +139,23 @@ editor in it keeps its cursor; one matched by key in another place is moved
 by taking it away and adding it again, so its node is made anew (a `:move`
 message could keep it, and is left until a viewer needs it).
 
+**The fresh record survives** (#157, decided 28 Nov 2026, built at the
+start of phase 5 step E). When a fresh record matches an old one, the fresh
+one stays in the tree and takes the old one's identity; the page knows
+records only by number, so it sees the same record changed. With it go what
+the page has of the old record: whether it is shown, its place among its
+parent's children, how much of its text the page has (`%text-sent`, #166)
+when the text is the same, an editor's caret, the entry in the table events
+find records in (`find-record`), the focus, and any note already queued
+about it. What differs is worked out against the old record before it is
+dropped. So every slot of a record subclass is as last drawn (a
+presentation's object and type, the function that drew it), and a record
+`display-viewer` kept a pointer to is the record on the page. We rejected a
+generic function `reconcile-record (old fresh)` that a subclass extends to
+copy its slots into the old record: the smaller change, but it leaves every
+subclass to remember its own slots, and a pointer to the fresh record
+stale.
+
 Phase 4's listener is recorded; the first redisplayed viewer is a test, and
 phase 5's viewers are the first real ones. Both kinds go through the same
 messages.

@@ -386,6 +386,41 @@ fn frames_raw_keys_and_pointers_reach_a_viewer() {
     );
 }
 
+/// Redisplay keeps the fresh record and gives it the old one's number
+/// (#157): a record `display-viewer` keeps a pointer to is, after the next
+/// redisplay, the one the page's number finds. When the old record stayed
+/// and took the fresh one's properties, the pointer named a record thrown
+/// away, and this said NIL the third time.
+#[test]
+fn redisplay_keeps_the_fresh_record() {
+    let mut seen = Vec::new();
+    let mut q = world();
+    pump(
+        &mut q,
+        "(defpackage :keeping (:use :common-lisp :quokka-ui)) (in-package :keeping) \
+         (defclass keeper (viewer) ((last :initform nil :accessor last-of))) \
+         (defmethod display-viewer ((v keeper) stream) \
+           (let ((before (last-of v)) \
+                 (block (make-block-record))) \
+             (add-record (stream-container stream) block) \
+             (format (make-record-stream block) \"~A\" \
+                     (and before (eq (quokka::find-record (record-id before)) before))) \
+             (setf (last-of v) block))) \
+         (defmethod viewer-input ((v keeper) event) t) \
+         (setf *surface* (make-instance 'keeper :title \"Keeper\"))",
+        1_000_000,
+    );
+    q.start("%RUN-ENVIRONMENT").expect("starts");
+    let first = q_ids(&mut seen, &settle(&mut q));
+    assert!(first.contains("\"NIL\""), "{first}");
+    q.post_event("(:key :key \"a\" :code \"KeyA\")");
+    assert_eq!(q_ids(&mut seen, &settle(&mut q)), "((:SET R3 :TEXT \"T\"))");
+    // Still T, so nothing changed and nothing is sent; with the old record
+    // kept, this redisplay sent "NIL".
+    q.post_event("(:key :key \"a\" :code \"KeyA\")");
+    assert_eq!(q_ids(&mut seen, &settle(&mut q)), "");
+}
+
 #[test]
 fn the_environment_shows_its_surface_and_redraws_what_changed() {
     let mut seen = Vec::new();

@@ -294,7 +294,12 @@
   (dolist (viewer (visible-viewers layout))
     (viewer-restarted viewer)
     (%mark-shown (viewer-record viewer) nil)
-    (when (viewer-display-time viewer) (%redisplay-contents viewer)))
+    ;; As a command: an error in `display-viewer` is reported in the viewer
+    ;; and the surface is shown all the same. Outside any handler, it ended
+    ;; the program, which was started again and failed again, and was
+    ;; stopped after three tries (#157).
+    (when (viewer-display-time viewer)
+      (%run-command (lambda () (%redisplay-contents viewer)))))
   (%queue-message (lambda () (list :reset (%layout-node *surface* t) :protocol %display-protocol)))
   (when %focused-record
     (push (list :focus %focused-record) %display-queue))
@@ -312,8 +317,13 @@
 ;;; A viewer that redraws after commands draws itself again into fresh
 ;;; records, and the fresh tree is compared with the one on the page. Where
 ;;; a fresh record is of the same kind as the old one in its place (or has
-;;; the same key), the old one stays, with its identity, and takes on what
-;;; changed; only what differs is sent. This is the reconciliation React
+;;; the same key), the fresh one stays and takes the old one's identity
+;;; (#157): the page knows records only by number, so it sees the same
+;;; record changed, and only what differs is sent. Keeping the fresh record,
+;;; and not the old one with the fresh one's properties copied into it,
+;;; means every slot is as last drawn (a presentation's object, the
+;;; function that drew it), and a record `display-viewer` kept a pointer to
+;;; is the one on the page. This is the reconciliation React
 ;;; made familiar in 2013 for its "virtual DOM" (React's documentation,
 ;;; *Reconciliation*), done here over output records, as CLIM's incremental
 ;;; redisplay compares records and not what is on the screen. An editor
@@ -330,23 +340,49 @@
          (stream (make-record-stream fresh)))
     (let ((*standard-output* stream))
       (display-viewer viewer stream))
-    (%reconcile-children root fresh)
+    (%reconcile-children root root fresh)
     root))
 
-;;; Make OLD look like FRESH, keeping OLD's identity: both are records of
-;;; the same kind. Answers OLD.
+;;; FRESH stands for OLD from now on, which is of the same kind: it takes
+;;; OLD's identity and what the page has of it, and the page is told what
+;;; differs. Answers FRESH.
 (defun %reconcile (old fresh)
-  (unless (equal (%public-properties old) (%public-properties fresh))
-    (%set-properties old (%public-properties fresh)))
-  (typecase old
+  (%take-identity fresh old)
+  ;; Properties: compared with what the page has, OLD's.
+  (let ((wanted (record-properties fresh)))
+    (setf (record-properties fresh) (copy-list (record-properties old)))
+    (unless (equal (%public-properties old) (mapcar #'%wire-value wanted))
+      (%set-properties fresh wanted))
+    (setf (record-properties fresh) wanted))
+  (typecase fresh
     (text-record
-     (unless (string= (record-text old) (record-text fresh))
-       (%replace-text old (record-text fresh))))
+     (if (string= (record-text old) (record-text fresh))
+         (setf (%text-sent fresh) (%text-sent old))
+         (progn (setf (%text-sent fresh) nil)
+                (%note-change fresh '(:text)))))
     (editor-record
-     (unless (string= (editor-text old) (editor-text fresh))
-       (set-editor-text old (editor-text fresh))))
-    (container-record (%reconcile-children old fresh)))
-  old)
+     (if (string= (editor-text old) (editor-text fresh))
+         ;; The caret stays where the person left it.
+         (setf (editor-start fresh) (editor-start old)
+               (editor-end fresh) (editor-end old))
+         (set-editor-text fresh (editor-text fresh))))
+    (container-record (%reconcile-children fresh old fresh)))
+  fresh)
+
+;;; FRESH takes OLD's number, and what the page knows by it: whether it is
+;;; shown, the table events find records in, the focus, and any note queued
+;;; about OLD, which is now about FRESH. OLD is shown no more.
+(defun %take-identity (fresh old)
+  (setf (slot-value fresh 'id) (record-id old))
+  (setf (%record-shown fresh) (%record-shown old)
+        (%record-noted fresh) (%record-noted old))
+  (when (eq (%record-shown old) t)
+    (setf (gethash (record-id old) %shown-records) fresh))
+  (when (eq %focused-record old) (setq %focused-record fresh))
+  (when %display-queue
+    (setq %display-queue (subst fresh old %display-queue)))
+  (setf (%record-shown old) nil
+        (%record-noted old) nil))
 
 ;;; Replace RECORD's properties with PLIST, telling the page each one that
 ;;; changed; one that is gone is sent as nil.
@@ -371,12 +407,17 @@
        (eq (class-of old) (class-of fresh))
        (equal (record-key old) (record-key fresh))))
 
-(defun %reconcile-children (old fresh)
+;;; TARGET, which stays, is to hold the children FRESH was drawn with, where
+;;; the page has OLD's (TARGET is OLD for a viewer's root, FRESH below it).
+;;; Each fresh child that matches an old one takes that one's identity and
+;;; its place; old ones nothing matched are removed, and the rest are put in
+;;; order, each change told to the page.
+(defun %reconcile-children (target old fresh)
   (let* ((olds (record-children old))
+         (freshes (record-children fresh))
          (used nil)
-         (wanted
-           ;; For each fresh child, the old one that will stand for it, or
-           ;; the fresh child itself.
+         (pairs
+           ;; For each fresh child, the old one it will stand for, if any.
            (let ((i 0))
              (mapcar (lambda (child)
                        (let ((match (if (record-key child)
@@ -389,26 +430,55 @@
                                               o
                                               nil)))))
                          (setq i (+ i 1))
-                         (if match
-                             (progn (push match used) (%reconcile match child))
-                             child)))
-                     (record-children fresh)))))
-    ;; Old children no fresh one matched go.
-    (dolist (o olds)
-      (unless (member o used) (remove-record o)))
-    ;; Then put each in its place: one already there stays; one out of
-    ;; place, or new, is inserted there.
-    (let ((i 0))
-      (dolist (child wanted)
-        (let ((children (%record-children old)))
-          (unless (and (< i (length children)) (eq (aref children i) child))
-            (when (record-parent child)
-              (if (eq (record-parent child) old)
-                  (remove-record child)
-                  (%detach child)))
-            (insert-record old child i)))
-        (setq i (+ i 1))))
-    old))
+                         (when match (push match used))
+                         (cons match child)))
+                     freshes))))
+    ;; TARGET begins as the page has it: OLD's children.
+    (%set-children target olds)
+    ;; Each match: the fresh child takes the old one's identity and place.
+    (let ((wanted (mapcar (lambda (pair)
+                            (let ((match (car pair)) (child (cdr pair)))
+                              (if match
+                                  (let ((survivor (%reconcile match child)))
+                                    (%swap-in target match survivor)
+                                    survivor)
+                                  child)))
+                          pairs)))
+      ;; Old children no fresh one matched go.
+      (dolist (o olds)
+        (unless (member o used) (remove-record o)))
+      ;; Then put each in its place: one already there stays; one out of
+      ;; place, or new, is inserted there.
+      (let ((i 0))
+        (dolist (child wanted)
+          (let ((children (%record-children target)))
+            (unless (and (< i (length children)) (eq (aref children i) child))
+              (when (record-parent child)
+                (if (eq (record-parent child) target)
+                    (remove-record child)
+                    (%detach child)))
+              (insert-record target child i)))
+          (setq i (+ i 1)))))
+    target))
+
+;;; Make RECORDS the children of TARGET, quietly: this is what the page has.
+(defun %set-children (target records)
+  (let ((children (make-array (max 4 (length records)) :adjustable t :fill-pointer 0)))
+    (dolist (record records)
+      (vector-push-extend record children)
+      (setf (record-parent record) target))
+    (setf (slot-value target 'children) children)))
+
+;;; SURVIVOR in OLD's place among TARGET's children, quietly: the page sees
+;;; one record by one number.
+(defun %swap-in (target old survivor)
+  (let* ((children (%record-children target))
+         (at (position old children)))
+    (when (record-parent survivor)
+      (unless (eq (record-parent survivor) target) (%detach survivor)))
+    (when at (setf (aref children at) survivor))
+    (setf (record-parent survivor) target
+          (record-parent old) nil)))
 
 ;;; Take a fresh record out of the fresh tree it was drawn in, which is
 ;;; thrown away, without telling the page about a tree it never saw.

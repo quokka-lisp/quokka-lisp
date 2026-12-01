@@ -300,9 +300,20 @@
           ((t) (%mark-shown new :pending)
            (push (list :replace old new) %display-queue))
           ;; Not on the page yet: the note that would have shown OLD shows
-          ;; NEW instead.
+          ;; NEW instead. Only that note: one about OLD, or adding a record
+          ;; into it, goes with it, since NEW is another record. A `subst`
+          ;; over the whole queue moved children added to OLD into NEW
+          ;; (#157).
           (:pending (%mark-shown new :pending)
-           (setq %display-queue (subst new old %display-queue))))
+           (setq %display-queue
+                 (remove nil
+                         (mapcar (lambda (note)
+                                   (cond ((and (member (car note) '(:add :replace))
+                                               (eq (third note) old))
+                                          (list (car note) (second note) new))
+                                         ((member old (cdr note)) nil)
+                                         (t note)))
+                                 %display-queue)))))
         (%mark-shown old nil)))
     new))
 

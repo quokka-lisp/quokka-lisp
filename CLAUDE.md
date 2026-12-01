@@ -1125,7 +1125,16 @@ console only when `*debug-io*` is a console stream (`%console-io-p`).
 `:raw-keys t`; `(:pointer :target :action :x :y :button)`; `(:frame :seconds
 s)` while an `:every-frame` viewer is shown, which calls `viewer-tick` and
 redraws; the host merges waiting frames. Rebuild `(:FORMS 2674 :REPLACED
-1941)`.
+1941)` then.
+**#157 is done** (start of step E): **redisplay keeps the fresh record and
+gives it the old one's number** (`%take-identity`: id, shown state, the
+`%shown-records` entry, focus, queued notes by `subst`; `%text-sent` when
+the text is the same, an editor's caret). `%reconcile-children target old
+fresh` builds TARGET's children (the root for a viewer, the fresh record
+below it). A record `display-viewer` keeps a pointer to is the one on the
+page. `show-surface` redraws each viewer as a command (`%run-command`);
+`replace-record` of a pending record rewrites only the note that would have
+shown it. Rebuild `(:FORMS 2677 :REPLACED 1944)`.
 Phase 2's scope was
 **all of tier 1** (Carsten's call): the phase ends when tier 1 is complete and
 measured *and* the compiled compiler reproduces itself byte for byte. The

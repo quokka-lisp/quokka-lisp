@@ -325,7 +325,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 2674 :REPLACED 1941)`, and the numbers
+- Every rebuild reports `(:FORMS 2677 :REPLACED 1944)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with a hundred times an ordinary form's step budget (500 million steps;
   sixty times until #125), and its need grows with the library: about 201
