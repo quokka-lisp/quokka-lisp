@@ -242,6 +242,90 @@
                       nil))
                 (viewer-commands viewer))))
 
+;;; A viewer whose frame only the two default methods above draw. Its cache
+;;; value is the title and the bar commands' states, and its frame records
+;;; are the title and a button each; so when the commands' part of the value
+;;; is unchanged, the title is the only thing that changed, and
+;;; `%redisplay-frame` gives the title record its new text instead of making
+;;; and reconciling the whole frame again (#169: a key at the Tower of Hanoi
+;;; changes the title, "move 3 of 15", and nothing else in the frame; making
+;;; the frame again was over a quarter of what a key cost). The methods are
+;;; found right after their `defmethod`s, so a rebuild takes the ones it just
+;;; defined; whether a class has only these is kept with the dispatch epoch.
+(defvar %default-frame-methods nil)
+(setq %default-frame-methods
+      (list (find-method #'display-viewer-frame nil (list (find-class 'viewer) (find-class t)))
+            (find-method #'viewer-frame-cache-value nil (list (find-class 'viewer)))))
+
+(defvar %default-frame-classes nil)  ; (epoch . ((class . answer) ...))
+
+(defun %default-frame-p (viewer)
+  (let ((class (class-of viewer)))
+    (unless (eq (car %default-frame-classes) %dispatch-epoch)
+      (setq %default-frame-classes (list %dispatch-epoch)))
+    (let ((entry (assoc class (cdr %default-frame-classes) :test #'eq)))
+      (if entry
+          (cdr entry)
+          (let ((answer (and (every (lambda (m) (%member-eq m %default-frame-methods))
+                                    (compute-applicable-methods #'display-viewer-frame
+                                                                (list viewer nil)))
+                             (every (lambda (m) (%member-eq m %default-frame-methods))
+                                    (compute-applicable-methods #'viewer-frame-cache-value
+                                                                (list viewer))))))
+            (push (cons class answer) (cdr %default-frame-classes))
+            answer)))))
+
+;;; Bring a frame the default methods drew (`%default-frame-p`) from the
+;;; cache value OLD to NEW in place, when the same commands are in the bar
+;;; under the same labels: the title record gets the new title and a
+;;; button whose command now applies, or no longer does, its new state.
+;;; False, having changed nothing, when the frame's records are not the
+;;; ones those methods make, and then the frame is made again.
+(defun %refresh-frame (frame old new)
+  (let* ((children (%record-children frame))
+         (count (length children))
+         (title (and (plusp count) (aref children 0))))
+    ;; By the records' own properties, not `typep`, which looks the class
+    ;; up by name each time: only the title has `:title`, and the default
+    ;; frame keys only its buttons by command name.
+    (when (and title
+               (getf (record-properties title) :title)
+               (stringp (car new))
+               (%same-bar-p (cdr old) (cdr new))
+               (%bar-buttons-p children count (cdr new)))
+      (unless (string= (car new) (car old))
+        (%replace-text title (car new)))
+      (do ((states (cdr new) (cdddr states)))
+          ((null states) t)
+        (let ((button (%bar-button children count (first states)))
+              (enabled (if (third states) t nil)))
+          (unless (eq enabled (record-property button :enabled))
+            (setf (record-property button :enabled) enabled)))))))
+
+;;; Whether two bars' states, `(name label applies ...)`, name the same
+;;; commands with the same labels.
+(defun %same-bar-p (old new)
+  (cond ((null old) (null new))
+        ((null new) nil)
+        (t (and (eq (first old) (first new))
+                (equal (second old) (second new))
+                (%same-bar-p (cdddr old) (cdddr new))))))
+
+;;; Whether the frame's CHILDREN have a button for every command in STATES.
+(defun %bar-buttons-p (children count states)
+  (or (null states)
+      (and (%bar-button children count (first states))
+           (%bar-buttons-p children count (cdddr states)))))
+
+;;; The button among CHILDREN for the command NAME: the default frame keys
+;;; each button by its command (`%command-button-record`).
+(defun %bar-button (children count name)
+  (do ((i 1 (+ i 1)))
+      ((>= i count) nil)
+    (let ((child (aref children i)))
+      (when (eq (record-key child) name)
+        (return child)))))
+
 ;;; ------------------------------------------------------------------------
 ;;; Keys
 ;;;

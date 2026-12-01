@@ -1311,6 +1311,20 @@ textarea (whose own text is transparent), `wantsKey`, Alt keys named by
 which the page applies on top of later typing and answers with an `:edit`;
 a whole `:set :text` wiped out what was typed between a key and its answer.
 Rebuild `(:FORMS 3041 :REPLACED 2182)`.
+**#169, third round** (book chapter 117): **the machine keeps the running
+function's code and constants** (`Vm::fetch`, an inline cache keyed on the
+function's word): sound with no invalidation because a `Vm` lives inside
+one mutation and nothing moves inside one — **never keep a `Fetch`, or
+any heap index, across mutations**. A frame the two default methods draw
+(`%default-frame-p`, per class with the epoch) is changed in place when
+only the title or a command's state changed (`%refresh-frame`): a program's
+own `display-viewer-frame` or `viewer-frame-cache-value` method takes the
+long way. `editor-syntax` is kept until `%readtable-changes` (a fresh cons
+every readtable change sets — **a new readtable mutator must set it**);
+the flush finds a child from the end (`%child-place`); `revappend` tests
+`consp` and calls `endp` only at the end. A key at Hanoi 12.1 → 8.3 ms
+natively (205,000 steps), ~14 ms in wasm; a listener form ~13 ms.
+Rebuild `(:FORMS 3053 :REPLACED 2189)`.
 Phase 2's scope was
 **all of tier 1** (Carsten's call): the phase ends when tier 1 is complete and
 measured *and* the compiled compiler reproduces itself byte for byte. The

@@ -377,7 +377,15 @@ pub fn decode_in_heap<'h>(
     let mut buffer = [0u8; MAX_INSTRUCTION];
     let wanted = (length - at).min(MAX_INSTRUCTION);
     let available = mc.raw_bytes(code, at, &mut buffer[..wanted]);
-    match decode(&buffer[..available], 0) {
+    decode_window(&buffer[..available], at)
+}
+
+/// Decode the instruction that starts a WINDOW of at most five bytes copied
+/// from byte AT of a function's code, reporting places as places in the
+/// code. The machine's fetch (`Vm::decode_at`) and [`decode_in_heap`] share
+/// it.
+pub fn decode_window(window: &[u8], at: usize) -> Result<Decoded, CodeError> {
+    match decode(window, 0) {
         Ok(d) => Ok(Decoded {
             next: at + d.next,
             ..d

@@ -523,6 +523,9 @@ a character, `nil`, `t`. Contrast a *reference*, which points into the heap.
 <a id="ink"></a>
 **Ink.** A name the theme gives a colour, such as `:accent` or `:error`, which output is written in. The world sends the name; the page's style sheet decides the colour, light and dark. ([96](part-12-display/96-output-records.md))
 
+<a id="inline-cache"></a>
+**Inline cache.** A remembered answer kept with the key it was found for, so that the next time the key is the same the answer is used without looking again. Deutsch and Schiffman's Smalltalk-80 kept one at each call for method lookup; Quokka keeps one in each generic function ([74](part-7-objects/74-generic-functions.md), [111](part-13-presentations/111-where-the-time-went.md)) and one in the machine for the running function's code ([117](part-13-presentations/117-the-second-look.md)).
+
 <a id="instruction-selection"></a>
 **Instruction selection.** Choosing *which* instructions express a form, when
 several would work. `(+ 1 2)` can be a function-cell read and a call, or a

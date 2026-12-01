@@ -55,8 +55,23 @@
 ;;; reader macro the page cannot know the meaning of, one a program wrote,
 ;;; is only a terminator to it.
 
+;;; The readtable, the readtable changes and the syntax last worked out.
+(defvar %editor-syntax-kept nil)
+
 (defun editor-syntax (&optional (readtable *readtable*))
   (let ((readtable (%the-readtable readtable))
+        (kept %editor-syntax-kept))
+    ;; Every new listener entry asks; the answer changes only with the
+    ;; readtable (#169: working it out was a twentieth of a listener round
+    ;; trip). The list returned is shared: it is not to be changed.
+    (if (and (eq (first kept) readtable) (eq (second kept) %readtable-changes))
+        (third kept)
+        (let ((syntax (%editor-syntax readtable)))
+          (setq %editor-syntax-kept (list readtable %readtable-changes syntax))
+          syntax))))
+
+(defun %editor-syntax (readtable)
+  (let ((readtable readtable)
         (opens nil) (closes nil) (quotes nil) (escapes nil) (bars nil)
         (comments nil) (terminators nil) (block nil) (character nil))
     ;; Downwards, so that each list, built by pushing, is in code order.

@@ -967,6 +967,7 @@ impl<'h> Mutation<'h> {
     /// If `v` is not a heap object, if `index` is out of range, or if this
     /// object's slots are raw words rather than values — use [`Self::raw_slot`]
     /// for those.
+    #[inline]
     pub fn slot(&self, v: Value<'h>, index: usize) -> Value<'h> {
         Value::from_bits(self.storage.words[self.slot_at(v, index, true)])
     }
@@ -987,6 +988,7 @@ impl<'h> Mutation<'h> {
     /// # Panics
     /// If `v` is not a heap object, if `index` is out of range, or if this
     /// object's slots *are* values.
+    #[inline]
     pub fn raw_slot(&self, v: Value<'h>, index: usize) -> u64 {
         self.storage.words[self.slot_at(v, index, false)]
     }
@@ -1024,6 +1026,48 @@ impl<'h> Mutation<'h> {
         let mut shift = (index % 8) * 8;
         let mut n = 0;
         while n < out.len() && word_at < end_word {
+            out[n] = (self.storage.words[word_at] >> shift) as u8;
+            n += 1;
+            shift += 8;
+            if shift == 64 {
+                shift = 0;
+                word_at += 1;
+            }
+        }
+        n
+    }
+
+    /// Where a raw object's slots are: the index of its first slot word and
+    /// one past its last. For a cache of where code is (`Vm::fetch`), which
+    /// is sound only while nothing moves, that is, within this mutation.
+    ///
+    /// # Panics
+    /// As [`Self::raw_slot`], for an object with no raw slots.
+    pub(crate) fn raw_words(&self, v: Value<'h>) -> (usize, usize) {
+        let at = self.index(v);
+        let header = self.header(v);
+        assert!(
+            !header.object_type.slots_are_values(),
+            "{:?} slots are values",
+            header.object_type
+        );
+        (at + HEADER_WORDS, at + HEADER_WORDS + header.slots)
+    }
+
+    /// [`Self::raw_bytes`] over words [`Self::raw_words`] found: the bytes
+    /// from INDEX on, counted from word FIRST, read into OUT, never past
+    /// word END. How many were read.
+    pub(crate) fn bytes_in_words(
+        &self,
+        first: usize,
+        end: usize,
+        index: usize,
+        out: &mut [u8],
+    ) -> usize {
+        let mut word_at = first + index / 8;
+        let mut shift = (index % 8) * 8;
+        let mut n = 0;
+        while n < out.len() && word_at < end {
             out[n] = (self.storage.words[word_at] >> shift) as u8;
             n += 1;
             shift += 8;

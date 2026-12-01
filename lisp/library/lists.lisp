@@ -559,9 +559,12 @@
                (setq last-cons (last list))))))))
 
 (defun revappend (list tail)
-  (do ((rest list (cdr rest))
-       (out tail (cons (car rest) out)))
-      ((endp rest) out)))
+  ;; `consp` while there are conses, and `endp` only at the end, where it
+  ;; signals for a dotted list: calling `endp`, a function, at every element
+  ;; made this a twelfth of what a listener round trip cost (#169).
+  (if (consp list)
+      (revappend (cdr list) (cons (car list) tail))
+      (progn (endp list) tail)))
 
 (defun nreconc (list tail) (revappend list tail))
 

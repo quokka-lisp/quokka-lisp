@@ -158,6 +158,7 @@
 - [A world that keeps itself](part-13-presentations/114-a-world-that-keeps-itself.md)
 - [The system reads its own source](part-13-presentations/115-the-system-reads-its-own-source.md)
 - [Help while you type](part-13-presentations/116-help-while-you-type.md)
+- [The second look](part-13-presentations/117-the-second-look.md)
 
 # Looking ahead
 

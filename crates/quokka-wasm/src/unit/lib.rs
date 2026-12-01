@@ -1464,6 +1464,35 @@ fn a_name_opens_its_definition_in_the_inspector() {
     assert!(menu.contains("\"class\""), "{menu}");
 }
 
+/// A key at the puzzle changes the title, and at the first move whether
+/// Back applies: the frame's records are kept and given the new text and
+/// state, never made again (#169).
+#[test]
+fn a_key_changes_the_frame_in_place() {
+    let (mut q, opened) = hanoi();
+    let tile = node_id(&opened, "TILE", " (:KEYS").expect("tile");
+    let press = |q: &mut Quokka| {
+        q.post_event(&format!(
+            "(:key :target {tile} :key \"ArrowRight\" :code \"ArrowRight\" :modifiers ())"
+        ));
+        settle(q)
+    };
+    let first = press(&mut q);
+    assert!(
+        first.contains(":TEXT \"Tower of Hanoi · move 1 of 15\")"),
+        "{first}"
+    );
+    assert!(first.contains(":ENABLED T)"), "Back now applies: {first}");
+    assert!(!first.contains("(:BUTTON "), "no new button: {first}");
+    let second = press(&mut q);
+    assert!(
+        second.contains(":TEXT \"Tower of Hanoi · move 2 of 15\")"),
+        "{second}"
+    );
+    assert!(!second.contains(":ENABLED"), "no button changed: {second}");
+    assert!(!second.contains("(:BUTTON "), "no new button: {second}");
+}
+
 /// Forms entered at the listener, one after another.
 #[test]
 #[ignore]

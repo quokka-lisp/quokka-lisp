@@ -214,6 +214,47 @@ pub struct Vm<'a, 'h> {
     /// How many `funcall`s and `apply`s deep the call being resolved is
     /// (`Vm::redirect`); back to zero once a callee is entered.
     redirections: u32,
+    /// Where the running function's code and constants are, kept from one
+    /// step to the next (#169). Every step fetched its instruction by
+    /// reading the function's code slot, its length slot and the code
+    /// object's header again, and every constant by reading the constants
+    /// slot and that vector's header: a quarter of what the machine spent.
+    /// This is an *inline cache* of the kind Deutsch and Schiffman's
+    /// Smalltalk-80 kept for method lookup, here for the instruction fetch:
+    /// keyed on the function, filled on a miss. It cannot go stale while
+    /// this `Vm` lives, because a `Vm` lives inside one mutation and nothing
+    /// moves inside a mutation (collections happen only between them, see
+    /// `Heap::mutate`), and a function's code and constants never change
+    /// after it is made.
+    fetch: Fetch<'h>,
+}
+
+/// The running function's code and constants, found once (`Vm::fetch`).
+#[derive(Clone, Copy)]
+struct Fetch<'h> {
+    /// The function these are for, as its word; 0 is no function, since no
+    /// reference is the word 0.
+    function: u64,
+    /// The code: its first word in the heap, one past its last, and its
+    /// length in bytes.
+    first: usize,
+    end: usize,
+    length: usize,
+    /// The constants vector and how many it holds (0 when the function
+    /// has none, so any constant asked for is refused as before).
+    constants: Value<'h>,
+    constant_count: usize,
+}
+
+impl Fetch<'_> {
+    const EMPTY: Self = Fetch {
+        function: 0,
+        first: 0,
+        end: 0,
+        length: 0,
+        constants: Value::NIL,
+        constant_count: 0,
+    };
 }
 
 /// How many times one call may be handed on by `funcall` or `apply` before
@@ -291,6 +332,7 @@ impl<'a, 'h> Vm<'a, 'h> {
             signalling: false,
             terminating: false,
             redirections: 0,
+            fetch: Fetch::EMPTY,
         }
         .unbind_all();
         let wanted = mc
@@ -321,6 +363,7 @@ impl<'a, 'h> Vm<'a, 'h> {
             signalling: false,
             terminating: false,
             redirections: 0,
+            fetch: Fetch::EMPTY,
         }
     }
 
@@ -344,6 +387,7 @@ impl<'a, 'h> Vm<'a, 'h> {
             signalling: false,
             terminating: false,
             redirections: 0,
+            fetch: Fetch::EMPTY,
         }
     }
 
@@ -1878,16 +1922,69 @@ impl<'a, 'h> Vm<'a, 'h> {
     }
 
     fn constant(&mut self, k: i32) -> Result<Value<'h>, EvalError> {
-        let f = self.mc.register(Register::Function);
-        let constants = self.mc.slot(f, function::CONSTANTS);
+        let fetch = self.fetch();
         let k = k as usize;
-        if !constants.is_object() || k >= self.mc.header(constants).slots {
+        if k >= fetch.constant_count {
             return Err(EvalError::Fault {
                 operator: "a compiled function",
                 detail: "names a constant it does not have",
             });
         }
-        Ok(self.mc.slot(constants, k))
+        Ok(self.mc.slot(fetch.constants, k))
+    }
+
+    /// The running function's code and constants (`Vm::fetch`, the field):
+    /// the kept answer while the function is the same one, else found and
+    /// kept. Checking the function costs one register read and one
+    /// comparison, where finding them costs four checked slot reads.
+    fn fetch(&mut self) -> Fetch<'h> {
+        let f = self.mc.register(Register::Function);
+        if f.bits() != self.fetch.function {
+            self.fetch = self.find_fetch(f);
+        }
+        self.fetch
+    }
+
+    #[cold]
+    fn find_fetch(&self, f: Value<'h>) -> Fetch<'h> {
+        let code = self.mc.slot(f, function::CODE);
+        let length = self
+            .mc
+            .slot(f, function::CODE_LENGTH)
+            .as_fixnum()
+            .unwrap_or(0)
+            .max(0) as usize;
+        let (first, end) = self.mc.raw_words(code);
+        let constants = self.mc.slot(f, function::CONSTANTS);
+        let constant_count = if constants.is_object()
+            && self.mc.header(constants).object_type == ObjectType::Vector
+        {
+            self.mc.header(constants).slots
+        } else {
+            0
+        };
+        Fetch {
+            function: f.bits(),
+            first,
+            end,
+            length,
+            constants,
+            constant_count,
+        }
+    }
+
+    /// Decode the instruction at byte AT of the running function's code,
+    /// as `code::decode_in_heap` does, from the words `fetch` found.
+    fn decode_at(&self, fetch: &Fetch<'h>, at: usize) -> Result<code::Decoded, CodeError> {
+        if at >= fetch.length {
+            return Err(CodeError::Truncated { at });
+        }
+        let mut buffer = [0u8; code::MAX_INSTRUCTION];
+        let wanted = (fetch.length - at).min(code::MAX_INSTRUCTION);
+        let available = self
+            .mc
+            .bytes_in_words(fetch.first, fetch.end, at, &mut buffer[..wanted]);
+        code::decode_window(&buffer[..available], at)
     }
 
     fn jump(&mut self, from: usize, offset: i32) -> Transition {
@@ -1939,15 +2036,9 @@ impl Vm<'_, '_> {
             return self.step_unwind();
         }
 
-        let f = self.mc.register(Register::Function);
-        let code = self.mc.slot(f, function::CODE);
-        let length = self
-            .mc
-            .slot(f, function::CODE_LENGTH)
-            .as_fixnum()
-            .unwrap_or(0) as usize;
+        let fetch = self.fetch();
         let at = self.mc.pc();
-        let decoded = match code::decode_in_heap(self.mc, code, length, at) {
+        let decoded = match self.decode_at(&fetch, at) {
             Ok(d) => d,
             Err(CodeError::UnknownOpcode { .. }) => {
                 return self.fail(EvalError::Fault {

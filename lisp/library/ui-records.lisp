@@ -203,7 +203,9 @@
 ;;; function they are inside is the definition to show.
 (defun %drawing-function-p (callee)
   (let ((symbol (and (not (%funcallable-instance-p callee))
-                     (%drawing-name-symbol (%function-name callee)))))
+                     (let ((name (%function-name callee)))
+                       ;; Most names are symbols: no call for those.
+                       (if (symbolp name) name (%drawing-name-symbol name))))))
     (and symbol
          (multiple-value-bind (answer found) (gethash symbol %drawing-names)
            (if found
@@ -614,6 +616,15 @@
         (push memo %flush-memos)
         memo)))
 
+;;; Where CHILD is among CHILDREN, looking from place I towards the front.
+;;; From the end, since a record is most often added at or near it: the
+;;; listener puts each new entry just above its input, and `position` from
+;;; the front made every round trip cost more than the one before (#169).
+(defun %child-place (child children i)
+  (cond ((< i 0) nil)
+        ((eq (aref children i) child) i)
+        (t (%child-place child children (- i 1)))))
+
 (defun %shown-sibling-after (child)
   (let* ((parent (record-parent child))
          (children (%record-children parent))
@@ -621,7 +632,7 @@
          (next (+ (caddr memo) 1))
          (at (if (and (< next (length children)) (eq (aref children next) child))
                  next
-                 (position child children)))
+                 (%child-place child children (- (length children) 1))))
          (tail (or (cadr memo) (length children)))
          (found nil))
     (do ((i (+ at 1) (+ i 1)))
@@ -667,7 +678,7 @@
 
 (defun %wire-text (value)
   (let ((pieces (%wire-pieces value nil)))
-    (%join-pieces (nreverse pieces))))
+    (%join-pieces pieces t)))
 
 ;;; VALUE's text as strings consed onto PIECES, last first.
 (defun %wire-pieces (value pieces)
@@ -744,15 +755,24 @@
 
 ;;; The pieces joined into one string, two at a time and then those two by
 ;;; two, so that each character is copied about log2(n) times and not n.
-(defun %join-pieces (pieces)
+;;; REVERSED says the pieces are last first. A pass conses each pair onto
+;;; the front of what it has joined, so it leaves the pieces in the other
+;;; order, and the next pass joins them the other way round: reversing the
+;;; list after each pass was a twelfth of a listener round trip (#169).
+(defun %join-pieces (pieces reversed)
   (cond ((null pieces) "")
         ((null (cdr pieces)) (car pieces))
-        (t (%join-pieces (%join-pairs pieces nil)))))
+        (t (%join-pieces (%join-pairs pieces nil reversed) (not reversed)))))
 
-(defun %join-pairs (pieces joined)
-  (cond ((null pieces) (nreverse joined))
-        ((null (cdr pieces)) (nreverse (cons (car pieces) joined)))
-        (t (%join-pairs (cddr pieces) (cons (%string-append (car pieces) (cadr pieces)) joined)))))
+(defun %join-pairs (pieces joined reversed)
+  (cond ((null pieces) joined)
+        ((null (cdr pieces)) (cons (car pieces) joined))
+        (t (%join-pairs (cddr pieces)
+                        (cons (if reversed
+                                  (%string-append (cadr pieces) (car pieces))
+                                  (%string-append (car pieces) (cadr pieces)))
+                              joined)
+                        reversed))))
 
 ;;; ------------------------------------------------------------------------
 ;;; The recording stream

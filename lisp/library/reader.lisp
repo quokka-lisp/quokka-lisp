@@ -390,6 +390,14 @@
 (defun %the-readtable (designator)
   (if designator designator %standard-readtable))
 
+;;; Set to a fresh cons by everything below that changes which characters
+;;; are macro characters or what syntax a character has, so that an answer
+;;; worked out from a readtable can be kept until it changes (`editor-syntax`
+;;; in `ui-editing.lisp`, #169). A cons rather than a counter, as the
+;;; dispatch epoch is: nothing then depends on how many changes a world has
+;;; seen.
+(defvar %readtable-changes (list nil))
+
 ;;; A copy of FROM, into TO if there is one. The standard readtable itself is
 ;;; never changed after this file; programs change copies, and `*readtable*`
 ;;; starts as one.
@@ -408,6 +416,7 @@
                  (maphash (lambda (sub function) (setf (gethash sub copy) function)) table)
                  (setf (gethash char (%readtable-dispatch to)) copy)))
              (%readtable-dispatch from))
+    (setq %readtable-changes (list nil))
     to))
 
 (defun %copy-table (table)
@@ -425,6 +434,7 @@
     (setf (gethash char (%readtable-macros readtable)) (cons function non-terminating-p))
     (if (member (%standard-syntax char) '(:whitespace :single-escape :multiple-escape))
         (%syntax-table readtable))
+    (setq %readtable-changes (list nil))
     t))
 
 ;;; The syntax table of READTABLE, made on first use.
@@ -455,6 +465,7 @@
           (t (remhash to-char (%readtable-macros to))
              (let ((type (%table-syntax from from-char)))
                (setf (gethash to-char syntax) (if (eq type :invalid) :constituent type)))))
+    (setq %readtable-changes (list nil))
     t))
 
 ;;; The function and whether it is non-terminating, or nil.
@@ -470,6 +481,7 @@
 ;;; Sub-characters are case-insensitive: `#c` and `#C` are one.
 (defun set-dispatch-macro-character (char sub-char function &optional (readtable *readtable*))
   (setf (gethash (char-upcase sub-char) (%dispatch-table char readtable)) function)
+  (setq %readtable-changes (list nil))
   t)
 
 (defun get-dispatch-macro-character (char sub-char &optional (readtable *readtable*))
