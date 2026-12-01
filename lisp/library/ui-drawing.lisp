@@ -82,24 +82,34 @@
   (or *drawing* (error "drawing outside with-drawing")))
 
 (defun %add-shape (type options &rest geometry)
-  (let ((properties (list* :type type geometry)))
-    (do ((tail options (cddr tail)))
-        ((endp tail))
-      (let ((value (cadr tail)))
-        (when value
-          (setq properties
-                (append properties
-                        (list (car tail)
-                              (if (realp value) (%coordinate value) value)))))))
+  ;; GEOMETRY is a fresh `&rest` list, so the options that are given are put
+  ;; on its end in place; appending them one at a time made a new list for
+  ;; each (#169).
+  (let ((properties (cons :type (cons type (nconc geometry (%given-options options))))))
     (add-record (%drawing-target) (make-instance 'shape-record :properties properties))))
+
+;;; The options with a value, as a property list, a number made one the page
+;;; can read.
+(defun %given-options (options)
+  (cond ((null options) nil)
+        ((null (cadr options)) (%given-options (cddr options)))
+        (t (let ((value (cadr options)))
+             (cons (car options)
+                   (cons (if (realp value) (%coordinate value) value)
+                         (%given-options (cddr options))))))))
+
+;;; The smaller of two reals, and how far apart they are: `min` and `abs`
+;;; take any number of arguments, or any number, and a rectangle needs two.
+(defun %lesser (a b) (if (< b a) b a))
+(defun %distance (a b) (if (< a b) (- b a) (- a b)))
 
 ;;; The options every shape takes: its ink, the thickness of its line, and
 ;;; whether it is filled (the default for closed shapes, as in CLIM).
 (defun draw-rectangle* (x1 y1 x2 y2 &key (ink +ink+) (filled t) line-thickness corner-radius)
   (%add-shape :rectangle (list :ink ink :filled filled :line-thickness line-thickness
                            :corner-radius corner-radius)
-          :x (%coordinate (min x1 x2)) :y (%coordinate (min y1 y2))
-          :width (%coordinate (abs (- x2 x1))) :height (%coordinate (abs (- y2 y1)))))
+          :x (%coordinate (%lesser x1 x2)) :y (%coordinate (%lesser y1 y2))
+          :width (%coordinate (%distance x1 x2)) :height (%coordinate (%distance y1 y2))))
 
 (defun draw-circle* (cx cy radius &key (ink +ink+) (filled t) line-thickness)
   (%add-shape :ellipse (list :ink ink :filled filled :line-thickness line-thickness)

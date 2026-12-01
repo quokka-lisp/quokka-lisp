@@ -996,10 +996,17 @@
 
 ;;; What the standard method of `make-instance` does (CLHS 7.1): the default
 ;;; initargs added, the initargs checked, then `allocate-instance` and
-;;; `initialize-instance`, both generic.
+;;; `initialize-instance`, both generic. A class that has a constructor is
+;;; made by it instead.
 (defun %make-instance (class &rest initargs)
   (let* ((class (%ensure-finalized (%class-designated class)))
-         (initargs (%add-default-initargs class initargs)))
+         (constructor (%class-constructor class)))
+    (if constructor
+        (funcall constructor initargs)
+        (%make-instance-in-full class initargs))))
+
+(defun %make-instance-in-full (class initargs)
+  (let ((initargs (%add-default-initargs class initargs)))
     (unless (or (eq (class-of class) (gethash 'standard-class %class-table))
                 (eq (class-of class) (gethash 'funcallable-standard-class %class-table)))
       (error "make-instance cannot make an instance of this class" (%class-name class)))
@@ -1016,6 +1023,80 @@
         (let ((instance (apply #'allocate-instance class initargs)))
           (apply #'initialize-instance instance initargs)
           instance))))
+
+;;; ------------------------------------------------------------------------
+;;; Constructors (#169)
+;;;
+;;; Even for a plain class (#163), `make-instance` did the same work on every
+;;; call: find the class's slots, and for each one look through the
+;;; initargs, test whether it is bound, and call its initform. That work
+;;; depends only on the class, its slots and the methods of the three
+;;; initialization functions, so it is done once, into a *constructor*: a
+;;; function of the initargs that makes the slot vector, fills it from a
+;;; plan made in advance (each slot's place, its initargs and its initform
+;;; function), and wraps it. This is what PCL calls a constructor ("ctor")
+;;; and SBCL still uses. A constructor is kept with the epoch and the
+;;; class's wrapper, so a new method on one of the initialization functions
+;;; or a redefinition of the class makes it again. A class it cannot serve
+;;; (not plain, a metaclass other than `standard-class`, default initargs,
+;;; a shared slot) has none, and takes the path above.
+
+(defvar %constructors (make-hash-table :test 'eq))
+
+;;; CLASS's constructor, or nil.
+(defun %class-constructor (class)
+  (let ((entry (gethash class %constructors))
+        (wrapper (%class-wrapper class)))
+    (if (and entry (eq (car entry) %dispatch-epoch) (eq (cadr entry) wrapper))
+        (cddr entry)
+        (let ((constructor (%make-constructor class)))
+          (setf (gethash class %constructors) (list* %dispatch-epoch wrapper constructor))
+          constructor))))
+
+(defun %make-constructor (class)
+  (when (and (eq (class-of class) (gethash 'standard-class %class-table))
+             (null (%class-default-initargs class))
+             (%plain-initialization-p class))
+    (let* ((wrapper (%class-wrapper class))
+           (count (length (%wrapper-slot-names wrapper)))
+           (initargs (%make-vector count nil))
+           (functions (%make-vector count nil))
+           (valid (%valid-initargs class '(allocate-instance initialize-instance shared-initialize))))
+      (dolist (slot (%class-slots class))
+        (let ((location (%slot-definition-location slot)))
+          (unless (integerp location) (return-from %make-constructor nil))
+          (setf (aref initargs location) (%slot-definition-initargs slot)
+                (aref functions location) (%slot-definition-initfunction slot))))
+      (lambda (supplied)
+        (when supplied (%check-supplied-initargs supplied valid))
+        (let ((slots (%make-vector count %slot-unbound-marker)))
+          (%fill-slots slots supplied initargs functions 0 count)
+          (%allocate-standard-instance wrapper slots))))))
+
+;;; What `%check-initargs` checks, with the valid initargs already known.
+(defun %check-supplied-initargs (supplied valid)
+  (unless (and (listp supplied) (evenp (length supplied)))
+    (error 'program-error "an odd number of initialization arguments" supplied))
+  (unless (or (eq valid t) (getf supplied :allow-other-keys))
+    (do ((rest supplied (cddr rest)))
+        ((null rest))
+      (unless (%member-eq (car rest) valid)
+        (error 'program-error "an invalid initialization argument" (car rest))))))
+
+;;; Fill the slot vector from I on: from the first supplied initarg naming
+;;; a slot, else from its initform, in the order of the slots, as
+;;; `shared-initialize` does. A function that calls itself rather than a
+;;; `do`, which costs fifty steps to enter (#161).
+(defun %fill-slots (slots supplied initargs functions i count)
+  (if (= i count)
+      slots
+      (let* ((names (aref initargs i))
+             (found (and supplied names (%initarg-for names supplied))))
+        (if found
+            (setf (aref slots i) (cadr found))
+            (let ((function (aref functions i)))
+              (when function (setf (aref slots i) (funcall function)))))
+        (%fill-slots slots supplied initargs functions (+ i 1) count))))
 
 (defun %reinitialize-instance (instance &rest initargs)
   (%ensure-current-instance instance)

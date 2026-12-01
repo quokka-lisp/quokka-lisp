@@ -25,11 +25,25 @@
 ;;; otherwise a ratio with a positive denominator.
 (defun %ratio (n d)
   (if (eql d 0) (error 'division-by-zero "division by zero" n))
-  (let ((g (gcd n d)))
-    (let ((n (truncate n g))
-          (d (truncate d g)))
-      (if (minusp d) (setq n (- n) d (- d)))
-      (if (eql d 1) n (%make-ratio n d)))))
+  (if (and (%fixnump n) (%fixnump d))
+      ;; Both fixnums, the usual case: Euclid's algorithm and the
+      ;; truncating quotient on fixnums, with none of `gcd`'s and
+      ;; `truncate`'s generality (#169: a ratio operation cost a thousand
+      ;; steps, and the Hanoi tutorial draws with ratios).
+      (let* ((g (%gcd2 (if (< n 0) (- n) n) (if (< d 0) (- d) d)))
+             (n (%quotient n g))
+             (d (%quotient d g)))
+        (if (< d 0) (setq n (- n) d (- d)))
+        (if (eq d 1) n (%make-ratio n d)))
+      (let ((g (gcd n d)))
+        (let ((n (truncate n g))
+              (d (truncate d g)))
+          (if (minusp d) (setq n (- n) d (- d)))
+          (if (eql d 1) n (%make-ratio n d))))))
+
+;;; Is OBJECT a fixnum? An integer that is not a bignum: two primitives.
+(defun %fixnump (object)
+  (and (integerp object) (not (%bignump object))))
 
 (defun numerator (rational)
   (cond ((%ratiop rational) (%ratio-numerator rational))
@@ -50,8 +64,10 @@
 ;;; in lowest terms by `%ratio`.
 (defun %ratio-arithmetic (operation a b)
   (if (or (%ratiop a) (%ratiop b))
-      (let ((an (numerator a)) (ad (denominator a))
-            (bn (numerator b)) (bd (denominator b)))
+      (let ((an (if (%ratiop a) (%ratio-numerator a) a))
+            (ad (if (%ratiop a) (%ratio-denominator a) 1))
+            (bn (if (%ratiop b) (%ratio-numerator b) b))
+            (bd (if (%ratiop b) (%ratio-denominator b) 1)))
         (cond ((eq operation '+) (%ratio (+ (* an bd) (* bn ad)) (* ad bd)))
               ((eq operation '-) (%ratio (- (* an bd) (* bn ad)) (* ad bd)))
               ((eq operation '*) (%ratio (* an bn) (* ad bd)))
@@ -83,6 +99,17 @@
 ;;; double rounding SBCL avoids; it can differ from SBCL's in the last bit of
 ;;; a subnormal.
 (defun %ratio-to-double (ratio)
+  (let ((n (%ratio-numerator ratio))
+        (d (%ratio-denominator ratio)))
+    ;; Both parts exact as doubles (below 2^53): one division of doubles,
+    ;; which IEEE 754 rounds correctly, is the nearest double to their
+    ;; quotient.
+    (if (and (%fixnump n) (%fixnump d)
+             (< n 9007199254740992) (> n -9007199254740992) (< d 9007199254740992))
+        (/ (%float n) (%float d))
+        (%ratio-to-double-in-full ratio))))
+
+(defun %ratio-to-double-in-full (ratio)
   (let* ((n (abs (numerator ratio)))
          (d (denominator ratio))
          (shift (- 55 (- (integer-length n) (integer-length d))))

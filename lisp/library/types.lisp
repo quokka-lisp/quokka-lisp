@@ -99,10 +99,13 @@
 ;;; ------------------------------------------------------------------------
 ;;; Kinds of object the predicates elsewhere do not name
 
-(defun %fixnump (object)
-  (and (integerp object) (<= most-negative-fixnum object most-positive-fixnum)))
-
-(defun %bignump (object) (and (integerp object) (not (%fixnump object))))
+;;; `%fixnump` is in `ratios.lisp`. A bignum is an integer outside the fixnums:
+;;; two comparisons, which the machine does itself for a fixnum, where this
+;;; was a three-argument `<=`, a call of the library's, and every test of a
+;;; number paid for it (#169).
+(defun %bignump (object)
+  (and (integerp object)
+       (or (< object most-negative-fixnum) (> object most-positive-fixnum))))
 
 ;;; SBCL's base characters are the ASCII ones.
 (defun %base-char-p (object) (and (characterp object) (< (char-code object) 128)))

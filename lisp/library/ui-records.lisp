@@ -62,8 +62,7 @@
 
 ;;; A run of text in one style. Its text grows as a stream writes to it.
 (defclass text-record (output-record)
-  ((text :initform (make-array 16 :element-type 'character :adjustable t :fill-pointer 0)
-         :reader record-text)
+  ((text :initform (%make-growable-vector 16 t) :reader record-text)
    ;; How many characters of the text the page has, or nil when that is
    ;; not known and the whole text must be sent: a flush sends what was
    ;; written since the last one, not everything again (#166).
@@ -72,8 +71,7 @@
 
 ;;; A record with children, kept in order in an adjustable vector.
 (defclass container-record (output-record)
-  ((children :initform (make-array 4 :adjustable t :fill-pointer 0)
-             :reader %record-children)))
+  ((children :initform (%make-growable-vector 4) :reader %record-children)))
 
 (defun record-children (record)
   (let ((children (%record-children record))
@@ -134,12 +132,18 @@
     "QUOKKA-DEBUG" "QUOKKA-THREAD"))
 (defvar %machinery-packages nil)
 
-(defun %drawing-function ()
-  (do ((i 1 (+ i 1)))
-      ((> i 64) nil)
-    (let ((callee (%frame-callee i)))
-      (cond ((null callee) (return nil))
-            ((%drawing-function-p callee) (return callee))))))
+;;; Asked for every record made, so written lean: a function that calls
+;;; itself, not a `do` (fifty steps to enter, #161), and `%member-eq`, not
+;;; `member`, whose keywords cost more than the search (#169).
+(defun %drawing-function () (%drawing-function-from 1))
+
+(defun %drawing-function-from (i)
+  (if (> i 64)
+      nil
+      (let ((callee (%frame-callee i)))
+        (cond ((null callee) nil)
+              ((%drawing-function-p callee) callee)
+              (t (%drawing-function-from (+ i 1)))))))
 
 ;;; Is CALLEE a function a person wrote or can browse: one named by a symbol
 ;;; outside the machinery? A method counts by its generic function's name;
@@ -147,16 +151,16 @@
 ;;; stack is the code that drew. Local and anonymous functions do not: the
 ;;; function they are inside is the definition to show.
 (defun %drawing-function-p (callee)
-  (let ((symbol (%drawing-name-symbol
-                 (if (%funcallable-instance-p callee) nil (%function-name callee)))))
+  (let ((symbol (and (not (%funcallable-instance-p callee))
+                     (%drawing-name-symbol (%function-name callee)))))
     (and symbol
          (let ((package (symbol-package symbol)))
            (and package
-                (not (member package
-                             (or %machinery-packages
-                                 (setq %machinery-packages
-                                       (remove nil (mapcar #'find-package
-                                                           %machinery-package-names)))))))))))
+                (not (%member-eq package
+                                 (or %machinery-packages
+                                     (setq %machinery-packages
+                                           (remove nil (mapcar #'find-package
+                                                               %machinery-package-names)))))))))))
 
 (defun %drawing-name-symbol (name)
   (cond ((null name) nil)
@@ -551,16 +555,114 @@
     (setq %display-queue nil)
     (remove nil (mapcar #'%message notes))))
 
-;;; Send everything queued to the page, as one `%display`. Printed with the
-;;; standard syntax, so a binding of `*print-base*` or `*package*` in the
+;;; Send everything queued to the page, as one `%display`, written by
+;;; `%wire-text`, so a binding of `*print-base*` or `*package*` in the
 ;;; program cannot change what the renderer reads.
 (defun flush-display ()
   (let ((messages (%take-messages)))
     (when messages
-      (%display (with-standard-io-syntax
-                  (let ((*print-readably* nil))
-                    (prin1-to-string messages)))))
+      (%display (%wire-text messages)))
     messages))
+
+;;; ------------------------------------------------------------------------
+;;; Writing messages
+;;;
+;;; A message holds only what the protocol carries (`%wire-value`): integers,
+;;; doubles, strings, plain keywords, t and nil, and lists of them. The
+;;; printer wrote them, under `with-standard-io-syntax`, and three small
+;;; messages cost three milliseconds, as much as everything else a key at
+;;; the Hanoi viewer did but the redrawing (#169). This writes just those
+;;; kinds, the way the printer did, into pieces that are joined once at the
+;;; end; anything else is left to the printer.
+
+(defun %wire-text (value)
+  (let ((pieces (%wire-pieces value nil)))
+    (%join-pieces (nreverse pieces))))
+
+;;; VALUE's text as strings consed onto PIECES, last first.
+(defun %wire-pieces (value pieces)
+  (cond ((null value) (cons "NIL" pieces))
+        ((eq value t) (cons "T" pieces))
+        ((consp value) (cons ")" (%wire-list-pieces value (cons "(" pieces) t)))
+        ((%fixnump value) (cons (%fixnum-text value) pieces))
+        ((stringp value) (%wire-string-pieces value pieces))
+        ((and (keywordp value) (%plain-keyword-p value))
+         (cons (symbol-name value) (cons ":" pieces)))
+        ((floatp value) (cons (%double-text value) pieces))
+        (t (cons (with-standard-io-syntax
+                   (let ((*print-readably* nil)) (prin1-to-string value)))
+                 pieces))))
+
+(defun %wire-list-pieces (list pieces first)
+  (cond ((null list) pieces)
+        ((atom list) (%wire-pieces list (cons " . " pieces)))
+        (t (%wire-list-pieces (cdr list)
+                              (%wire-pieces (car list) (if first pieces (cons " " pieces)))
+                              nil))))
+
+;;; A string between double quotes, a backslash before each `"` and `\`.
+(defun %wire-string-pieces (string pieces)
+  (let ((count (length string)))
+    (if (or (%position-of-char #\" string 0 count) (%position-of-char #\\ string 0 count))
+        (let ((out (make-string-output-stream)))
+          (dotimes (i count)
+            (let ((c (char string i)))
+              (when (or (eq c #\") (eq c #\\)) (write-char #\\ out))
+              (write-char c out)))
+          (cons "\"" (cons (get-output-stream-string out) (cons "\"" pieces))))
+        (cons "\"" (cons string (cons "\"" pieces))))))
+
+;;; A fixnum in decimal.
+(defun %fixnum-text (n)
+  (if (eq n 0)
+      "0"
+      (let* ((negative (< n 0))
+             (magnitude (if negative (- n) n))
+             (count (+ (%decimal-digits magnitude 0) (if negative 1 0)))
+             (text (%make-string count #\0)))
+        (%fill-decimal text magnitude (- count 1))
+        (when negative (setf (char text 0) #\-))
+        text)))
+
+(defun %decimal-digits (n count)
+  (if (eq n 0) count (%decimal-digits (%quotient n 10) (+ count 1))))
+
+(defun %fill-decimal (text n at)
+  (unless (eq n 0)
+    (setf (char text at) (code-char (+ 48 (rem n 10))))
+    (%fill-decimal text (%quotient n 10) (- at 1))))
+
+;;; A double as the printer writes one under the standard syntax for
+;;; ordinary sizes, `19.5`, `0.25`, `88.0`, from its shortest digits;
+;;; very large or small ones in the page's exponent form, `1.5e30`.
+(defun %double-text (double)
+  (multiple-value-bind (digits exponent) (%float-digits double)
+    (let ((sign (if (minusp (float-sign double)) "-" ""))
+          (count (length digits)))
+      (cond ((or (> exponent 20) (< exponent -7))
+             (concatenate 'string sign (subseq digits 0 1) "."
+                          (if (> count 1) (subseq digits 1) "0")
+                          "e" (%fixnum-text exponent)))
+            ((>= exponent (- count 1))
+             (concatenate 'string sign digits
+                          (make-string (- exponent (- count 1)) :initial-element #\0) ".0"))
+            ((>= exponent 0)
+             (concatenate 'string sign (subseq digits 0 (+ exponent 1)) "."
+                          (subseq digits (+ exponent 1))))
+            (t (concatenate 'string sign "0."
+                            (make-string (- (- exponent) 1) :initial-element #\0) digits))))))
+
+;;; The pieces joined into one string, two at a time and then those two by
+;;; two, so that each character is copied about log2(n) times and not n.
+(defun %join-pieces (pieces)
+  (cond ((null pieces) "")
+        ((null (cdr pieces)) (car pieces))
+        (t (%join-pieces (%join-pairs pieces nil)))))
+
+(defun %join-pairs (pieces joined)
+  (cond ((null pieces) (nreverse joined))
+        ((null (cdr pieces)) (nreverse (cons (car pieces) joined)))
+        (t (%join-pairs (cddr pieces) (cons (%string-append (car pieces) (cadr pieces)) joined)))))
 
 ;;; ------------------------------------------------------------------------
 ;;; The recording stream

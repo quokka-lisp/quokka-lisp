@@ -1183,7 +1183,28 @@ CSS has no colours of its own but fallbacks for its chrome (`--q-page` …);
 `renderer.js`'s `applyTheme` writes variables and classes; a record property
 the theme has a role for gets `q-role-NAME`. `:focus` puts an editor's caret
 where `:start`/`:end` say.
-Rebuild `(:FORMS 2800 :REPLACED 2011)`.
+Rebuild `(:FORMS 2858 :REPLACED 2059)`.
+**#169, first round** (book chapter 111): measure Lisp changes with the step
+benchmark and the machine with `sample` (macOS) on `quokka` running a loop.
+**The release profile is `opt-level = 3`** (was `"s"`; wasm 299 → 354 KB).
+`Mutation::slot_at` checks the header word without decoding it (slots are
+values iff the type byte is below 64); `raw_bytes` fetches an instruction;
+`Vm::pop_n` returns `Popped` (eight values on the Rust stack). CLOS: a
+**constructor** per plain class (`%class-constructor`, kept with epoch and
+wrapper), an **accessor effective method** reading the slot by place when a
+reader or writer is the only applicable method, and **single-position
+dispatch** (arity is `(count most . single)`, `%dispatch-position`), so setf
+accessors use the inline cache. `make-instance` of a symbol skips the second
+dispatch when `%standard-make-instance-p`. **A list of methods kept for a
+check must be found with `find-method` right after the `defmethod`s, never
+copied from the generic function** (a copy held the previous world's
+condition-class method and C3 ≠ C2). Fast paths: ratios on fixnums,
+`float` of a small ratio, `vector-push`, `array-dimension`, `%drawing-function`;
+`types.lisp`'s `%bignump` is two comparisons. Events are read by
+`%read-event-text`, messages written by `%wire-text` (no reader or printer).
+`viewer-commands` is kept per class. **On a path that runs per call, `eq`
+on small integers and characters, never `eql` or `member`.** A key at Hanoi
+~34 ms in wasm, a listener round trip ~90 ms; targets 4 and 30.
 Phase 2's scope was
 **all of tier 1** (Carsten's call): the phase ends when tier 1 is complete and
 measured *and* the compiled compiler reproduces itself byte for byte. The

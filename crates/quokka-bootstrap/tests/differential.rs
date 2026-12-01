@@ -423,7 +423,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 2800 :REPLACED 2011)".into())],
+        [Outcome::Value("(:FORMS 2858 :REPLACED 2059)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -2321,7 +2321,9 @@ fn reports_name_their_subject_and_broken_syntax_is_repaired() {
 /// (#147; it used to wait for ever, then until #147 was refused). `call-next-method`
 /// written by a macro is found (#187). A property value the page could not
 /// read, or that never ends, is sent as text and cannot stop a flush (#191,
-/// #192); a circular list of modifiers in an event is not walked.
+/// #192); an event with a circular list of modifiers is not walked, and
+/// since the page's events are read by a reader of their own (#169), which
+/// takes no `#1=`, it is no event at all.
 #[test]
 fn small_faults_of_the_second_review_stay_fixed() {
     let out = run_compiled(
@@ -2340,8 +2342,7 @@ fn small_faults_of_the_second_review_stay_fixed() {
          (list (quokka::%wire-value '(1 . 5)) (quokka::%wire-value :|a(b|) \
                (quokka::%wire-value :dim) (quokka::%wire-value '(1 (2 1/2) :x)) \
                (stringp (car (quokka::%wire-value '#1=(#1#))))) \
-         (quokka::event-modifiers \
-           (quokka::%parse-event \"(:key :modifiers #1=(:shift . #1#))\"))",
+         (quokka::%parse-event \"(:key :modifiers #1=(:shift . #1#))\")",
     );
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[2], "=> (:REFUSED T)", "{out}");

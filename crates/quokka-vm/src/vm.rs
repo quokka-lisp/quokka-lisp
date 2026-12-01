@@ -172,6 +172,29 @@ pub mod mark {
     pub const SAVED: usize = FP;
 }
 
+/// How many popped values are kept on the Rust stack rather than in a
+/// `Vec`: nearly every call and scope has fewer.
+const FEW: usize = 8;
+
+/// Values popped off the operand stack: up to [`FEW`] in an array on the
+/// Rust stack, more in a `Vec`. Every call popped its arguments into a fresh
+/// `Vec`, and `malloc` and `free` were a tenth of what the machine spent
+/// (#169). Read as a slice.
+enum Popped<'h> {
+    Few([Value<'h>; FEW], usize),
+    Many(Vec<Value<'h>>),
+}
+
+impl<'h> std::ops::Deref for Popped<'h> {
+    type Target = [Value<'h>];
+    fn deref(&self) -> &[Value<'h>] {
+        match self {
+            Popped::Few(values, n) => &values[..*n],
+            Popped::Many(values) => values,
+        }
+    }
+}
+
 /// The bytecode machine.
 pub struct Vm<'a, 'h> {
     mc: &'a mut Mutation<'h>,
@@ -435,12 +458,20 @@ impl<'a, 'h> Vm<'a, 'h> {
     /// Popping reverses, so this fills the vector backwards. Getting it the
     /// other way round would make `(- 10 4)` compute 4 − 10, which is the
     /// kind of mistake that passes every test using `+`.
-    fn pop_n(&mut self, n: usize) -> Vec<Value<'h>> {
-        let mut out = vec![Value::NIL; n];
-        for i in (0..n).rev() {
-            out[i] = self.pop();
+    fn pop_n(&mut self, n: usize) -> Popped<'h> {
+        if n <= FEW {
+            let mut out = [Value::NIL; FEW];
+            for i in (0..n).rev() {
+                out[i] = self.pop();
+            }
+            Popped::Few(out, n)
+        } else {
+            let mut out = vec![Value::NIL; n];
+            for i in (0..n).rev() {
+                out[i] = self.pop();
+            }
+            Popped::Many(out)
         }
-        out
     }
 
     // ---- scopes ------------------------------------------------------------
@@ -524,7 +555,15 @@ impl<'a, 'h> Vm<'a, 'h> {
             });
         }
         let n = self.mc.header(table).slots;
-        let names: Vec<Value<'h>> = (0..n).map(|i| self.mc.slot(table, i)).collect();
+        let names = if n <= FEW {
+            let mut few = [Value::NIL; FEW];
+            for (i, name) in few.iter_mut().enumerate().take(n) {
+                *name = self.mc.slot(table, i);
+            }
+            Popped::Few(few, n)
+        } else {
+            Popped::Many((0..n).map(|i| self.mc.slot(table, i)).collect())
+        };
         let values = self.pop_n(n);
         let parent = self.mc.register(Register::Env);
         let scope = env::make(self.mc, parent, namespace, &names, &values);
@@ -2329,7 +2368,7 @@ impl Vm<'_, '_> {
                 let lists = self.pop_n(decoded.a as usize);
                 let callee = self.pop();
                 let mut args = Vec::new();
-                for list in lists {
+                for &list in lists.iter() {
                     let Some((mut elements, _)) = self.mc.list_elements(list) else {
                         return self.fail(primitives::circular("MULTIPLE-VALUE-CALL"));
                     };

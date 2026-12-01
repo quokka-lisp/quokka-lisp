@@ -12,7 +12,7 @@
 ;;;; of this array's first element in it, 2 the fill pointer or nil, 3 the
 ;;;; dimensions, 4 whether it is displaced, 5 whether it is adjustable.
 
-(defun %header-p (object) (eql (%array-kind object) 4))
+(defun %header-p (object) (eq (%array-kind object) 4))
 (defun %data (array) (%array-header-slot array 0))
 (defun %offset (array) (%array-header-slot array 1))
 (defun %fill (array) (%array-header-slot array 2))
@@ -21,11 +21,11 @@
 ;;; ------------------------------------------------------------------------
 ;;; What kind of array
 
-(defun arrayp (object) (not (eql (%array-kind object) 0)))
-(defun simple-vector-p (object) (eql (%array-kind object) 1))
-(defun simple-string-p (object) (eql (%array-kind object) 2))
-(defun simple-bit-vector-p (object) (eql (%array-kind object) 3))
-(defun bit-vector-p (object) (and (vectorp object) (eql (%array-kind (%storage object)) 3)))
+(defun arrayp (object) (not (eq (%array-kind object) 0)))
+(defun simple-vector-p (object) (eq (%array-kind object) 1))
+(defun simple-string-p (object) (eq (%array-kind object) 2))
+(defun simple-bit-vector-p (object) (eq (%array-kind object) 3))
+(defun bit-vector-p (object) (and (vectorp object) (eq (%array-kind (%storage object)) 3)))
 
 (defun %check-array (object)
   (if (not (arrayp object)) (error 'type-error :datum object :expected-type 'array))
@@ -89,7 +89,12 @@
       (list (%sequence-length array))))
 
 (defun array-rank (array) (length (array-dimensions array)))
-(defun array-dimension (array axis) (nth axis (array-dimensions array)))
+;;; Without copying the dimensions, as `array-dimensions` must: this is
+;;; asked on every `vector-push` (#169).
+(defun array-dimension (array axis)
+  (if (%header-p (%check-array array))
+      (nth axis (%dimensions array))
+      (if (eq axis 0) (%sequence-length array) nil)))
 
 (defun %product (numbers)
   (let ((n 1)) (dolist (each numbers n) (setq n (* n each)))))
@@ -189,6 +194,15 @@
       (%make-vector dimensions nil)
       (apply #'%make-array dimensions options)))
 
+;;; An adjustable vector with a fill pointer at 0 and room for SIZE, of any
+;;; object or, if STRING, of characters: what `(make-array size :adjustable
+;;; t :fill-pointer 0)` makes, without parsing its keywords. Every output
+;;; record with children, or with text, has one, and a redraw makes dozens
+;;; (#169).
+(defun %make-growable-vector (size &optional string)
+  (%make-array-header (if string (%make-string size #\Space) (%make-vector size nil))
+                      0 0 (list size) nil t))
+
 (defun %make-array (dimensions &key (element-type t)
                                    (initial-element nil initial-element-p)
                                    (initial-contents nil initial-contents-p)
@@ -233,9 +247,10 @@
 ;;; Fill pointers
 
 (defun fill-pointer (vector)
-  (if (not (array-has-fill-pointer-p vector))
-      (error 'type-error "a vector with a fill pointer" vector))
-  (%fill vector))
+  (let ((fill (and (%header-p vector) (%fill vector))))
+    (if (null fill)
+        (error 'type-error "a vector with a fill pointer" vector))
+    fill))
 
 (defun %set-fill (vector index) (%set-array-header-slot vector 2 index))
 
@@ -249,7 +264,9 @@
 ;;; full, and the index stored at otherwise.
 (defun vector-push (object vector)
   (let ((index (fill-pointer vector)))
-    (if (< index (array-dimension vector 0))
+    ;; A vector with a fill pointer is a header, whose first dimension is
+    ;; its size.
+    (if (< index (car (%dimensions vector)))
         (progn (setf (aref vector index) object)
                (%set-fill vector (+ index 1))
                index)
@@ -260,7 +277,7 @@
 ;;; run of pushes linear.
 (defun vector-push-extend (object vector &optional extension)
   (let ((index (fill-pointer vector))
-        (size (array-dimension vector 0)))
+        (size (car (%dimensions vector))))
     (if (>= index size)
         (progn
           (if (not (adjustable-array-p vector))

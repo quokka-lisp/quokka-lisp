@@ -93,16 +93,52 @@
 (defun %gf-arity (gf) (%slot-at gf 13))
 
 (defun %set-gf-name (gf value) (%set-slot-at gf 0 value))
-;;; Setting the lambda list sets the arity too: (required . most), MOST
-;;; nil when the lambda list has `&rest` or `&key`. Every call checks it
-;;; (`%dispatch`), so it is worked out once here rather than per call.
+;;; Setting the lambda list sets the arity too: (required most . single),
+;;; MOST nil when the lambda list has `&rest` or `&key`, and SINGLE the one
+;;; required argument the methods dispatch on (`%dispatch-position`). Every
+;;; call reads it (`%dispatch`), so it is worked out once here and when the
+;;; methods change, rather than per call.
 (defun %set-gf-lambda-list (gf value)
   (let ((shape (%lambda-list-shape value)))
-    (%set-slot-at gf 13 (cons (first shape)
-                              (if (or (third shape) (fourth shape))
-                                  nil
-                                  (+ (first shape) (second shape))))))
-  (%set-slot-at gf 1 value))
+    (%set-slot-at gf 13 (list* (first shape)
+                               (if (or (third shape) (fourth shape))
+                                   nil
+                                   (+ (first shape) (second shape)))
+                               nil)))
+  (%set-slot-at gf 1 value)
+  (%note-dispatch-position gf))
+
+;;; The one required argument GF's methods dispatch on, or nil: the only
+;;; place where some method has a specializer other than `t`, when no
+;;; method has an `eql` specializer anywhere. A setf accessor, `(setf
+;;; name)`, takes the new value first and dispatches on the object second,
+;;; and so does every generic function with a `t` for all but one argument.
+;;; Its cache is then keyed on that one argument's class, and `%dispatch`'s
+;;; inline cache serves it (#169: a setf accessor cost 630 steps). A
+;;; function dispatching on nothing (every specializer `t`) dispatches on
+;;; its first argument, as one with one argument does.
+(defun %dispatch-position (gf count)
+  (let ((position nil) (several nil))
+    (dolist (method (%gf-methods gf))
+      (let ((i 0))
+        (dolist (specializer (%method-specializers method))
+          (cond ((%eql-specializer-p specializer) (setq several t))
+                ((eq specializer (find-class t)))
+                ((null position) (setq position i))
+                ((not (eq position i)) (setq several t)))
+          (setq i (+ i 1)))))
+    (cond (several nil)
+          (position position)
+          ((plusp count) 0)
+          (t nil))))
+
+(defun %note-dispatch-position (gf)
+  (let ((arity (%slot-at gf 13)))
+    (when (consp arity)
+      (let ((position (%dispatch-position gf (car arity))))
+        (if (consp (cdr arity))
+            (setf (cdr (cdr arity)) position)
+            (setf (cdr arity) (cons (cdr arity) position)))))))
 (defun %set-gf-methods (gf value) (%set-slot-at gf 2 value))
 (defun %set-gf-method-combination (gf value) (%set-slot-at gf 3 value))
 (defun %set-gf-argument-precedence-order (gf value) (%set-slot-at gf 4 value))
@@ -871,6 +907,7 @@
   (%note-specializers method t)
   (%set-gf-methods gf (cons method (%gf-methods gf)))
   (%set-gf-eql-positions gf (%compute-eql-positions gf))
+  (%note-dispatch-position gf)
   (%note-print-object-method gf method)
   (%invalidate-generic-function gf)
   gf)
@@ -881,6 +918,7 @@
     (%set-method-generic-function method nil)
     (%note-specializers method nil)
     (%set-gf-eql-positions gf (%compute-eql-positions gf))
+    (%note-dispatch-position gf)
     (%invalidate-generic-function gf))
   gf)
 
@@ -1138,9 +1176,12 @@
   (let* ((slots (%instance-slots gf))
          (arity (aref slots 13))
          (count (car arity))
-         (most (cdr arity)))
-    ;; The commonest call by far first: a function that dispatches on one
-    ;; argument and has no `eql` method, called with an argument whose
+         (rest (cdr arity))
+         ;; `(count . most)` in a world made before #169, until its lambda
+         ;; list is set again: no single argument, so the long way.
+         (single (if (consp rest) (cdr rest) nil)))
+    ;; The commonest call by far first: a function whose methods dispatch on
+    ;; one argument (`%dispatch-position`), called with an argument whose
     ;; class one of the first two cache entries is for. That entry's
     ;; effective method is called with nothing built and nothing searched.
     ;; This is an inline cache (Deutsch and Schiffman's, for Smalltalk-80),
@@ -1148,39 +1189,60 @@
     ;; for less than half as dear and every other call some forty steps
     ;; dearer, which the step benchmark records (#161).
     ;;
-    ;; The function qualifies if it has one required argument and either
-    ;; takes no more and was given no more, or has a `&rest` or `&key`
-    ;; after it, whose keywords the effective method checks itself. The
-    ;; tests are in the order that lets every other call leave soonest, and
-    ;; compare with `eq`: the counts are small integers, and `eql` is a
-    ;; function of the library's, a call where `eq` is an instruction.
-    (if (and (eq count 1) args
-             (if most (and (eq most 1) (null (cdr args))) t)
-             (null (aref slots 11)))
+    ;; The arguments must fit the lambda list: all the required ones, and no
+    ;; more when it has no `&optional`, `&rest` or `&key` (MOST, the car of
+    ;; REST, is then a number); with those, the effective method checks the
+    ;; rest itself. The tests compare with `eq`: the counts are small
+    ;; integers, and `eql` is a function of the library's, a call where `eq`
+    ;; is an instruction.
+    (if (and single
+             (cond ((eq count 1) (and args (or (null (car rest)) (null (cdr args)))))
+                   ((eq count 2) (and (cdr args)
+                                      (or (null (car rest)) (null (cdr (cdr args))))))
+                   (t (%arguments-fit-p args count (car rest)))))
         (let* ((cache (aref slots 5))
-               (first (car cache))
-               (second (car (cdr cache))))
+               (first (car cache)))
           ;; The first two entries are looked at, not one: a function called
           ;; now with one class and now with another, as `make-instance` is
           ;; with a name and then with the class it names, would otherwise
           ;; miss every time.
           (if (and first (eq (aref slots 6) %dispatch-epoch))
-              (let ((class (class-of (car args))))
-                (cond ((eq (car (car first)) class) (funcall (cdr first) args))
-                      ((and second (eq (car (car second)) class)) (funcall (cdr second) args))
-                      (t (%dispatch-in-full gf slots args count most))))
-              (%dispatch-in-full gf slots args count most)))
-        (%dispatch-in-full gf slots args count most))))
+              (let ((class (class-of (cond ((eq single 0) (car args))
+                                           ((eq single 1) (car (cdr args)))
+                                           (t (nth single args))))))
+                (if (eq (car (car first)) class)
+                    (funcall (cdr first) args)
+                    (let ((second (car (cdr cache))))
+                      (if (and second (eq (car (car second)) class))
+                          (funcall (cdr second) args)
+                          (%dispatch-in-full gf slots args count (car rest) single)))))
+              (%dispatch-in-full gf slots args count (car rest) single)))
+        (%dispatch-in-full gf slots args count (if (consp rest) (car rest) rest) single))))
+
+;;; Are there at least COUNT arguments, and, if MOST is not nil, at most
+;;; MOST? COUNT is 1 or 2 nearly always, so the walk is short.
+(defun %arguments-fit-p (args count most)
+  (cond ((eq count 0) (or (null most) (%at-most-p args most)))
+        ((null args) nil)
+        (t (%arguments-fit-p (cdr args) (- count 1) (and most (- most 1))))))
+
+(defun %at-most-p (args most)
+  (cond ((null args) t)
+        ((eq most 0) nil)
+        (t (%at-most-p (cdr args) (- most 1)))))
 
 ;;; Every other call: the arity checked, the cache emptied if the world's
 ;;; classes or this function's methods have changed, a key made of the
-;;; arguments' classes, and the effective method found or built.
-(defun %dispatch-in-full (gf slots args count most)
+;;; arguments' classes (of the one argument it dispatches on, if SINGLE),
+;;; and the effective method found or built.
+(defun %dispatch-in-full (gf slots args count most single)
   (%check-arity gf args 0 count (or most count) most)
   (unless (eq (aref slots 6) %dispatch-epoch)
     (%set-gf-cache gf nil)
     (%set-gf-epoch gf %dispatch-epoch))
-  (let* ((key (%key-from (aref slots 11) 0 count args))
+  (let* ((key (if single
+                  (list (class-of (nth single args)))
+                  (%key-from (aref slots 11) 0 count args)))
          (cache (aref slots 5))
          (cell (%cached-cell key cache)))
     (funcall (if cell
@@ -1190,7 +1252,7 @@
                    ;; argument: the class a caller is using now is then
                    ;; among those `%dispatch` looks at first, though the
                    ;; function has methods for many.
-                   (unless (or (not (eq count 1)) (eq cell cache) (eq cell (cdr cache)))
+                   (unless (or (not single) (eq cell cache) (eq cell (cdr cache)))
                      (setf (car cell) (car cache))
                      (setf (car cache) entry))
                    (cdr entry))
@@ -1209,9 +1271,50 @@
 ;;; calls.
 (defun %compute-effective-method (gf args)
   (let ((methods (%compute-applicable-methods gf args)))
-    (if (null methods)
-        (lambda (args) (apply #'no-applicable-method gf args))
-        (funcall (%combiner (%gf-method-combination gf)) gf methods))))
+    (cond ((null methods)
+           (lambda (args) (apply #'no-applicable-method gf args)))
+          ((%accessor-effective-method gf methods args))
+          (t (funcall (%combiner (%gf-method-combination gf)) gf methods)))))
+
+;;; When the one method that applies is a slot's reader or writer, defined
+;;; by `defclass`, under the standard method combination, the effective
+;;; method reads or writes the slot by its place in the slot vector, which
+;;; is known now from the argument's class. An instance whose wrapper is
+;;; not the class's current one (an obsolete instance) and an unbound slot
+;;; go the long way, through `slot-value`. This is the optimised accessor
+;;; of PCL; a reader went from 268 steps to about 140 (#169). Nil when the
+;;; methods are anything else, or the slot is not local.
+(defun %accessor-effective-method (gf methods args)
+  (when (and (null (cdr methods))
+             (eq (%combination-name (%gf-method-combination gf)) 'standard))
+    (let* ((method (car methods))
+           (kind (class-of method))
+           (reader (eq kind (find-class 'standard-reader-method)))
+           (writer (eq kind (find-class 'standard-writer-method)))
+           (object (if reader (car args) (cadr args))))
+      (when (and (or reader writer)
+                 (%instance-wrapper object)
+                 (not (%funcallable-instance-p object)))
+        (let* ((name (%slot-at method 7))
+               (class (class-of object))
+               (wrapper (%class-wrapper class))
+               (names (%wrapper-slot-names wrapper))
+               (location (%name-index name names 0 (length names))))
+          (when location
+            (if reader
+                (lambda (args)
+                  (let ((object (car args)))
+                    (if (eq (%instance-wrapper object) wrapper)
+                        (let ((value (aref (%instance-slots object) location)))
+                          (if (eq value %slot-unbound-marker)
+                              (slot-value object name)
+                              value))
+                        (slot-value object name))))
+                (lambda (args)
+                  (let ((object (cadr args)))
+                    (if (eq (%instance-wrapper object) wrapper)
+                        (setf (aref (%instance-slots object) location) (car args))
+                        (setf (slot-value object name) (car args))))))))))))
 
 (defun %standard-effective-method (gf methods)
   (let ((around nil) (before nil) (primary nil) (after nil) (invalid nil))
@@ -1311,8 +1414,16 @@
     (%make-structure layout (%layout-length layout))))
 
 (defgeneric make-instance (class &rest initargs &key &allow-other-keys))
+;;; A class named by a symbol is made without a second dispatch when only
+;;; this file's methods of `make-instance` exist, which is nearly always: a
+;;; dispatch of a function with `&rest` and `&key` costs more than the rest
+;;; of making a small instance (#169).
 (defmethod make-instance ((class symbol) &rest initargs)
-  (apply #'make-instance (find-class class) initargs))
+  (let ((class (find-class class)))
+    (if (and (eq (class-of class) (gethash 'standard-class %class-table))
+             (%standard-make-instance-p))
+        (apply #'%make-instance class initargs)
+        (apply #'make-instance class initargs))))
 (defmethod make-instance ((class standard-class) &rest initargs)
   (apply #'%make-instance class initargs))
 (defmethod make-instance ((class funcallable-standard-class) &rest initargs)
@@ -1328,6 +1439,38 @@
   (let ((instance (%make-default-structure class)))
     (apply #'initialize-instance instance initargs)
     instance))
+
+;;; Does only this file's method of `make-instance` apply to a standard
+;;; class? Judged as `%only-standard-methods-p` judges, by the first
+;;; specializer, and kept with the epoch, which a method on `make-instance`
+;;; moves (`%epoch-functions`).
+(defvar %standard-make-instance-methods nil)
+;;; Found by their specializers right after their `defmethod`s, as
+;;; `%standard-initialization-methods` are: a copy of the generic function's
+;;; methods, taken in a warm rebuild, held the previous world's method for
+;;; condition classes, which `conditions.lisp` defines later, and kept it
+;;; and its gensyms alive, so that each rebuilt world differed from the last
+;;; (#169).
+(setq %standard-make-instance-methods
+      (list (find-method #'make-instance nil (list (find-class 'symbol)))
+            (find-method #'make-instance nil (list (find-class 'standard-class)))
+            (find-method #'make-instance nil (list (find-class 'funcallable-standard-class)))
+            (find-method #'make-instance nil (list (find-class 'structure-class)))))
+(defvar %standard-make-instance (cons nil nil))
+
+(defun %standard-make-instance-p ()
+  (let ((kept %standard-make-instance))
+    (if (eq (car kept) %dispatch-epoch)
+        (cdr kept)
+        (let* ((cpl (%class-precedence-list (find-class 'standard-class)))
+               (standard (every (lambda (m)
+                                  (let ((first (car (%method-specializers m))))
+                                    (or (%member-eq m %standard-make-instance-methods)
+                                        (not (or (%eql-specializer-p first)
+                                                 (%member-eq first cpl))))))
+                                (%gf-methods #'make-instance))))
+          (setq %standard-make-instance (cons %dispatch-epoch standard))
+          standard))))
 
 (defgeneric initialize-instance (instance &rest initargs &key &allow-other-keys))
 (defmethod initialize-instance ((instance standard-object) &rest initargs)

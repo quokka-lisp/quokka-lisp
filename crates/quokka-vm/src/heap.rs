@@ -1000,6 +1000,30 @@ impl<'h> Mutation<'h> {
         (word >> ((index % 8) * 8)) as u8
     }
 
+    /// Read the bytes of a raw object from `index` on into `out`, as many as
+    /// fit and as the object has: how many were read. The machine fetches
+    /// every instruction this way, which checked the object once for each
+    /// byte through [`Self::raw_byte`] (#169).
+    pub fn raw_bytes(&self, v: Value<'h>, index: usize, out: &mut [u8]) -> usize {
+        let first = self.slot_at(v, index / 8, false);
+        let at = self.index(v);
+        let slots = (self.storage.words[at] >> HEADER_LEN_SHIFT) as usize;
+        let end_word = at + HEADER_WORDS + slots;
+        let mut word_at = first;
+        let mut shift = (index % 8) * 8;
+        let mut n = 0;
+        while n < out.len() && word_at < end_word {
+            out[n] = (self.storage.words[word_at] >> shift) as u8;
+            n += 1;
+            shift += 8;
+            if shift == 64 {
+                shift = 0;
+                word_at += 1;
+            }
+        }
+        n
+    }
+
     /// Write one byte of a raw object. See [`Self::raw_byte`].
     pub fn set_raw_byte(&mut self, v: Value<'h>, index: usize, byte: u8) {
         let at = index / 8;
@@ -1560,7 +1584,28 @@ impl<'h> Mutation<'h> {
     ///
     /// Mixing them up is how a collector ends up tracing the bytes of a string
     /// as if they were references, so it is a panic rather than a shrug.
+    #[inline]
     fn slot_at(&self, v: Value<'h>, index: usize, want_values: bool) -> usize {
+        let at = self.index(v);
+        let word = self.storage.words[at];
+        // The checks every slot access makes, done on the header word as it
+        // is: a header, a slot within it, and slots of the kind asked for,
+        // which is whether the type byte is below 64
+        // (`ObjectType::slots_are_values`). Decoding the header first matched
+        // the type byte against every object type, and a slot access was a
+        // third of what the machine spent (#169). Anything that fails is
+        // looked at again below, which says what was wrong.
+        if Value::from_bits(word).is_header()
+            && index < (word >> HEADER_LEN_SHIFT) as usize
+            && ((((word & HEADER_TYPE_MASK) >> HEADER_TYPE_SHIFT) as u8) < 64) == want_values
+        {
+            return at + HEADER_WORDS + index;
+        }
+        self.slot_at_refused(v, index, want_values)
+    }
+
+    #[cold]
+    fn slot_at_refused(&self, v: Value<'h>, index: usize, want_values: bool) -> usize {
         let at = self.index(v);
         let header = Header::decode(self.storage.words[at]).expect("object has no valid header");
         assert!(

@@ -36,7 +36,7 @@ quokka-bootstrap = { path = "crates/quokka-bootstrap" }
 
 [profile.release]
 # Keep the wasm payload small; the VM is meant to be comprehensible, not fast yet.
-opt-level = "s"
+opt-level = 3
 lto = true
 codegen-units = 1
 # No panic = "abort": it breaks `cargo test --release`, and the size win is small.

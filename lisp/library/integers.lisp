@@ -242,36 +242,59 @@
 ;;; `floats.lisp`, step M); a ratio among integers makes the operation
 ;;; rational (`%ratio-arithmetic`, in `ratios.lisp`, #59); the Rust
 ;;; primitives do every mix of fixnums and doubles themselves.
+;;; Each walks its arguments with a function that calls itself, not a
+;;; `dolist`, whose entry costs fifty steps (#161): the machine calls these
+;;; for every operation on a ratio or a bignum, nearly always with two
+;;; arguments (#169).
 (defun %generic-+ (&rest numbers)
   (if (null numbers)
       0
-      (let ((sum (car numbers)))
-        (dolist (n (cdr numbers) sum)
-          (setq sum (or (%contagion #'+ sum n) (%ratio-arithmetic '+ sum n) (%add2 sum n)))))))
+      (%sum-from (car numbers) (cdr numbers))))
+
+(defun %sum-from (sum numbers)
+  (if (null numbers)
+      sum
+      (let ((n (car numbers)))
+        (%sum-from (or (%contagion #'+ sum n) (%ratio-arithmetic '+ sum n) (%add2 sum n))
+                   (cdr numbers)))))
 
 (defun %generic-- (number &rest more)
   (if (null more)
       (%negate number)
-      (let ((difference number))
-        (dolist (n more difference)
-          (setq difference (or (%contagion #'- difference n)
-                               (%ratio-arithmetic '- difference n)
-                               (%add2 difference (%negate n))))))))
+      (%difference-from number more)))
+
+(defun %difference-from (difference numbers)
+  (if (null numbers)
+      difference
+      (let ((n (car numbers)))
+        (%difference-from (or (%contagion #'- difference n)
+                              (%ratio-arithmetic '- difference n)
+                              (%add2 difference (%negate n)))
+                          (cdr numbers)))))
 
 (defun %generic-* (&rest numbers)
   (if (null numbers)
       1
-      (let ((product (car numbers)))
-        (dolist (n (cdr numbers) product)
-          (setq product (or (%contagion #'* product n) (%ratio-arithmetic '* product n)
-                            (%mul2 product n)))))))
+      (%product-from (car numbers) (cdr numbers))))
+
+(defun %product-from (product numbers)
+  (if (null numbers)
+      product
+      (let ((n (car numbers)))
+        (%product-from (or (%contagion #'* product n) (%ratio-arithmetic '* product n)
+                           (%mul2 product n))
+                       (cdr numbers)))))
 
 ;;; `/` of two integers is exact, an integer or a ratio (#59).
 (defun %generic-/ (number &rest more)
   (if (null more)
       (%divide-real 1 number)
-      (let ((quotient number))
-        (dolist (n more quotient) (setq quotient (%divide-real quotient n))))))
+      (%quotient-from number more)))
+
+(defun %quotient-from (quotient numbers)
+  (if (null numbers)
+      quotient
+      (%quotient-from (%divide-real quotient (car numbers)) (cdr numbers))))
 
 (defun %divide-real (a b)
   (or (%contagion #'/ a b)

@@ -45,3 +45,21 @@
 (defvar *list* (list 1 2 3 4 5 6 7 8 9 10))
 (defvar *string* "0123456789012345678901234567890123456789")
 (defvar *text* (make-instance 'quokka-ui:text-record))
+
+;;; A picture like the Tower of Hanoi's: a base, three pegs and four disks,
+;;; each disk a presentation, at a fractional width (#169, step E's
+;;; measurements).
+(defclass pegs (quokka-ui:viewer) ())
+(defmethod quokka-ui:display-viewer ((v pegs) stream)
+  (quokka-ui:with-drawing (stream :width 300 :height 180 :scale :fit)
+    (quokka-ui:draw-rectangle* 10 160 290 166 :ink quokka-ui:+structure+)
+    (dotimes (peg 3)
+      (quokka-ui:draw-rectangle* (+ 53 (* peg 95)) 50 (+ 57 (* peg 95)) 160
+                                 :ink quokka-ui:+structure+))
+    (dotimes (disk 4)
+      (quokka-ui:with-output-as-presentation (stream (+ disk 1) 'disk)
+        (let ((half (+ 10 (* 34 (/ (+ disk 1) 4)))))
+          (quokka-ui:draw-rectangle* (- 55 half) (- 148 (* disk 14)) (+ 55 half) (- 160 (* disk 14))
+                                     :ink quokka-ui:+coral+ :corner-radius 3))))))
+(defvar *pegs* (make-instance 'pegs))
+(defvar *drawing* (make-instance 'quokka-ui:drawing-record))

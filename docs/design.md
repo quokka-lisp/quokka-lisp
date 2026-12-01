@@ -558,12 +558,12 @@ Each issue holds its decision, the reasons, and what was rejected. In six of the
 
 The review found that the system had been measured for being right and never for being fast. A generic function call had come to cost 1,446 steps of the machine beside 4 for a plain call, and nothing had noticed. Phase 5 puts presentations, commands and the inspector on generic functions, so we set targets before building on them:
 
-| | At the review | 28 Nov 2026 | Target |
-| --- | --- | --- | --- |
-| A generic function call, one argument | 1,446 steps | 221 | 100 |
-| `make-instance` of a small class | 11,193 steps | 1,728 | 500 |
-| Redisplay of the Hanoi picture, in wasm | 75 to 116 ms | not measured since | 4 ms |
-| A form at the listener, there and back, in wasm | 153 to 193 ms | not measured since | 30 ms |
+| | At the review | 28 Nov 2026 | 1 Dec 2026 | Target |
+| --- | --- | --- | --- | --- |
+| A generic function call, one argument | 1,446 steps | 221 | 135 steps, about 5 µs natively | 100 |
+| `make-instance` of a small class | 11,193 steps | 1,728 | 635 | 500 |
+| Redisplay of the Hanoi picture, in wasm | 75 to 116 ms | not measured since | about 34 ms a key, all of it | 4 ms |
+| A form at the listener, there and back, in wasm | 153 to 193 ms | not measured since | about 90 ms | 30 ms |
 
 The targets are our estimate of where the Hanoi tutorial feels immediate. Where one turns out to be wrong once we have measured, we change it on [#169](https://github.com/quokka-lisp/quokka-lisp/issues/169) with the measurement.
 

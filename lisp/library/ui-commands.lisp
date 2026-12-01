@@ -29,6 +29,10 @@
   arguments
   documentation)
 
+;;; Made anew whenever a command is defined, so that what is kept from the
+;;; list of commands (`viewer-commands`, a viewer's keys) is worked out again.
+(defvar %commands-epoch (list :commands))
+
 ;;; Every command, oldest first. Redefining one replaces it where it was,
 ;;; so that a warm rebuild, which defines the system's commands again,
 ;;; leaves the list as it was.
@@ -110,9 +114,24 @@
 
 ;;; The commands for VIEWER: those whose class it is of, the most specific
 ;;; class first, and in the order they were defined within a class.
+;;; Asked after every event, for every frame and key, and the answer
+;;; changes only when a command is defined or a class changes, so it is kept
+;;; for each class with both epochs (#169).
+(defvar %class-commands (make-hash-table :test 'eq))
+
 (defmethod viewer-commands ((viewer viewer))
-  (let* ((precedence (%class-ancestors (class-of viewer)))
-         (ranked nil))
+  (let* ((class (class-of viewer))
+         (kept (gethash class %class-commands)))
+    (if (and kept (eq (car kept) %commands-epoch) (eq (cadr kept) %dispatch-epoch))
+        (cddr kept)
+        (let ((commands (%compute-viewer-commands class)))
+          (setf (gethash class %class-commands)
+                (list* %commands-epoch %dispatch-epoch commands))
+          commands))))
+
+(defun %compute-viewer-commands (class)
+  (let ((precedence (%class-ancestors class))
+        (ranked nil))
     (dolist (command %commands)
       (when (%viewer-command-p command)
         (let ((at (position (find-class (command-applies-to command)) precedence)))
@@ -191,16 +210,20 @@
 (defmethod display-viewer-frame ((viewer viewer) stream)
   (let ((frame (stream-container stream))
         (title (make-instance 'text-record :properties (list :title t))))
-    (let ((text (format nil "~A" (viewer-title viewer))))
+    (let ((text (%title-text (viewer-title viewer))))
       (%extend-text title text 0 (length text)))
     (add-record frame title)
     (dolist (command (viewer-commands viewer))
       (when (and (command-bar command) (%single-argument-p command))
         (add-record frame (%command-button-record command viewer))))))
 
+;;; A title as text: a string as it is, anything else as `princ` writes it.
+(defun %title-text (title)
+  (if (stringp title) title (princ-to-string title)))
+
 ;;; The title, and each bar command with whether it applies now.
 (defmethod viewer-frame-cache-value ((viewer viewer))
-  (cons (format nil "~A" (viewer-title viewer))
+  (cons (%title-text (viewer-title viewer))
         (mapcan (lambda (command)
                   (if (and (command-bar command) (%single-argument-p command))
                       (list (command-name command) (command-label command)
@@ -239,7 +262,6 @@
 ;;; The keys VIEWER's commands want, in the page's names. Asked after every
 ;;; event, and the answer changes only when a command is defined, so it is
 ;;; kept for each class until one is (`%commands-epoch`, a fresh cons).
-(defvar %commands-epoch (list :commands))
 (defvar %key-names (make-hash-table :test 'eq))
 
 (defun %viewer-key-names (viewer)

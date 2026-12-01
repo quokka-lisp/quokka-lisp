@@ -224,10 +224,7 @@
   ;; property list that is not one (`(:key :key "a" . 5)`) is no event,
   ;; and not an error in the command loop (review of #139).
   (handler-case
-      (let ((form (with-standard-io-syntax
-                    (let ((*read-eval* nil)
-                          (*package* (find-package "KEYWORD")))
-                      (read-from-string text)))))
+      (let ((form (%read-event-text text)))
         (if (and (consp form) (keywordp (car form))
                  (listp (cdr form)) (evenp (list-length (cdr form))))
             (let ((plist (cdr form)))
@@ -252,6 +249,137 @@
                              :height (of-type :height (lambda (n) (and (realp n) (>= n 0)))))))
             nil))
     (error () nil)))
+
+;;; ------------------------------------------------------------------------
+;;; Reading an event
+;;;
+;;; An event is a list of keywords, integers, doubles, strings, t, nil and
+;;; lists of those, as the page's `print` writes them. The Lisp reader read
+;;; it, under the standard syntax and with no `#.`, and took 3.3 ms of a
+;;; key's 28 natively (#169); this reads just those kinds, in one pass, and
+;;; anything else in the text makes it no event at all. Nothing is ever
+;;; evaluated, and no symbol but a keyword is made.
+
+(defun %read-event-text (text)
+  (let ((count (length text)))
+    (multiple-value-bind (form at) (%read-event-item text (%skip-blanks text 0 count) count)
+      (if (and (not (eq form '%invalid)) (eq (%skip-blanks text at count) count))
+          form
+          nil))))
+
+(defun %skip-blanks (text at count)
+  (if (and (< at count) (%event-blank-p (char text at)))
+      (%skip-blanks text (+ at 1) count)
+      at))
+
+;;; Characters are immediate, so `eq` compares them; `member` would parse
+;;; its keywords once for every character read.
+(defun %event-blank-p (c)
+  (or (eq c #\Space) (eq c #\Tab) (eq c #\Newline) (eq c #\Return)))
+
+;;; The item starting at AT, and where it ends; `%invalid` for anything
+;;; this reader does not take. Tokens are read where they lie in TEXT, not
+;;; cut out first: `subseq`, `string-upcase` and `parse-integer` each cost
+;;; more than reading a whole token this way (#169).
+(defun %read-event-item (text at count)
+  (if (>= at count)
+      (values '%invalid at)
+      (let ((c (char text at)))
+        (cond ((eq c #\() (%read-event-list text (+ at 1) count nil))
+              ((eq c #\") (%read-event-string text (+ at 1) count))
+              (t (let ((end (%token-end text at count)))
+                   (values (%event-token text at end) end)))))))
+
+(defun %read-event-list (text at count items)
+  (let ((at (%skip-blanks text at count)))
+    (cond ((>= at count) (values '%invalid at))
+          ((eq (char text at) #\)) (values (nreverse items) (+ at 1)))
+          (t (multiple-value-bind (item end) (%read-event-item text at count)
+               (if (eq item '%invalid)
+                   (values '%invalid end)
+                   (%read-event-list text end count (cons item items))))))))
+
+;;; A string after its opening quote: copied as it lies if it has no
+;;; backslash, which a page's strings nearly never have.
+(defun %read-event-string (text at count)
+  (let ((close (%position-of-char #\" text at count)))
+    (cond ((null close) (values '%invalid count))
+          ((not (%position-of-char #\\ text at close))
+           (values (%copy-range text at close nil) (+ close 1)))
+          (t (%read-escaped-string text at count (make-string-output-stream))))))
+
+(defun %read-escaped-string (text at count out)
+  (if (>= at count)
+      (values '%invalid at)
+      (let ((c (char text at)))
+        (cond ((eq c #\") (values (get-output-stream-string out) (+ at 1)))
+              ((and (eq c #\\) (< (+ at 1) count))
+               (write-char (char text (+ at 1)) out)
+               (%read-escaped-string text (+ at 2) count out))
+              (t (write-char c out)
+                 (%read-escaped-string text (+ at 1) count out))))))
+
+;;; The characters of TEXT from START to END as a new string, in upper case
+;;; if UPCASE.
+(defun %copy-range (text start end upcase)
+  (%copy-event-chars (%make-string (- end start) #\Space) text start end 0 upcase))
+
+(defun %copy-event-chars (copy text i end j upcase)
+  (if (>= i end)
+      copy
+      (let ((c (char text i)))
+        (setf (aref copy j) (if upcase (char-upcase c) c))
+        (%copy-event-chars copy text (+ i 1) end (+ j 1) upcase))))
+
+(defun %token-end (text at count)
+  (if (and (< at count)
+           (let ((c (char text at)))
+             (not (or (%event-blank-p c) (eq c #\() (eq c #\)) (eq c #\")))))
+      (%token-end text (+ at 1) count)
+      at))
+
+;;; The token from START to END: a keyword, t, nil, an integer or a double.
+(defun %event-token (text start end)
+  (let ((count (- end start))
+        (first (char text start)))
+    (cond ((and (eq first #\:) (> count 1))
+           (%intern-keyword (%copy-range text (+ start 1) end t)))
+          ((and (eq count 1) (char-equal first #\t)) t)
+          ((and (eq count 3) (char-equal first #\n) (char-equal (char text (+ start 1)) #\i)
+                (char-equal (char text (+ start 2)) #\l))
+           nil)
+          (t (let* ((negative (eq first #\-))
+                    (digits (if (or negative (eq first #\+)) (+ start 1) start)))
+               (cond ((and (< digits end) (< (- end digits) 16) (%all-digits-p text digits end))
+                      (let ((n (%event-digits-value text digits end 0)))
+                        (if negative (- n) n)))
+                     ((%float-range-p text start end)
+                      (%parse-double (%copy-range text start end nil)))
+                     (t '%invalid)))))))
+
+(defun %all-digits-p (text at end)
+  (or (eq at end)
+      (and (digit-char-p (char text at)) (%all-digits-p text (+ at 1) end))))
+
+(defun %event-digits-value (text at end n)
+  (if (eq at end)
+      n
+      (%event-digits-value text (+ at 1) end (+ (* n 10) (digit-char-p (char text at))))))
+
+;;; Digits with a sign, a point or an exponent, as the page writes a
+;;; fraction: `3.5`, `-0.25`, `1e-7`.
+(defun %float-range-p (text at end)
+  (and (< at end)
+       (%float-chars-p text at end nil)))
+
+(defun %float-chars-p (text at end digit)
+  (if (eq at end)
+      digit
+      (let ((c (char text at)))
+        (cond ((digit-char-p c) (%float-chars-p text (+ at 1) end t))
+              ((or (eq c #\-) (eq c #\+) (eq c #\.) (eq c #\e) (eq c #\E))
+               (%float-chars-p text (+ at 1) end digit))
+              (t nil)))))
 
 ;;; ------------------------------------------------------------------------
 ;;; Posting to the command loop (phase 5 step D, #149)
@@ -514,20 +642,30 @@
       (unless (equal (%public-properties old) (mapcar #'%wire-value wanted))
         (%set-properties fresh wanted))
       (setf (record-properties fresh) wanted)))
-  (typecase fresh
-    (text-record
-     (if (string= (record-text old) (record-text fresh))
-         (setf (%text-sent fresh) (%text-sent old))
-         (progn (setf (%text-sent fresh) nil)
-                (%note-change fresh '(:text)))))
-    (editor-record
-     (if (string= (editor-text old) (editor-text fresh))
-         ;; The caret stays where the person left it.
-         (setf (editor-start fresh) (editor-start old)
-               (editor-end fresh) (editor-end old))
-         (set-editor-text fresh (editor-text fresh))))
-    (container-record (%reconcile-children fresh old fresh)))
+  (%reconcile-contents fresh old)
   fresh)
+
+;;; What FRESH has beyond its properties, compared with OLD's: a text's
+;;; characters, an editor's text and caret, a container's children. A
+;;; generic function, where this was a `typecase`, whose three class tests
+;;; cost more than the rest of reconciling a record (#169).
+(defgeneric %reconcile-contents (fresh old))
+(defmethod %reconcile-contents ((fresh output-record) old)
+  (declare (ignore old))
+  nil)
+(defmethod %reconcile-contents ((fresh text-record) old)
+  (if (string= (record-text old) (record-text fresh))
+      (setf (%text-sent fresh) (%text-sent old))
+      (progn (setf (%text-sent fresh) nil)
+             (%note-change fresh '(:text)))))
+(defmethod %reconcile-contents ((fresh editor-record) old)
+  (if (string= (editor-text old) (editor-text fresh))
+      ;; The caret stays where the person left it.
+      (setf (editor-start fresh) (editor-start old)
+            (editor-end fresh) (editor-end old))
+      (set-editor-text fresh (editor-text fresh))))
+(defmethod %reconcile-contents ((fresh container-record) old)
+  (%reconcile-children fresh old fresh))
 
 ;;; FRESH takes OLD's number, and what the page knows by it: whether it is
 ;;; shown, the table events find records in, the focus, and any note queued

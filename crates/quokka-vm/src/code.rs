@@ -375,10 +375,8 @@ pub fn decode_in_heap<'h>(
         return Err(CodeError::Truncated { at });
     }
     let mut buffer = [0u8; MAX_INSTRUCTION];
-    let available = (length - at).min(MAX_INSTRUCTION);
-    for (i, slot) in buffer.iter_mut().enumerate().take(available) {
-        *slot = mc.raw_byte(code, at + i);
-    }
+    let wanted = (length - at).min(MAX_INSTRUCTION);
+    let available = mc.raw_bytes(code, at, &mut buffer[..wanted]);
     match decode(&buffer[..available], 0) {
         Ok(d) => Ok(Decoded {
             next: at + d.next,
