@@ -666,6 +666,9 @@ surrounding variables, because at expansion time they do not have values yet.
 <a id="marker"></a>
 **Marker.** A zero-slot object, equal to nothing but itself, used as the identity of a `block` or `tagbody`. The name cannot serve, because two recursive entries to the same block must be two different targets. Markers have a header type of their own, so that nothing else can be mistaken for one. ([14](part-2-reading-and-running/14-leaving-early.md), [61](part-6-self-hosting/61-structures.md))
 
+<a id="metaclass"></a>
+**Metaclass.** The class of a class. `standard-class` is the metaclass of the classes `defclass` makes; a program can define its own, a subclass of it, to change how its classes behave, as the stores library's `stored-class` changes how slots are written. ([112](part-13-presentations/112-slots-a-metaclass-can-see.md))
+
 <a id="method"></a>
 **Method.** One piece of a generic function's code, with a specializer for each required argument saying when it applies, and qualifiers such as `:before` saying how it combines with the others. ([74](part-7-objects/74-generic-functions.md))
 

@@ -745,9 +745,13 @@
       (error "stream can be a superclass only beside a standard class" name))
     (dolist (super supers)
       ;; `condition` itself is the one condition class whose superclass
-      ;; is `t` (`conditions.lisp`).
-      (unless (or (%valid-superclass-p metaclass super)
-                  (and (eq name 'condition) (eq super (find-class t))))
+      ;; is `t` (`conditions.lisp`). A class of a program's metaclass asks
+      ;; `validate-superclass`, AMOP's generic function, which the program
+      ;; specialises to allow what the standard rule does not (#152).
+      (unless (if (%system-metaclass-p metaclass)
+                  (or (%valid-superclass-p metaclass super)
+                      (and (eq name 'condition) (eq super (find-class t))))
+                  (validate-superclass class super))
         (error "this class cannot be a superclass of a standard class" (%class-name super))))
     (%set-instance-wrapper class (%class-wrapper metaclass))
     (%set-class-name class name)
@@ -797,6 +801,13 @@
       (error "defclass cannot make a class of this metaclass" metaclass))
     class))
 
+;;; Is METACLASS one of the system's own, whose rules for superclasses are
+;;; written in `%valid-superclass-p` and not asked of `validate-superclass`?
+(defun %system-metaclass-p (metaclass)
+  (or (eq metaclass (find-class 'standard-class))
+      (eq metaclass (find-class 'funcallable-standard-class))
+      (eq metaclass (find-class 'condition-class))))
+
 ;;; What kind of class METACLASS makes: `:standard` for the classes
 ;;; `defclass` makes, `:condition` for `define-condition`'s, nil for the
 ;;; rest, which neither makes nor redefines.
@@ -805,11 +816,19 @@
         ((eq metaclass (find-class 'condition-class)) :condition)
         (t nil)))
 
-;;; Is METACLASS one whose instances `defclass` makes and redefines?
+;;; Is METACLASS one whose instances `defclass` makes and redefines? A
+;;; standard class, a funcallable one, a placeholder, or a metaclass a
+;;; program made from one of the first two (#152, AMOP): the stores
+;;; library's `stored-class` is one.
 (defun %standard-metaclass-p (metaclass)
-  (if (member metaclass (list (find-class 'standard-class)
-                              (find-class 'funcallable-standard-class)
-                              (find-class 'forward-referenced-class)))
+  (if (or (eq metaclass (find-class 'standard-class))
+          (eq metaclass (find-class 'funcallable-standard-class))
+          (eq metaclass (find-class 'forward-referenced-class))
+          (and (%instance-wrapper metaclass)
+               (%class-finalized-p metaclass)
+               (or (member (find-class 'standard-class) (%class-precedence-list metaclass))
+                   (member (find-class 'funcallable-standard-class)
+                           (%class-precedence-list metaclass)))))
       t
       nil))
 
@@ -1007,8 +1026,8 @@
 
 (defun %make-instance-in-full (class initargs)
   (let ((initargs (%add-default-initargs class initargs)))
-    (unless (or (eq (class-of class) (gethash 'standard-class %class-table))
-                (eq (class-of class) (gethash 'funcallable-standard-class %class-table)))
+    (unless (and (%standard-metaclass-p (class-of class))
+                 (not (eq (class-of class) (find-class 'forward-referenced-class))))
       (error "make-instance cannot make an instance of this class" (%class-name class)))
     (%check-initargs class initargs '(allocate-instance initialize-instance shared-initialize))
     ;; When only the standard methods of `allocate-instance`,
@@ -1056,7 +1075,8 @@
 (defun %make-constructor (class)
   (when (and (eq (class-of class) (gethash 'standard-class %class-table))
              (null (%class-default-initargs class))
-             (%plain-initialization-p class))
+             (%plain-initialization-p class)
+             (%plain-slot-class-p class))
     (let* ((wrapper (%class-wrapper class))
            (count (length (%wrapper-slot-names wrapper)))
            (initargs (%make-vector count nil))
@@ -1108,16 +1128,24 @@
 ;;; otherwise, if it is unbound and one of SLOT-NAMES (or SLOT-NAMES is t),
 ;;; from its initform. What the standard method of `shared-initialize` does.
 (defun %shared-initialize (instance slot-names &rest initargs)
-  (dolist (slot (%class-slots (class-of instance)) instance)
-    (let* ((name (%slot-definition-name slot))
-           (found (%initarg-for (%slot-definition-initargs slot) initargs))
-           (value (cadr found)))
-      (cond (found (%set-slot-value-using-slot instance slot value))
-            ((and (or (eq slot-names t) (member name slot-names))
-                  (%slot-definition-initfunction slot)
-                  (eq (%slot-value-using-slot instance slot) %slot-unbound-marker))
-             (%set-slot-value-using-slot instance slot
-                                         (funcall (%slot-definition-initfunction slot))))))))
+  (let* ((class (class-of instance))
+         (plain (%plain-slot-class-p class)))
+    (dolist (slot (%class-slots class) instance)
+      (let* ((name (%slot-definition-name slot))
+             (found (%initarg-for (%slot-definition-initargs slot) initargs))
+             (value (cadr found)))
+        ;; Through the slot protocol for a class that is not plain (#152), as
+        ;; AMOP's `shared-initialize` writes with `(setf slot-value-using-class)`.
+        (cond (found (if plain
+                         (%set-slot-value-using-slot instance slot value)
+                         (setf (slot-value-using-class class instance slot) value)))
+              ((and (or (eq slot-names t) (member name slot-names))
+                    (%slot-definition-initfunction slot)
+                    (eq (%slot-value-using-slot instance slot) %slot-unbound-marker))
+               (let ((value (funcall (%slot-definition-initfunction slot))))
+                 (if plain
+                     (%set-slot-value-using-slot instance slot value)
+                     (setf (slot-value-using-class class instance slot) value)))))))))
 
 ;;; INITARGS from its first key that is one of NAMES, a slot's initargs, or
 ;;; nil: so its second element is the value the slot is given.
@@ -1297,7 +1325,101 @@
   (let ((layout (%structure-layout object)))
     (and layout (find name (%layout-slots layout) :key #'car))))
 
+;;; ------------------------------------------------------------------------
+;;; The slot protocol (#152; AMOP's `slot-value-using-class` and its kin)
+;;;
+;;; `slot-value` and its kin call the generic functions
+;;; `slot-value-using-class`, `(setf slot-value-using-class)`,
+;;; `slot-boundp-using-class` and `slot-makunbound-using-class`, which a
+;;; program specialises by metaclass: the stores library's `stored-class`
+;;; notices writes that way. Calling a generic function on every slot access
+;;; would undo the fast paths of #162 and #169, so a class is *plain* while
+;;; only the system's own methods of the four apply to it, and a plain
+;;; class's slots are reached as before. SBCL and PCL do the same.
+;;; `%slot-dispatch-anywhere` is nil while no method but the system's
+;;; exists on any of the four, which is nearly always, and then no class is
+;;; asked; otherwise each class's answer is kept with the dispatch epoch.
+
+(defvar %slot-dispatch-anywhere nil)
+(defvar %plain-slot-classes (make-hash-table :test 'eq))
+
+(defun %plain-slot-class-p (class)
+  (if (null %slot-dispatch-anywhere)
+      t
+      (let ((entry (gethash class %plain-slot-classes)))
+        (if (and entry (eq (car entry) %dispatch-epoch))
+            (cdr entry)
+            (let ((plain (%compute-plain-slot-class-p class)))
+              (setf (gethash class %plain-slot-classes) (cons %dispatch-epoch plain))
+              plain)))))
+
+;;; Does OBJECT's slot access go through the protocol? Only an instance of a
+;;; class that is not plain. Asked only when `%slot-dispatch-anywhere`.
+(defun %slot-dispatching-p (object)
+  (and (%instance-wrapper object)
+       (not (%plain-slot-class-p (class-of object)))))
+
+;;; The four through the protocol, for an object whose class is not plain.
+(defun %slot-value-by-protocol (object slot-name)
+  (let ((class (class-of object))
+        (slot (%find-slot object slot-name)))
+    (if slot
+        (slot-value-using-class class object slot)
+        (values (slot-missing class object slot-name 'slot-value)))))
+
+(defun %set-slot-value-by-protocol (new object slot-name)
+  (let ((class (class-of object))
+        (slot (%find-slot object slot-name)))
+    (if slot
+        (setf (slot-value-using-class class object slot) new)
+        (progn (slot-missing class object slot-name 'setf new) new))))
+
+(defun %slot-boundp-by-protocol (object slot-name)
+  (let ((class (class-of object))
+        (slot (%find-slot object slot-name)))
+    (if slot
+        (if (slot-boundp-using-class class object slot) t nil)
+        (if (slot-missing class object slot-name 'slot-boundp) t nil))))
+
+(defun %slot-makunbound-by-protocol (object slot-name)
+  (let ((class (class-of object))
+        (slot (%find-slot object slot-name)))
+    (if slot
+        (slot-makunbound-using-class class object slot)
+        (slot-missing class object slot-name 'slot-makunbound))
+    object))
+
+;;; What the system's methods of the four do with a slot definition: read,
+;;; write, test and unbind the slot where its location says.
+(defun %standard-slot-value-using-slot (object slot)
+  (%ensure-current-instance object)
+  (let ((value (%slot-value-using-slot object slot)))
+    (if (eq value %slot-unbound-marker)
+        (values (slot-unbound (class-of object) object (%slot-definition-name slot)))
+        value)))
+
+(defun %standard-set-slot-value-using-slot (new object slot)
+  (%ensure-current-instance object)
+  (%set-slot-value-using-slot object slot new)
+  new)
+
+(defun %standard-slot-boundp-using-slot (object slot)
+  (%ensure-current-instance object)
+  (not (eq (%slot-value-using-slot object slot) %slot-unbound-marker)))
+
+(defun %standard-slot-makunbound-using-slot (object slot)
+  (%ensure-current-instance object)
+  (%set-slot-value-using-slot object slot %slot-unbound-marker)
+  object)
+
+;;; The slot functions: through the protocol for a class that is not plain,
+;;; and otherwise as before it, the test in front costing one variable read.
 (defun slot-value (object slot-name)
+  (if (and %slot-dispatch-anywhere (%slot-dispatching-p object))
+      (%slot-value-by-protocol object slot-name)
+      (%slot-value-directly object slot-name)))
+
+(defun %slot-value-directly (object slot-name)
   (let* ((index (%local-slot-index object slot-name))
          (slot (if index nil (%find-slot object slot-name))))
     (cond ((or index slot)
@@ -1314,6 +1436,11 @@
           (t (values (slot-missing (class-of object) object slot-name 'slot-value))))))
 
 (defun (setf slot-value) (new object slot-name)
+  (if (and %slot-dispatch-anywhere (%slot-dispatching-p object))
+      (%set-slot-value-by-protocol new object slot-name)
+      (%set-slot-value-directly new object slot-name)))
+
+(defun %set-slot-value-directly (new object slot-name)
   (let* ((index (%local-slot-index object slot-name))
          (slot (if index nil (%find-slot object slot-name))))
     (cond (index (setf (aref (%instance-slots object) index) new))
@@ -1323,6 +1450,11 @@
           (t (slot-missing (class-of object) object slot-name 'setf new) new))))
 
 (defun slot-boundp (object slot-name)
+  (if (and %slot-dispatch-anywhere (%slot-dispatching-p object))
+      (%slot-boundp-by-protocol object slot-name)
+      (%slot-boundp-directly object slot-name)))
+
+(defun %slot-boundp-directly (object slot-name)
   (let* ((index (%local-slot-index object slot-name))
          (slot (if index nil (%find-slot object slot-name))))
     (cond (index (not (eq (aref (%instance-slots object) index) %slot-unbound-marker)))
@@ -1332,6 +1464,11 @@
           (t (if (slot-missing (class-of object) object slot-name 'slot-boundp) t nil)))))
 
 (defun slot-makunbound (object slot-name)
+  (if (and %slot-dispatch-anywhere (%slot-dispatching-p object))
+      (%slot-makunbound-by-protocol object slot-name)
+      (%slot-makunbound-directly object slot-name)))
+
+(defun %slot-makunbound-directly (object slot-name)
   (let ((slot (%find-slot object slot-name)))
     (if slot
         (%set-slot-value-using-slot object slot %slot-unbound-marker)

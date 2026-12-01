@@ -66,10 +66,20 @@ about how it works.
 - The **intercessory** half of the MOP, beyond what the CLHS itself requires.
   A program can call `allocate-instance` and define methods on
   `initialize-instance`, `shared-initialize`, `print-object`, `slot-missing`
-  and `slot-unbound`, because the standard says so. It cannot define its own
-  metaclass or change how slots are accessed (`slot-value-using-class`) or how
-  a discriminating function is computed. The design table already defers "the
+  and `slot-unbound`, because the standard says so. It cannot change how a
+  discriminating function is computed. The design table already defers "the
   full MOP".
+
+  *Revised in phase 5 (#152, decided 28 Nov 2026, built in step G):* a
+  program may define its own metaclass, a subclass of `standard-class`, and
+  change how its classes' slots are accessed through AMOP's four generic
+  functions, `slot-value-using-class`, `(setf slot-value-using-class)`,
+  `slot-boundp-using-class` and `slot-makunbound-using-class`, with
+  `validate-superclass` deciding which superclasses its classes may have.
+  The stores library's `stored-class` is built on them. A class to which
+  only the system's methods of the four apply is *plain*, and its slots are
+  reached as before, by place; `slot-value` asks nothing at all while no
+  method but the system's exists, so the fast paths of #162 and #169 hold.
 - `define-condition`, `handler-bind`, restarts, and conditions as instances.
   That is the next step, and it uses this one. What this step does for
   conditions is in *Conditions in this step* below.

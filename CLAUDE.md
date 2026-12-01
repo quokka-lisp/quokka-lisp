@@ -1183,7 +1183,7 @@ CSS has no colours of its own but fallbacks for its chrome (`--q-page` …);
 `renderer.js`'s `applyTheme` writes variables and classes; a record property
 the theme has a role for gets `q-role-NAME`. `:focus` puts an editor's caret
 where `:start`/`:end` say.
-Rebuild `(:FORMS 2887 :REPLACED 2083)`.
+Rebuild `(:FORMS 2920 :REPLACED 2100)`.
 **#169, first round** (book chapter 111): measure Lisp changes with the step
 benchmark and the machine with `sample` (macOS) on `quokka` running a loop.
 **The release profile is `opt-level = 3`** (was `"s"`; wasm 299 → 354 KB).
@@ -1218,6 +1218,17 @@ walk); `%reconcile-contents` by a per-class sort; `%renote` in place of
 dozen events: the browser tiers up and constructors are built on first use).
 A key at Hanoi ~17 ms warm in wasm, a listener round trip ~14 ms; targets 4
 and 30.
+**Step G is #209** (four sub-steps). **G1, the slot protocol (#152), is done**
+(book chapter 112): `slot-value-using-class`, its setf,
+`slot-boundp-using-class`, `slot-makunbound-using-class` (system methods on
+`class`), `validate-superclass` (asked for a program's metaclass), all in
+`QUOKKA-MOP`; `%standard-metaclass-p` is by precedence list. **A class is
+plain while only the system's methods of the four apply**
+(`%plain-slot-class-p`, kept with the epoch); **`%slot-dispatch-anywhere` is
+nil while no other method exists, and then nothing is asked**. Constructors
+and accessor effective methods only for plain classes; `%shared-initialize`
+writes through the protocol otherwise. The four are in `%epoch-functions`
+(compared with `equal`, for the setf name).
 Phase 2's scope was
 **all of tier 1** (Carsten's call): the phase ends when tier 1 is complete and
 measured *and* the compiled compiler reproduces itself byte for byte. The

@@ -31,6 +31,28 @@
 ;;;; read by the `%gf-…` and `%method-…` functions below, as classes do, so
 ;;;; that the dispatch machinery never itself dispatches.
 
+;;; The slot protocol's four generic functions, by name (#152), and the
+;;; system's methods of them once they are defined, near the end of this
+;;; file; here because `add-method` asks about them from the start. The
+;;; class is their first argument, or their second for the setf function,
+;;; whose first is the new value.
+(defvar %slot-protocol-functions
+  '(slot-value-using-class (setf slot-value-using-class) slot-boundp-using-class
+    slot-makunbound-using-class))
+(defvar %slot-protocol-methods nil)
+
+;;; A method was added to or removed from GF: if it is one of the four, is
+;;; there now any method of the four that is not the system's? Not asked
+;;; until the system's methods are known.
+(defun %note-slot-protocol (gf)
+  (when (and %slot-protocol-methods
+             (member (%gf-name gf) %slot-protocol-functions :test #'equal))
+    (setq %slot-dispatch-anywhere
+          (some (lambda (name)
+                  (some (lambda (method) (not (%member-eq method %slot-protocol-methods)))
+                        (%gf-methods (%defined-function name))))
+                %slot-protocol-functions))))
+
 ;;; ------------------------------------------------------------------------
 ;;; The metaobject classes
 
@@ -908,6 +930,7 @@
   (%set-gf-methods gf (cons method (%gf-methods gf)))
   (%set-gf-eql-positions gf (%compute-eql-positions gf))
   (%note-dispatch-position gf)
+  (%note-slot-protocol gf)
   (%note-print-object-method gf method)
   (%invalidate-generic-function gf)
   gf)
@@ -919,6 +942,7 @@
     (%note-specializers method nil)
     (%set-gf-eql-positions gf (%compute-eql-positions gf))
     (%note-dispatch-position gf)
+    (%note-slot-protocol gf)
     (%invalidate-generic-function gf))
   gf)
 
@@ -939,10 +963,12 @@
 (defvar %epoch-functions
   '(make-instance allocate-instance initialize-instance reinitialize-instance
     shared-initialize update-instance-for-different-class
-    update-instance-for-redefined-class print-object))
+    update-instance-for-redefined-class print-object
+    slot-value-using-class (setf slot-value-using-class) slot-boundp-using-class
+    slot-makunbound-using-class))
 
 (defun %invalidate-generic-function (gf)
-  (if (member (%gf-name gf) %epoch-functions)
+  (if (member (%gf-name gf) %epoch-functions :test #'equal)
       (%invalidate-dispatch)
       (%set-gf-cache gf nil)))
 
@@ -1308,7 +1334,8 @@
            (object (if reader (car args) (cadr args))))
       (when (and (or reader writer)
                  (%instance-wrapper object)
-                 (not (%funcallable-instance-p object)))
+                 (not (%funcallable-instance-p object))
+                 (%plain-slot-class-p (class-of object)))
         (let* ((name (%slot-at method 7))
                (class (class-of object))
                (wrapper (%class-wrapper class))
@@ -1549,6 +1576,73 @@
 (defmethod shared-initialize ((instance structure-object) slot-names &rest initargs)
   slot-names initargs
   instance)
+
+;;; ------------------------------------------------------------------------
+;;; The slot protocol (#152)
+;;;
+;;; AMOP's four generic functions, each called with the object's class, the
+;;; object and the effective slot definition, so that a program specialises
+;;; them by metaclass. The system's methods are on `class` and do what
+;;; `slot-value` does for a plain class (`clos.lisp`). A class to which only
+;;; these apply is plain, and `slot-value` never calls them for it.
+
+(defgeneric slot-value-using-class (class object slot))
+(defmethod slot-value-using-class ((class class) object slot)
+  (%standard-slot-value-using-slot object slot))
+
+(defgeneric (setf slot-value-using-class) (new class object slot))
+(defmethod (setf slot-value-using-class) (new (class class) object slot)
+  (%standard-set-slot-value-using-slot new object slot))
+
+(defgeneric slot-boundp-using-class (class object slot))
+(defmethod slot-boundp-using-class ((class class) object slot)
+  (%standard-slot-boundp-using-slot object slot))
+
+(defgeneric slot-makunbound-using-class (class object slot))
+(defmethod slot-makunbound-using-class ((class class) object slot)
+  (%standard-slot-makunbound-using-slot object slot))
+
+;;; Found by their specializers right after their `defmethod`s, never copied
+;;; from the generic functions (#169).
+(setq %slot-protocol-methods
+      (list (find-method #'slot-value-using-class nil (list (find-class 'class) (find-class t) (find-class t)))
+            (find-method #'(setf slot-value-using-class) nil
+                         (list (find-class t) (find-class 'class) (find-class t) (find-class t)))
+            (find-method #'slot-boundp-using-class nil (list (find-class 'class) (find-class t) (find-class t)))
+            (find-method #'slot-makunbound-using-class nil
+                         (list (find-class 'class) (find-class t) (find-class t)))))
+
+(%note-slot-protocol #'slot-value-using-class)
+
+;;; Does a method of the four other than the system's apply to CLASS? One
+;;; applies if its class specializer is in the precedence list of CLASS's
+;;; metaclass, or is an `eql` specializer.
+(defun %compute-plain-slot-class-p (class)
+  (let ((cpl (%class-precedence-list (class-of class))))
+    (notany (lambda (name)
+              (let ((at (if (consp name) 1 0)))
+                (some (lambda (method)
+                        (and (not (%member-eq method %slot-protocol-methods))
+                             (let ((specializer (nth at (%method-specializers method))))
+                               (or (%eql-specializer-p specializer)
+                                   (%member-eq specializer cpl)))))
+                      (%gf-methods (%defined-function name)))))
+            %slot-protocol-functions)))
+
+;;; AMOP's `validate-superclass`: may a class of CLASS's metaclass have
+;;; SUPERCLASS as a direct superclass? `ensure-class` asks it for a class of
+;;; a program's metaclass. The default allows `t`, a superclass of the same
+;;; metaclass, and a standard and a funcallable standard class together, as
+;;; SBCL's; a metaclass made from `standard-class` allows standard classes
+;;; by a method of its own, as the stores library's does.
+(defgeneric validate-superclass (class superclass))
+(defmethod validate-superclass ((class class) (superclass class))
+  (or (eq superclass (find-class t))
+      (eq (class-of class) (class-of superclass))
+      (and (member (class-of class)
+                   (list (find-class 'standard-class) (find-class 'funcallable-standard-class)))
+           (member (class-of superclass)
+                   (list (find-class 'standard-class) (find-class 'funcallable-standard-class))))))
 
 (defgeneric slot-missing (class object slot-name operation &optional new-value))
 (defmethod slot-missing ((class t) object slot-name operation &optional new-value)

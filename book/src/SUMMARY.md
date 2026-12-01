@@ -153,6 +153,7 @@
 - [Objects on the screen](part-13-presentations/109-objects-on-the-screen.md)
 - [Colours a program can name](part-13-presentations/110-colours-a-program-can-name.md)
 - [Where the time went](part-13-presentations/111-where-the-time-went.md)
+- [Slots a metaclass can see](part-13-presentations/112-slots-a-metaclass-can-see.md)
 
 # Looking ahead
 

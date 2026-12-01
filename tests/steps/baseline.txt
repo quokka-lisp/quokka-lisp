@@ -9,9 +9,9 @@ generic-2 358
 generic-eql 322
 generic-around 283
 generic-10-classes 448
-slot-value-first 143
-slot-value-tenth 359
-setf-slot-value 131
+slot-value-first 151
+slot-value-tenth 367
+setf-slot-value 140
 accessor 146
 setf-accessor 167
 structure-accessor 15
@@ -24,7 +24,7 @@ class-of-structure 52
 typep-class 366
 typep-integer-range 923
 handler-case-quiet 4
-handler-case-caught 1793
+handler-case-caught 1820
 restart-case-quiet 119
 dolist-10 272
 mapcar-10 400
@@ -36,5 +36,5 @@ vector-push-extend 10446
 extend-text-40 2832
 record-accessor 27
 draw-rectangle 3400
-redisplay-picture 103271
+redisplay-picture 103388
 redisplay-frame 4505

@@ -138,6 +138,7 @@ macro_rules! tier1_cases {
 }
 
 tier1_cases! {
+    slot_protocol => "slot-protocol",
     loop_macro => "loop",
     random_time_documentation => "random-time-documentation",
     packed_arrays => "packed-arrays",
@@ -423,7 +424,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 2887 :REPLACED 2083)".into())],
+        [Outcome::Value("(:FORMS 2920 :REPLACED 2100)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
