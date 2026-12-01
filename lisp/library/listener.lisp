@@ -91,7 +91,10 @@
       (add-record block line))
     (add-record (%listener-transcript listener) block)
     (push entry (%listener-entries listener))
-    (focus-record editor)
+    ;; The caret goes into the new form only if the listener has the focus:
+    ;; a form that opened a viewer gave the focus to it (#207).
+    (when (member (focused-viewer) (list nil listener))
+      (focus-record editor))
     entry))
 
 (defun %entry-of (listener editor)
@@ -311,7 +314,13 @@
                 ;; What was printed first, then the values, in the command
                 ;; loop and in that order.
                 (%flush-output stream)
-                (post-to-command-loop (lambda () (%show-values values-block values)))))
+                ;; Printed in the package the form left, as SBCL's REPL
+                ;; prints, not the command loop's.
+                (let ((package *package*))
+                  (post-to-command-loop
+                   (lambda ()
+                     (let ((*package* package))
+                       (%show-values values-block values)))))))
           (abort ()
             :report "Return to the listener."
             (fresh-line stream)
@@ -337,11 +346,13 @@
 (pushnew '%listener-evaluate %debugger-evaluators)
 (pushnew '%listener-error %signalling-functions)
 
+;;; Each value is a presentation of itself (#205), so it can be inspected,
+;;; or given to any command that wants an object of its type.
 (defun %show-values (block values)
   (let ((stream (make-record-stream block)))
     (if values
         (dolist (v values)
-          (prin1 v stream)
+          (present v (presentation-type-of v) :stream stream)
           (terpri stream))
         (with-ink (stream +dim+) (write-line "; No values" stream)))))
 
@@ -564,6 +575,10 @@
 
 (defun %make-environment-surface ()
   (setq %debugger-enabled t)
+  (setq *command-line* (make-instance 'command-line))
   (setq *listener* (make-instance 'listener)))
 
 (setq *environment-surface* #'%make-environment-surface)
+
+;;; A tile split with *Split* gets a new listener in its other half.
+(setq *split-viewer-class* 'listener)

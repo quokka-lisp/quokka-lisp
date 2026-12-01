@@ -31,23 +31,92 @@
    ;; True for a viewer that is given every key as it goes down and up
    ;; (`:key-down`, `:key-up`), as a game wants, rather than the keys its
    ;; editors' tables name (#148).
-   (raw-keys :initform nil :initarg :raw-keys :reader viewer-raw-keys)))
+   (raw-keys :initform nil :initarg :raw-keys :reader viewer-raw-keys)
+   ;; The tile it is shown in: its frame and its own record (#206).
+   (tile :reader viewer-tile)))
 
 ;;; A viewer's own record, the root of its tree, knows the viewer.
 (defclass viewer-root (viewer-record)
   ((viewer :initarg :viewer :reader record-viewer)))
 
+;;; ------------------------------------------------------------------------
+;;; Tiles and their frames (#206; #150, the second decision)
+;;;
+;;; A viewer is shown in a **tile**: a record holding the tile's frame (its
+;;; title and its command bar) and then the viewer's own record. The frame
+;;; is drawn by Lisp, by the generic function `display-viewer-frame`, and
+;;; redrawn by reconciliation after every command, as a viewer's contents
+;;; are; the page only lays out what it is given. So changing how tiles look
+;;; is a method, which is what `docs/design.md` promised and what the page's
+;;; own title bar of phase 4 could not offer. The tile also carries what the
+;;; page must know of the viewer as a whole: the keys its commands want,
+;;; whether it wants every key, and whether to send it a frame event at
+;;; every animation frame (#148).
+
+(defclass tile-record (container-record)
+  ((viewer :initarg :viewer :reader record-viewer)
+   (frame :initarg :frame :reader %tile-frame)
+   ;; Its size on the page in logical pixels, as the page last reported
+   ;; it, or nil: where a new viewer splits it (#207).
+   (width :initform nil :accessor %tile-width)
+   (height :initform nil :accessor %tile-height)
+   ;; What its frame showed when last drawn (`viewer-frame-cache-value`).
+   (frame-value :initform nil :accessor %tile-frame-value)))
+(defmethod record-kind ((record tile-record)) :tile)
+
+;;; The frame: the title, then the command bar's buttons.
+(defclass frame-record (block-record) ())
+(defmethod record-kind ((record frame-record)) :frame)
+
 (defmethod initialize-instance :after ((viewer viewer) &key)
-  (setf (slot-value viewer 'record)
-        (make-instance 'viewer-root
-                       :viewer viewer
-                       ;; What the page must know of the viewer: whether it
-                       ;; wants every key, and whether to send it a frame
-                       ;; event at every animation frame (#148).
-                       :properties (append (list :title (viewer-title viewer))
-                                           (and (viewer-raw-keys viewer) (list :raw-keys t))
-                                           (and (eq (viewer-display-time viewer) :every-frame)
-                                                (list :every-frame t))))))
+  (let* ((root (make-instance 'viewer-root :viewer viewer))
+         (frame (make-instance 'frame-record))
+         (tile (make-instance 'tile-record
+                              :viewer viewer :frame frame
+                              :properties (append (and (viewer-raw-keys viewer) (list :raw-keys t))
+                                                  (and (eq (viewer-display-time viewer) :every-frame)
+                                                       (list :every-frame t))))))
+    ;; The title is asked for when the frame is drawn, never here: a
+    ;; viewer's title may read a slot its own `:after` method fills, and
+    ;; that runs after this one (#207).
+    (add-record tile frame)
+    (add-record tile root)
+    (setf (slot-value viewer 'record) root
+          (slot-value viewer 'tile) tile)))
+
+;;; Draw the tile's frame into STREAM: the window manager's drawing of a
+;;; viewer's frame (`docs/design.md`, *Viewers, desktops and layout*). The
+;;; default, in `ui-commands.lisp`, draws the title and the command bar; a
+;;; method changes how tiles look.
+(defgeneric display-viewer-frame (viewer stream))
+
+;;; What the frame shows, as data: the frame is drawn again only when this
+;;; changes (by `equal`), which after most events it has not. This is CLIM's
+;;; *cache value* (`updating-output :cache-value`): drawing a frame makes
+;;; half a dozen records, and making a record is not cheap. The default, in
+;;; `ui-commands.lisp`, is the title and each bar command's label and
+;;; whether it applies; a method on `display-viewer-frame` that shows
+;;; something else adds that here too, or answers nil, which means "always
+;;; draw it again".
+(defgeneric viewer-frame-cache-value (viewer))
+
+;;; Draw VIEWER's frame again, if what it shows changed, and tell the page
+;;; the keys its commands now want.
+(defun %redisplay-frame (viewer)
+  (let* ((tile (viewer-tile viewer))
+         (frame (%tile-frame tile))
+         (value (viewer-frame-cache-value viewer)))
+    (unless (and value (equal value (%tile-frame-value tile)))
+      (setf (%tile-frame-value tile) value)
+      (let ((fresh (make-instance 'frame-record)))
+        (display-viewer-frame viewer (make-record-stream fresh))
+        (%reconcile-children frame frame fresh)))
+    (let ((keys (%viewer-key-names viewer)))
+      (unless (equal keys (getf (record-properties tile) :keys))
+        (if (%record-shown tile)
+            (setf (record-property tile :keys) keys)
+            (setf (getf (record-properties tile) :keys) keys))))
+    frame))
 
 ;;; Called at every frame the page shows, with the seconds since the last,
 ;;; for a viewer whose display time is `:every-frame`, before it is drawn
@@ -77,9 +146,10 @@
   (declare (ignore event))
   nil)
 
-;;; Its commands, for menus and the command line: phase 5.
+;;; Its commands, for its command bar, its keys, its menu and the command
+;;; line: by default, the commands defined for its class and the classes it
+;;; inherits from (`ui-commands.lisp`).
 (defgeneric viewer-commands (viewer))
-(defmethod viewer-commands ((viewer viewer)) nil)
 
 ;;; How small it can usefully be, in logical pixels, as two values.
 (defgeneric viewer-minimum-size (viewer))
@@ -96,11 +166,21 @@
 (defgeneric viewer-state (viewer))
 (defmethod viewer-state ((viewer viewer)) nil)
 
-;;; The viewer a record is in, if it is in one.
+;;; The viewer a record is in, if it is in one: in its contents, or in its
+;;; tile's frame or menu.
 (defun record-viewer-of (record)
   (do ((r record (record-parent r)))
       ((null r) nil)
-    (when (typep r 'viewer-root) (return (record-viewer r)))))
+    (when (or (typep r 'viewer-root) (typep r 'tile-record)) (return (record-viewer r)))))
+
+;;; A viewer prints with its title, as the listener shows what `open-viewer`
+;;; returned: `#<HANOI-VIEWER Tower of Hanoi · move 0 of 15>`. A title that
+;;; cannot be had is left out rather than an error in the printer.
+(defmethod print-object ((viewer viewer) stream)
+  (print-unreadable-object (viewer stream :type t)
+    (let ((title (handler-case (viewer-title viewer) (error () nil))))
+      (when (stringp title) (write-string title stream))))
+  viewer)
 
 ;;; ------------------------------------------------------------------------
 ;;; Events
@@ -114,8 +194,8 @@
 (defstruct (event (:constructor %make-event))
   kind target key code modifiers repeat text start end
   ;; A pointer event's place, button and `:down` or `:up`; a frame event's
-  ;; seconds since the last (#148).
-  x y button action seconds)
+  ;; seconds since the last (#148); a `:resize` event's size (#207).
+  x y button action seconds width height)
 
 (defun event-position (event)
   (let ((code (event-code event)))
@@ -167,7 +247,9 @@
                              :y (of-type :y #'realp)
                              :button (of-type :button #'integerp)
                              :action (of-type :action #'keywordp)
-                             :seconds (of-type :seconds (lambda (n) (and (realp n) (>= n 0)))))))
+                             :seconds (of-type :seconds (lambda (n) (and (realp n) (>= n 0))))
+                             :width (of-type :width (lambda (n) (and (realp n) (>= n 0))))
+                             :height (of-type :height (lambda (n) (and (realp n) (>= n 0)))))))
             nil))
     (error () nil)))
 
@@ -250,27 +332,58 @@
 ;;;
 ;;; The surface is a tree: a viewer, or `(:split direction (weight
 ;;; layout)...)`, direction `:horizontal` (side by side) or `:vertical`.
-;;; Phase 4 shows one viewer; phase 6's window manager splits.
+;;; `open-viewer` splits it (#207); the window manager proper, with
+;;; desktops and templates, is phase 8's. One viewer can be **zoomed** to
+;;; fill the surface for a while: the tree under it does not change, so
+;;; zooming again puts every tile back where it was.
 
 (defvar *surface* nil)
 (defvar %focused-viewer nil)
+(defvar %zoomed nil)
+;;; The command line, docked under the tiles, and the viewer a command typed
+;;; there runs on: the one that last had the focus among the tiles
+;;; (`ui-commands.lisp`).
+(defvar *command-line* nil)
+(defvar %command-target nil)
 
-(defun visible-viewers (&optional (layout *surface*))
+;;; What the page shows: the zoomed viewer alone, or the whole tree, with
+;;; the command line docked under it if there is one (`ui-commands.lisp`); a
+;;; weight of 0 is the page's sign for "as high as its contents".
+(defun %shown-layout ()
+  (let ((tiles (if (and %zoomed (member %zoomed (%layout-viewers *surface*)))
+                   %zoomed
+                   *surface*)))
+    (if (and *command-line* tiles)
+        (list :split :vertical (list 1 tiles) (list 0 *command-line*))
+        tiles)))
+
+;;; The viewers in tiles on the page: the visible ones but the command line.
+(defun %tile-viewers ()
+  (remove *command-line* (visible-viewers)))
+
+(defun %layout-viewers (layout)
   (cond ((null layout) nil)
         ((typep layout 'viewer) (list layout))
-        (t (mapcan (lambda (part) (visible-viewers (cadr part))) (cddr layout)))))
+        (t (mapcan (lambda (part) (%layout-viewers (cadr part))) (cddr layout)))))
+
+;;; The viewers on the page, or in LAYOUT. A viewer a zoomed one hides is
+;;; not visible: it is not drawn, and does not tick (design, *Viewers nobody
+;;; sees*).
+(defun visible-viewers (&optional (layout (%shown-layout)))
+  (%layout-viewers layout))
 
 (defun focused-viewer () %focused-viewer)
 
-;;; The layout as the renderer reads it; with each viewer's contents if
-;;; WHOLE, which marks them all as on the page.
+;;; The layout as the renderer reads it. A tile the page has is named by
+;;; its number alone, so it keeps its contents; one it does not have, or
+;;; every one if WHOLE, is sent whole, which marks it as on the page.
 (defun %layout-node (layout whole)
   (cond ((null layout) nil)
         ((typep layout 'viewer)
-         (if whole
-             (record-node (viewer-record layout))
-             (let ((record (viewer-record layout)))
-               (list :viewer (record-id record) (list :title (viewer-title layout))))))
+         (let ((tile (viewer-tile layout)))
+           (if (or whole (not (%record-shown tile)))
+               (record-node tile)
+               (list :tile (record-id tile) nil))))
         (t (list* :split (cadr layout)
                   (mapcar (lambda (part) (list (car part) (%layout-node (cadr part) whole)))
                           (cddr layout))))))
@@ -280,36 +393,73 @@
 ;;; would otherwise draw what it understood and stay silent about the rest.
 ;;; Raised when a message changes its meaning; a new kind of message or of
 ;;; node does not need it, since a page draws what it does not know plainly.
-(defvar %display-protocol 1)
+;;; 2: a viewer is shown in a tile whose frame the world draws (#206).
+(defvar %display-protocol 2)
 
 ;;; Show LAYOUT, from nothing: what the page is told when the environment
 ;;; starts and after an interrupt, since a page that was reloaded or a
 ;;; command loop that was abandoned may have lost anything.
 (defun show-surface (layout)
   (setq *surface* layout)
-  (unless (member %focused-viewer (visible-viewers layout))
-    (setq %focused-viewer (car (visible-viewers layout))))
+  (unless (member %focused-viewer (visible-viewers))
+    (setq %focused-viewer (car (%tile-viewers))))
   (clrhash %shown-records)
   (setq %display-queue nil)
-  (dolist (viewer (visible-viewers layout))
+  (dolist (viewer (%layout-viewers layout))
+    (%mark-shown (viewer-tile viewer) nil)
+    (setf (%tile-frame-value (viewer-tile viewer)) nil))
+  (dolist (viewer (visible-viewers))
     (viewer-restarted viewer)
-    (%mark-shown (viewer-record viewer) nil)
     ;; As a command: an error in `display-viewer` is reported in the viewer
     ;; and the surface is shown all the same. Outside any handler, it ended
     ;; the program, which was started again and failed again, and was
     ;; stopped after three tries (#157).
+    (%run-command (lambda () (%redisplay-frame viewer)))
     (when (viewer-display-time viewer)
       (%run-command (lambda () (%redisplay-contents viewer)))))
-  (%queue-message (lambda () (list :reset (%layout-node *surface* t) :protocol %display-protocol)))
+  (%queue-message (lambda () (list :reset (%layout-node (%shown-layout) t)
+                                   :protocol %display-protocol)))
   (when %focused-record
     (push (list :focus %focused-record) %display-queue))
   layout)
 
-;;; Arrange the viewers again, keeping their contents.
+;;; Arrange the viewers again, keeping their contents. A viewer that leaves
+;;; the page is marked as gone from it, so that it is sent whole when it
+;;; comes back: the page forgets what a layout leaves out.
 (defun set-layout (layout)
-  (setq *surface* layout)
-  (%queue-message (lambda () (list :layout (%layout-node *surface* nil))))
+  (let ((before (visible-viewers)))
+    (setq *surface* layout)
+    (unless (member %zoomed (%layout-viewers layout)) (setq %zoomed nil))
+    (%relayout before))
   layout)
+
+(defun %relayout (before)
+  (let ((after (visible-viewers)))
+    (dolist (viewer before)
+      (unless (member viewer after) (%mark-shown (viewer-tile viewer) nil)))
+    (unless (member %focused-viewer after)
+      (setq %focused-viewer (car (%tile-viewers))))
+    (%queue-message (lambda () (list :layout (%layout-node (%shown-layout) nil))))))
+
+;;; Zoom VIEWER, or with nil, put the zoomed one back.
+(defun %set-zoom (viewer)
+  (let ((before (visible-viewers)))
+    (setq %zoomed viewer)
+    (%relayout before)))
+
+;;; LAYOUT with OLD replaced by NEW (nil: taken out; a split left with one
+;;; part becomes that part).
+(defun %layout-replacing (layout old new)
+  (cond ((eq layout old) new)
+        ((or (null layout) (typep layout 'viewer)) layout)
+        (t (let ((parts nil))
+             (dolist (part (cddr layout))
+               (let ((inner (%layout-replacing (cadr part) old new)))
+                 (when inner (push (list (car part) inner) parts))))
+             (setq parts (nreverse parts))
+             (cond ((null parts) nil)
+                   ((null (cdr parts)) (cadr (car parts)))
+                   (t (list* :split (cadr layout) parts)))))))
 
 ;;; ------------------------------------------------------------------------
 ;;; Redisplay by reconciliation (decision 4)
@@ -334,11 +484,15 @@
   (flush-display)
   viewer)
 
+;;; The viewer whose contents are being drawn, for `command-button`.
+(defvar %drawing-viewer nil)
+
 (defun %redisplay-contents (viewer)
   (let* ((root (viewer-record viewer))
          (fresh (make-instance 'viewer-root :viewer viewer))
          (stream (make-record-stream fresh)))
-    (let ((*standard-output* stream))
+    (let ((*standard-output* stream)
+          (%drawing-viewer viewer))
       (display-viewer viewer stream))
     (%reconcile-children root root fresh)
     root))
@@ -348,12 +502,16 @@
 ;;; differs. Answers FRESH.
 (defun %reconcile (old fresh)
   (%take-identity fresh old)
-  ;; Properties: compared with what the page has, OLD's.
+  ;; Properties: compared with what the page has, OLD's; as they are
+  ;; first, which after most redisplays is all it takes, and only if they
+  ;; differ as the page would read them (turning every property into its
+  ;; wire value was half of what reconciling a drawing cost).
   (let ((wanted (record-properties fresh)))
-    (setf (record-properties fresh) (copy-list (record-properties old)))
-    (unless (equal (%public-properties old) (mapcar #'%wire-value wanted))
-      (%set-properties fresh wanted))
-    (setf (record-properties fresh) wanted))
+    (unless (equal (record-properties old) wanted)
+      (setf (record-properties fresh) (copy-list (record-properties old)))
+      (unless (equal (%public-properties old) (mapcar #'%wire-value wanted))
+        (%set-properties fresh wanted))
+      (setf (record-properties fresh) wanted)))
   (typecase fresh
     (text-record
      (if (string= (record-text old) (record-text fresh))
@@ -462,12 +620,14 @@
     target))
 
 ;;; Make RECORDS the children of TARGET, quietly: this is what the page has.
+;;; TARGET's own vector is reused; RECORDS is a list made before.
 (defun %set-children (target records)
-  (let ((children (make-array (max 4 (length records)) :adjustable t :fill-pointer 0)))
+  (let ((children (%record-children target)))
+    (setf (fill-pointer children) 0)
     (dolist (record records)
       (vector-push-extend record children)
       (setf (record-parent record) target))
-    (setf (slot-value target 'children) children)))
+    children))
 
 ;;; SURVIVOR in OLD's place among TARGET's children, quietly: the page sees
 ;;; one record by one number.
@@ -498,10 +658,22 @@
 
 ;;; Handle one event: an edit updates its editor first, as the page already
 ;;; shows it; then the viewer it is for is given it. An event for no record
-;;; goes to the focused viewer.
+;;; goes to the focused viewer. What the platform itself does with an event
+;;; comes first: a click on a button presses it, a press anywhere but in an
+;;; open menu closes the menu, a right press opens one, a new size is noted
+;;; (`ui-commands.lisp`); a key the viewer does not use goes to its
+;;; commands. The answer is true if the event was used.
 (defun %dispatch-event (event)
   (let* ((target (event-target event))
-         (viewer (if target (record-viewer-of target) %focused-viewer)))
+         (viewer (if target (record-viewer-of target) %focused-viewer))
+         (kind (event-kind event)))
+    (when (member kind '(:click :pointer :key :key-down))
+      (%close-menu-unless-in target))
+    (case kind
+      (:click (return-from %dispatch-event (%click target)))
+      (:resize (return-from %dispatch-event (%note-size target event))))
+    (when (and (eq kind :pointer) (%platform-pointer event viewer))
+      (return-from %dispatch-event t))
     (when (and (eq (event-kind event) :edit) (typep target 'editor-record)
                (event-text event))
       (set-editor-text target (event-text event)
@@ -519,14 +691,20 @@
                                     (event-start event))))
     (when viewer
       (when (member viewer (visible-viewers)) (setq %focused-viewer viewer))
-      (viewer-input viewer event))))
+      ;; A command typed at the command line runs on the tile that had the
+      ;; focus last.
+      (when (member viewer (%layout-viewers *surface*)) (setq %command-target viewer))
+      (or (viewer-input viewer event)
+          (and (eq kind :key) (%run-key-command viewer event))))))
 
 ;;; After an event: every visible viewer that redraws after commands does,
-;;; and the page is told what changed.
+;;; every frame is drawn again (a title, or whether a command applies, may
+;;; have changed), and the page is told what changed.
 (defun %after-event ()
   (dolist (viewer (visible-viewers))
     (when (member (viewer-display-time viewer) '(:command-loop :every-frame))
-      (%redisplay-contents viewer)))
+      (%redisplay-contents viewer))
+    (%redisplay-frame viewer))
   (flush-display))
 
 ;;; A frame: every visible viewer that draws every frame moves on and is
@@ -554,7 +732,8 @@
   (%run-command (lambda ()
                   (cond ((eq (event-kind event) :frame)
                          (%tick-viewers (or (event-seconds event) 0)))
-                        ((or (%dispatch-event event) (not (eq (event-kind event) :edit)))
+                        ((or (%dispatch-event event)
+                             (not (member (event-kind event) '(:edit :resize))))
                          (%after-event))
                         (t (flush-display))))))
 

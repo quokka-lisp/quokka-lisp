@@ -291,8 +291,8 @@ condition type CLHS names (`type-error`, `package-error`, `program-error`)
 instead of `simple-error`; `endp` (redefined in `lists.lisp`), `last`
 counts, `elt` past a fill pointer and a negative `*gensym-counter*` are
 checked; a `nil` in a `destructuring-bind` pattern is the empty pattern.
-**The rebuild's step budget is 100 × a form's** (`quokka rebuild` and
-`differential.rs`; 60 until #125): a rebuild took ~201M steps then and just
+**The rebuild's step budget is 150 × a form's** (`quokka rebuild` and
+`differential.rs`; 60 until #125, 100 until #206): a rebuild took ~201M steps then and just
 over 300M at step B's sub-step 2, and grows with the library;
 a `BudgetExhausted` rebuild that finishes in normal time with more budget is
 not a loop. Rust 0. ansi-test: **7,980**; plain failures 148.
@@ -1135,6 +1135,46 @@ below it). A record `display-viewer` keeps a pointer to is the one on the
 page. `show-surface` redraws each viewer as a command (`%run-command`);
 `replace-record` of a pending record rewrites only the note that would have
 shown it. Rebuild `(:FORMS 2677 :REPLACED 1944)`.
+**Step E's presentations, commands, viewers and inspector are done** (#205–#208;
+book chapter 109). **Every viewer is shown in a tile** (`tile-record`, kind
+`:tile`: a `frame-record` then the viewer's root; `viewer-tile`), and **the
+frame is drawn by Lisp** (#150's second decision, moved here):
+`display-viewer-frame` (default in `ui-commands.lisp`: title text with
+`:title t`, a `button-record` per `:bar` command), redrawn after an event only
+when `viewer-frame-cache-value` changed (CLIM's cache value). The page no
+longer makes title bars; display protocol 2; a layout's leaves are `(:tile id
+props frame viewer)`, a tile the page has is sent as `(:tile id nil)`.
+`lisp/library/ui-presentations.lisp`: `presentation-record` (object, type),
+`with-output-as-presentation` (an SVG group inside `with-drawing`; elsewhere
+built detached and attached by the command loop, as a drawing is), `present`,
+`define-presentation-type` (a name and a supertype, no parameters),
+`presentation-subtypep`, `event-presentation`; the listener presents its
+values, printed in the package the form left. `lisp/library/ui-commands.lisp`:
+`define-command` (a `defun` plus a `command` structure in `%commands`,
+replaced in place on redefinition; `:applies-to` a viewer class or a
+presentation type), `viewer-commands` (most specific class first, then
+definition order), buttons (`(:click :target id)`), keys announced on the tile
+as `:keys` in the page's names (`viewer-input` first, then the commands;
+`%viewer-key-names` kept per class until `%commands-epoch` moves), the right
+press menu (`menu-record` in the tile), `command-button`, `define-viewer` (a
+`defclass` and one method per option), `open-viewer` (splits the focused tile
+along its longer side; the page sends `(:resize ...)`), `close-viewer`, and the
+window commands `zoom-tile`, `split-tile`, `close-tile`; and **the command line**
+(`command-line`, `*command-line*`), docked under the tiles as a split part of
+weight 0 (the page: as high as its contents), outside `*surface*`: a command
+typed by title, unique label or unique prefix runs on `%command-target`, the
+tile that last had the focus; one that does not apply prints its `:when` form;
+a presentation command waits for a click (`%supply-pending-argument`).
+`%tile-viewers` is the visible viewers but the command line. **Records are plain
+for `make-instance`**: identity and drawing function are initforms; **never add
+an `initialize-instance` method to `output-record`**, it triples a record's
+cost. `lisp/library/inspector.lisp` (`QUOKKA-ENV`): `inspector`,
+`inspector-fields`, `cl:inspect`, the command `inspect-object` on any
+presentation. The tutorial's code is `tests/tutorials/tower-of-hanoi.lisp`,
+typed into the listener by the wasm unit tests and `scripts/smoke-wasm.mjs`.
+A key at the Hanoi viewer costs about 200 ms in wasm (target 4 ms, #169).
+Not built: `:confirm`, dragging a presentation, commands of more than one argument at the command line.
+Rebuild `(:FORMS 2789 :REPLACED 2002)`.
 Phase 2's scope was
 **all of tier 1** (Carsten's call): the phase ends when tier 1 is complete and
 measured *and* the compiled compiler reproduces itself byte for byte. The

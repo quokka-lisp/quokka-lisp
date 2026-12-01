@@ -87,7 +87,7 @@ enter(first, "(defun twice (x) (* 3 x))", ["meta"]);
 enter(model.focus.id, "(twice 21)");
 const screen = model.dump();
 console.log(screen);
-const want = `== Listener ==
+const want = `== Listener == {-Zoom-} {Split} {-Close-}
 CL-USER> [(defun twice (x) (* 3 x))]
 ~TWICE~
 edited · ran again below
@@ -99,9 +99,56 @@ TWICE
 CL-USER> [(twice 21)]
 63
 CL-USER> []
+
+Command: []
 `;
 if (screen !== want) {
   console.error(`the listener's screen should have read:\n${want}`);
   process.exit(1);
 }
 console.log("the listener evaluated a form, and an edited one again below");
+
+// The Tower of Hanoi tutorial (phase 5's gate, #199, as far as it is
+// built): its code typed into the listener, the viewer opened beside it,
+// and the right arrow pressed eight times at the tile, which has the focus.
+const hanoi = new Quokka(new Uint8Array(readFileSync(new URL("world.qi", www))));
+const screen5 = new Model();
+const settle5 = () => {
+  let slices = 0;
+  while (hanoi.run(20000)) {
+    if (++slices > 100000) throw new Error("the environment did not settle");
+  }
+  screen5.applyText(hanoi.take_messages());
+};
+const enter5 = (text) => {
+  const id = screen5.focus.id;
+  screen5.nodes.get(id).props.text = text;
+  hanoi.post_event(editEvent(id, text, text.length, text.length));
+  hanoi.post_event(print([kw("key"), kw("target"), id, kw("key"), "Enter", kw("code"), "Enter",
+                          kw("modifiers"), [], kw("start"), text.length, kw("end"), text.length]));
+  settle5();
+};
+hanoi.start("%RUN-ENVIRONMENT");
+settle5();
+enter5(readFileSync(new URL("../tests/tutorials/tower-of-hanoi.lisp", import.meta.url), "utf8"));
+enter5("(open-viewer 'hanoi-viewer :disks 4)");
+const tile = screen5.focus;
+if (!tile || tile.kind !== "tile") {
+  console.error("the new tile should have the focus");
+  process.exit(1);
+}
+for (let i = 0; i < 8; i++) {
+  hanoi.post_event(print([kw("key"), kw("target"), tile.id, kw("key"), "ArrowRight",
+                          kw("code"), "ArrowRight", kw("modifiers"), []]));
+  settle5();
+}
+const puzzle = screen5.dump(tile);
+console.log(puzzle);
+const wantPuzzle = `== Tower of Hanoi · move 8 of 15 == {Back} {Forward} {Zoom} {Split} {Close}
+<drawing 300x180: rectangle rectangle rectangle rectangle rectangle rectangle rectangle rectangle>
+`;
+if (puzzle !== wantPuzzle) {
+  console.error(`the puzzle should have read:\n${wantPuzzle}`);
+  process.exit(1);
+}
+console.log("the Tower of Hanoi opened beside the listener and stepped to move 8");

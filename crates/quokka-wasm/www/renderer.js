@@ -21,9 +21,10 @@ import { readAll, print, isSym, kw, Sym } from "./sexp.js";
 
 // A node: { kind, id, props, children, text, parent }. A split, which is
 // layout and not a record, has kind "split", a direction and parts of
-// { weight, node }.
+// { weight, node }. Each viewer is in a tile, whose frame (title and
+// command bar) the world draws like anything else (#206).
 // The display protocol this page knows (`%display-protocol` in the world).
-const PROTOCOL = 1;
+const PROTOCOL = 2;
 
 export class Model {
   constructor(observer = null) {
@@ -163,7 +164,8 @@ export class Model {
   }
 
   // A node from its S-expression, `(kind id properties child...)`, or a
-  // split `(:split direction (weight layout)...)`.
+  // split `(:split direction (weight layout)...)`. A layout's leaves are
+  // tiles.
   build(form, parent) {
     if (!Array.isArray(form) || !(form[0] instanceof Sym)) return null;
     const kind = form[0].name;
@@ -190,16 +192,16 @@ export class Model {
     return node;
   }
 
-  // The viewers in a layout, which is a viewer or a split of layouts.
+  // The tiles in a layout, which is a tile or a split of layouts.
   viewers(layout) {
     if (!layout) return [];
     if (layout.kind === "split") return layout.parts.flatMap((part) => this.viewers(part.node));
     return [layout];
   }
 
-  // A layout whose viewers are known keeps their contents.
+  // A layout whose tiles are known keeps their contents.
   relayout(form) {
-    if (Array.isArray(form) && isSym(form[0], "viewer") && this.nodes.has(form[1])) {
+    if (Array.isArray(form) && isSym(form[0], "tile") && this.nodes.has(form[1])) {
       const node = this.nodes.get(form[1]);
       Object.assign(node.props, plist(form[2]));
       return node;
@@ -220,7 +222,9 @@ export class Model {
   // The shapes of a drawing, for the text dump: `ellipse rectangle`.
   shapes(node) {
     return node.children
-      .map((c) => (c.kind === "group" ? this.shapes(c) : c.props.type ? c.props.type.name : c.kind))
+      .map((c) => (c.kind === "group" || c.kind === "presentation"
+        ? this.shapes(c)
+        : c.props.type ? c.props.type.name : c.kind))
       .join(" ");
   }
 
@@ -234,17 +238,33 @@ export class Model {
     if (this.observer) this.observer(...change);
   }
 
-  // The screen as text, for tests: each viewer's title, then its contents,
-  // each block on lines of its own (a row's on one), an editor's text in
-  // brackets, and what is struck out in tildes.
+  // The screen as text, for tests: each tile's frame, its title between
+  // equals signs and its buttons in braces (dashed when one does not
+  // apply), then the viewer's contents, each block on lines of its own (a
+  // row's on one), an editor's text in brackets, and what is struck out in
+  // tildes. An open menu is a line of its own after `>>`.
   dump(node = this.root, inRow = false) {
     if (!node) return "";
     const struck = (text) => (node.props && node.props.strike ? `~${text}~` : text);
+    const title = (n) => n.children.filter((c) => c.kind === "text" && c.props.title)
+      .map((c) => c.text).join("");
+    const buttons = (n) => n.children.filter((c) => c.kind === "button")
+      .map((c) => this.dump(c)).join(" ");
     switch (node.kind) {
       case "split":
         return node.parts.map((p) => this.dump(p.node)).join("\n");
+      case "frame": {
+        const bar = buttons(node);
+        if (!bar && !title(node)) return "";
+        return `== ${title(node)} ==${bar ? ` ${bar}` : ""}\n`;
+      }
+      case "menu":
+        return `>> ${title(node)}: ${buttons(node)}\n`;
+      case "button":
+        return node.props.enabled ? `{${node.props.label ?? ""}}` : `{-${node.props.label ?? ""}-}`;
+      case "tile":
       case "viewer":
-        return `== ${node.props.title ?? ""} ==\n` + node.children.map((c) => this.dump(c)).join("");
+        return node.children.map((c) => this.dump(c)).join("");
       case "text":
         return struck(node.text);
       case "editor":
@@ -350,17 +370,43 @@ export class View {
     this.post = post;
     this.model = new Model((...change) => this.change(...change));
     this.animating = false;
+    // Where the pointer last went down, which is where a menu opens.
+    this.lastPointer = { x: 0, y: 0 };
     root.addEventListener("pointerdown", (event) => this.pointer("down", event));
     root.addEventListener("pointerup", (event) => this.pointer("up", event));
+    // A right press is the world's (it opens the world's menu), except in
+    // an editor, where the browser's menu cuts and pastes.
+    root.addEventListener("contextmenu", (event) => {
+      if (!(event.target.closest && event.target.closest("textarea"))) event.preventDefault();
+    });
+    // Each tile's size, so that the world knows which side is longer when
+    // it splits one (#207).
+    this.sizes = typeof ResizeObserver === "function"
+      ? new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const id = Number(entry.target.dataset.id);
+          const box = entry.contentRect;
+          this.post(print([kw("resize"), kw("target"), id,
+                           kw("width"), Math.round(box.width), kw("height"), Math.round(box.height)]));
+        }
+      })
+      : null;
   }
 
   // A pointer pressed or let go over a record: the world is told, with the
   // innermost record under it. Not in an editor, whose clicks place the
-  // caret and are the browser's (decision 5).
+  // caret and are the browser's (decision 5), and not on a button, which
+  // sends a click of its own. A press in a tile gives the tile the focus,
+  // so that its keys come to it.
   pointer(action, event) {
-    if (event.target.closest && event.target.closest("textarea")) return;
+    this.lastPointer = { x: event.clientX, y: event.clientY };
+    if (event.target.closest && event.target.closest("textarea, button")) return;
     const element = event.target.closest ? event.target.closest("[data-id]") : null;
     if (!element) return;
+    if (action === "down") {
+      const tile = element.closest(".q-tile");
+      if (tile && document.activeElement !== tile) tile.focus({ preventScroll: true });
+    }
     let x, y;
     const svg = element instanceof SVGElement ? (element.ownerSVGElement ?? element) : null;
     if (svg && svg.getScreenCTM && svg.getScreenCTM()) {
@@ -384,7 +430,7 @@ export class View {
   // browser's animation frames, and none when none does (#148).
   animate() {
     const wanted = () => [...this.model.nodes.values()].some(
-      (node) => node.kind === "viewer" && node.props["every-frame"] && node.dom && node.dom.isConnected);
+      (node) => node.kind === "tile" && node.props["every-frame"] && node.dom && node.dom.isConnected);
     if (this.animating || !wanted()) return;
     this.animating = true;
     let last = null;
@@ -439,6 +485,8 @@ export class View {
           node.dom.focus();
           const end = node.dom.value.length;
           node.dom.setSelectionRange(end, end);
+        } else if (node.dom && node.kind === "tile") {
+          node.dom.focus({ preventScroll: true });
         } else if (node.dom) {
           node.dom.scrollIntoView({ block: "nearest" });
         }
@@ -446,11 +494,19 @@ export class View {
     }
   }
 
-  // Where a node's children go.
+  // Where a node's children go: into its own element.
   contents(node) {
-    if (node && node.dom && (node.kind === "drawing" || node.kind === "group")) return node.dom;
     if (!node || !node.dom) return null;
-    return node.kind === "viewer" ? node.dom.querySelector(":scope > .q-contents") : node.dom;
+    return node.dom;
+  }
+
+  // Is NODE drawn inside a picture, where it must be SVG?
+  inPicture(node) {
+    for (let p = node.parent; p; p = p.parent) {
+      if (p.kind === "drawing") return true;
+      if (p.kind !== "group" && p.kind !== "presentation") return false;
+    }
+    return false;
   }
 
   element(node) {
@@ -460,37 +516,64 @@ export class View {
       div.className = `q-split q-${node.direction}`;
       for (const part of node.parts) {
         const child = this.element(part.node);
-        child.style.flex = `${part.weight} 1 0`;
+        // A weight of 0 is as high as the contents, as the command line is.
+        child.style.flex = part.weight === 0 ? "none" : `${part.weight} 1 0`;
         div.append(child);
       }
       return div;
     }
-    if (node.dom && node.kind === "viewer" && node.dom.isConnected === false && node.children.length) {
-      // A viewer the layout moved keeps its element, and so its contents.
+    if (node.dom && node.kind === "tile" && node.dom.isConnected === false && node.children.length) {
+      // A tile the layout moved keeps its element, and so its contents.
       return node.dom;
     }
     let element;
     switch (node.kind) {
-      case "viewer": {
+      case "tile": {
         element = document.createElement("section");
-        element.className = "q-viewer";
-        // A viewer that asks for every key (`:raw-keys`) is given each as
-        // it goes down and up, unless an editor in it has the focus (#148).
+        // A tile with the focus is sent the keys its viewer's commands
+        // announce (`:keys`), and a viewer that asks for every key
+        // (`:raw-keys`) each as it goes down and up, unless an editor in it
+        // has the focus, whose own keys are its key table's (#148, #206).
         element.tabIndex = -1;
-        const raw = (kind) => (event) => {
-          if (!node.props["raw-keys"] || event.target.closest("textarea")) return;
-          event.preventDefault();
-          this.post(keyEvent(node.id, event, null, kind));
+        const key = (kind) => (event) => {
+          if (event.target.closest("textarea")) return;
+          if (node.props["raw-keys"]) {
+            event.preventDefault();
+            this.post(keyEvent(node.id, event, null, kind));
+          } else if (kind === "key-down" && Array.isArray(node.props.keys)
+                     && node.props.keys.includes(keyName(event))) {
+            event.preventDefault();
+            this.post(keyEvent(node.id, event));
+          }
         };
-        element.addEventListener("keydown", raw("key-down"));
-        element.addEventListener("keyup", raw("key-up"));
-        const title = document.createElement("header");
-        title.className = "q-title";
-        const contents = document.createElement("div");
-        contents.className = "q-contents";
-        element.append(title, contents);
+        element.addEventListener("keydown", key("key-down"));
+        element.addEventListener("keyup", key("key-up"));
+        if (this.sizes) this.sizes.observe(element);
         break;
       }
+      case "frame":
+        element = document.createElement("header");
+        break;
+      case "viewer":
+        element = document.createElement("div");
+        break;
+      case "button":
+        element = document.createElement("button");
+        element.type = "button";
+        element.addEventListener("click", () => {
+          this.post(print([kw("click"), kw("target"), node.id]));
+        });
+        break;
+      case "menu":
+        element = document.createElement("div");
+        element.style.left = `${this.lastPointer.x}px`;
+        element.style.top = `${this.lastPointer.y}px`;
+        break;
+      case "presentation":
+        element = this.inPicture(node)
+          ? document.createElementNS(SVG, "g")
+          : document.createElement("span");
+        break;
       case "block":
         element = document.createElement("div");
         break;
@@ -570,8 +653,8 @@ export class View {
           toUnits(text, node.props.start),
           toUnits(text, node.props.end ?? node.props.start));
       }
-    } else if (node.kind === "viewer" && name === "title") {
-      element.querySelector(":scope > .q-title").textContent = node.props.title ?? "";
+    } else if (node.kind === "button" && name === "label") {
+      element.textContent = node.props.label ?? "";
     } else {
       this.style(node);
     }
@@ -633,6 +716,10 @@ export class View {
     if (node.kind === "drawing" || node.kind === "group" || node.kind === "shape") {
       return this.shapeStyle(node);
     }
+    if (element instanceof SVGElement) {
+      element.setAttribute("class", `q-${node.kind}`);
+      return;
+    }
     const classes = [`q-${node.kind}`];
     const style = node.props.style;
     if (Array.isArray(style)) {
@@ -648,9 +735,11 @@ export class View {
     if (node.props.bar) classes.push("q-bar");
     if (node.kind === "editor") element.readOnly = !!node.props.readonly;
     if (node.kind === "editor") classes.push("q-editor");
+    if (node.kind === "text" && node.props.title) classes.push("q-title");
     element.className = classes.join(" ");
-    if (node.kind === "viewer") {
-      element.querySelector(":scope > .q-title").textContent = node.props.title ?? "";
+    if (node.kind === "button") {
+      element.textContent = node.props.label ?? "";
+      element.disabled = !node.props.enabled;
     }
   }
 

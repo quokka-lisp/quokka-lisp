@@ -214,18 +214,21 @@ about it:
 ```lisp
 (defun last-step (v) (1- (length (all-positions v))))
 
-(define-command (step-forward :applies-to hanoi-viewer
-                                     :label "Forward" :keys (:arrow-right) :bar t
-                                     :when (< (current-step v) (last-step v)))
-    (v)
-  (incf (current-step v)))
-
 (define-command (step-back :applies-to hanoi-viewer
                                   :label "Back" :keys (:arrow-left) :bar t
                                   :when (plusp (current-step v)))
     (v)
   (decf (current-step v)))
+
+(define-command (step-forward :applies-to hanoi-viewer
+                                     :label "Forward" :keys (:arrow-right) :bar t
+                                     :when (< (current-step v) (last-step v)))
+    (v)
+  (incf (current-step v)))
 ```
+
+The buttons appear in the bar in the order the commands are defined, which
+is why Back comes first.
 
 `:bar t` puts the command in the tile's command bar, which the window
 manager draws in the tile's frame, so every program's buttons sit in the

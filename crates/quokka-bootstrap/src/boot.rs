@@ -233,8 +233,20 @@ pub const LIBRARY: &[(&str, &str)] = &[
         include_str!("../../../lisp/library/ui-drawing.lisp"),
     ),
     (
+        "ui-presentations.lisp",
+        include_str!("../../../lisp/library/ui-presentations.lisp"),
+    ),
+    (
+        "ui-commands.lisp",
+        include_str!("../../../lisp/library/ui-commands.lisp"),
+    ),
+    (
         "listener.lisp",
         include_str!("../../../lisp/library/listener.lisp"),
+    ),
+    (
+        "inspector.lisp",
+        include_str!("../../../lisp/library/inspector.lisp"),
     ),
     (
         "rebuild.lisp",

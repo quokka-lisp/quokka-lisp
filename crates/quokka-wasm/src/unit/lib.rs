@@ -290,6 +290,11 @@ fn q_ids(seen: &mut Vec<String>, messages: &str) -> String {
                 || before.trim_end().ends_with(":SET")
                 || before.trim_end().ends_with(":EDITOR")
                 || before.trim_end().ends_with(":VIEWER")
+                || before.trim_end().ends_with(":TILE")
+                || before.trim_end().ends_with(":FRAME")
+                || before.trim_end().ends_with(":BUTTON")
+                || before.trim_end().ends_with(":MENU")
+                || before.trim_end().ends_with(":PRESENTATION")
                 || before.trim_end().ends_with(":INSERT")
                 || before.trim_end().ends_with(":REPLACE")
                 || before.trim_end().ends_with(":REMOVE")
@@ -365,24 +370,24 @@ fn frames_raw_keys_and_pointers_reach_a_viewer() {
     let first = q_ids(&mut seen, &settle(&mut q));
     assert_eq!(
         first,
-        "((:RESET (:VIEWER R1 (:TITLE \"Ticker\" :RAW-KEYS T :EVERY-FRAME T) (:TEXT R2 NIL \"0.00 NIL\")) :PROTOCOL 1))"
+        "((:RESET (:TILE R1 (:RAW-KEYS T :EVERY-FRAME T) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Ticker\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL)) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL))) (:VIEWER R7 NIL (:TEXT R8 NIL \"0.00 NIL\"))) :PROTOCOL 2))"
     );
     q.post_event("(:frame :seconds 0.25)");
     q.post_event("(:frame :seconds 0.25)");
     assert_eq!(q.events.len(), 1, "two frames waiting are one");
     assert_eq!(
         q_ids(&mut seen, &settle(&mut q)),
-        "((:SET R2 :TEXT \"0.50 NIL\"))"
+        "((:SET R8 :TEXT \"0.50 NIL\"))"
     );
     q.post_event("(:key-down :target 1 :key \"a\" :code \"KeyA\")");
     assert_eq!(
         q_ids(&mut seen, &settle(&mut q)),
-        "((:SET R2 :TEXT \"0.50 (:KEY-DOWN \\\"a\\\" NIL NIL NIL)\"))"
+        "((:SET R8 :TEXT \"0.50 (:KEY-DOWN \\\"a\\\" NIL NIL NIL)\"))"
     );
-    q.post_event("(:pointer :target 2 :action :down :x 3.5 :y 1 :button 0)");
+    q.post_event("(:pointer :target 1 :action :down :x 3.5 :y 1 :button 0)");
     assert_eq!(
         q_ids(&mut seen, &settle(&mut q)),
-        "((:SET R2 :TEXT \"0.50 (:POINTER NIL :DOWN 3.5 0)\"))"
+        "((:SET R8 :TEXT \"0.50 (:POINTER NIL :DOWN 3.5 0)\"))"
     );
 }
 
@@ -414,7 +419,7 @@ fn redisplay_keeps_the_fresh_record() {
     let first = q_ids(&mut seen, &settle(&mut q));
     assert!(first.contains("\"NIL\""), "{first}");
     q.post_event("(:key :key \"a\" :code \"KeyA\")");
-    assert_eq!(q_ids(&mut seen, &settle(&mut q)), "((:SET R3 :TEXT \"T\"))");
+    assert_eq!(q_ids(&mut seen, &settle(&mut q)), "((:SET R9 :TEXT \"T\"))");
     // Still T, so nothing changed and nothing is sent; with the old record
     // kept, this redisplay sent "NIL".
     q.post_event("(:key :key \"a\" :code \"KeyA\")");
@@ -427,18 +432,18 @@ fn the_environment_shows_its_surface_and_redraws_what_changed() {
     let (mut q, first) = counter();
     assert_eq!(
         q_ids(&mut seen, &first),
-        "((:RESET (:VIEWER R1 (:TITLE \"Counter\") (:TEXT R2 NIL \"count 0\")) :PROTOCOL 1))"
+        "((:RESET (:TILE R1 NIL (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Counter\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL)) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL))) (:VIEWER R7 NIL (:TEXT R8 NIL \"count 0\"))) :PROTOCOL 2))"
     );
     assert!(q.busy(), "waiting for the person");
     q.post_event("(:key :key \"ArrowUp\" :code \"ArrowUp\")");
     assert_eq!(
         q_ids(&mut seen, &settle(&mut q)),
-        "((:SET R2 :TEXT \"count 1\"))"
+        "((:SET R8 :TEXT \"count 1\"))"
     );
     q.post_event("(:key :key \"ArrowUp\" :code \"ArrowUp\")");
     assert_eq!(
         q_ids(&mut seen, &settle(&mut q)),
-        "((:SET R2 :TEXT \"count 2\") (:APPEND R1 (:TEXT R3 (:INK :ACCENT) \"\nbig\")))"
+        "((:SET R8 :TEXT \"count 2\") (:APPEND R7 (:TEXT R9 (:INK :ACCENT) \"\nbig\")))"
     );
     // A key nobody wants changes nothing, and nothing is sent.
     q.post_event("(:key :key \"q\" :code \"KeyQ\")");
@@ -563,8 +568,11 @@ fn listener() -> (Quokka, String) {
 #[test]
 fn the_listener_shows_a_prompt_and_an_editor() {
     let (_, first) = listener();
-    assert!(first.starts_with("((:RESET (:VIEWER "), "{first}");
-    assert!(first.contains("(:TITLE \"Listener\")"), "{first}");
+    assert!(
+        first.starts_with("((:RESET (:SPLIT :VERTICAL (1 (:TILE "),
+        "the tiles, and the command line under them: {first}"
+    );
+    assert!(first.contains("(:TITLE T) \"Listener\")"), "{first}");
     assert!(first.contains("\"CL-USER> \""), "{first}");
     assert!(first.contains("(:EDITOR "), "{first}");
     assert!(
@@ -582,7 +590,7 @@ fn a_form_entered_in_the_listener_is_evaluated() {
     let (mut q, first) = listener();
     let editor = focused(&first);
     let after = type_in(&mut q, editor, "(+ 1 2)", "Enter");
-    assert!(after.contains("\"3\n\""), "{after}");
+    assert!(after.contains("NIL \"3\")"), "{after}");
     assert!(after.contains("\"CL-USER> \""), "a new prompt: {after}");
     assert_ne!(focused(&after), editor, "the caret moved to the new entry");
     // Output goes in a block of its own, set apart with a bar.
@@ -594,7 +602,7 @@ fn a_form_entered_in_the_listener_is_evaluated() {
     );
     assert!(printed.contains(":BAR T"), "{printed}");
     assert!(printed.contains("\"hi\n\""), "{printed}");
-    assert!(printed.contains("\":DONE\n\""), "{printed}");
+    assert!(printed.contains("NIL \":DONE\")"), "{printed}");
 }
 
 /// Enter in a form that is not finished makes a new line instead.
@@ -613,12 +621,12 @@ fn an_edited_form_runs_again_below() {
     let (mut q, first) = listener();
     let editor = focused(&first);
     let after = type_in(&mut q, editor, "(* 2 3)", "Enter");
-    assert!(after.contains("\"6\n\""), "{after}");
+    assert!(after.contains("NIL \"6\")"), "{after}");
     let again = type_in(&mut q, editor, "(* 2 4)", "Meta+Enter");
     assert!(again.contains(":STRIKE T"), "{again}");
     assert!(again.contains("edited · ran again below"), "{again}");
     assert!(again.contains("from 1 form up"), "{again}");
-    assert!(again.contains("\"8\n\""), "{again}");
+    assert!(again.contains("NIL \"8\")"), "{again}");
     assert!(
         again.contains("(:INSERT "),
         "the new entry goes above the input: {again}"
@@ -653,7 +661,7 @@ fn an_error_opens_the_debugger_in_the_listener() {
     let back = type_in(&mut q, focused(&debugging), "0", "Enter");
     assert!(back.contains("\"CL-USER> \""), "a new prompt: {back}");
     let next = type_in(&mut q, focused(&back), "(+ 40 2)", "Enter");
-    assert!(next.contains("\"42\n\""), "{next}");
+    assert!(next.contains("NIL \"42\")"), "{next}");
 }
 
 /// A form at the listener runs in a process of its own (#148), so the
@@ -735,7 +743,7 @@ fn a_drawing_in_the_listener_is_sent_as_shapes() {
         "a ratio arrives as a double: {after}"
     );
     assert!(after.contains(":TEXT \"hi\""), "{after}");
-    assert!(after.contains("\":DRAWN\n\""), "{after}");
+    assert!(after.contains("NIL \":DRAWN\")"), "{after}");
 }
 
 /// A viewer that draws again moves its shapes: the circle keeps its
@@ -785,7 +793,7 @@ fn the_listener_works_after_a_stop() {
     q.interrupt();
     let after = settle(&mut q);
     let next = type_in(&mut q, focused(&after), "(+ 40 2)", "Enter");
-    assert!(next.contains("\"42\n\""), "{next}");
+    assert!(next.contains("NIL \"42\")"), "{next}");
 }
 
 /// After a failure of the machine, out of heap, likewise.
@@ -798,6 +806,7 @@ fn the_listener_works_after_running_out_of_heap() {
         "(make-array 100000000000)",
         "Enter",
     );
+    // Typed at the debugger's prompt, which prints values as text.
     let next = type_in(&mut q, focused(&after), "(+ 40 2)", "Enter");
     assert!(next.contains("\"42\n\""), "{next}");
 }
@@ -811,7 +820,7 @@ fn leaving_the_debugger_for_the_command_loop_leaves_a_prompt() {
     let back = type_in(&mut q, focused(&debugging), "1", "Enter");
     assert!(back.contains("\"CL-USER> \""), "{back}");
     let next = type_in(&mut q, focused(&back), "(+ 40 2)", "Enter");
-    assert!(next.contains("\"42\n\""), "{next}");
+    assert!(next.contains("NIL \"42\")"), "{next}");
 }
 
 /// A property list that is not one is no event, not an error that
@@ -824,7 +833,7 @@ fn an_event_with_a_broken_property_list_is_ignored() {
     let quiet = settle(&mut q);
     assert!(!quiet.contains(":RESET"), "{quiet}");
     let next = type_in(&mut q, focused(&first), "(+ 40 2)", "Enter");
-    assert!(next.contains("\"42\n\""), "{next}");
+    assert!(next.contains("NIL \"42\")"), "{next}");
 }
 
 /// A record replaced and the replacement removed before a flush: the page
@@ -976,4 +985,262 @@ fn a_stopped_form_runs_its_cleanups() {
         1_000_000,
     );
     assert!(out.contains("((:CLEANED) NIL)"), "{out}");
+}
+
+// ---- presentations, commands and viewers of your own (#205-#207) --------
+
+/// The number of the first node of KIND whose text after the number starts
+/// with AFTER: `node_id(m, "BUTTON", " (:LABEL \"Forward\"")`.
+fn node_id(messages: &str, kind: &str, after: &str) -> Option<u64> {
+    let head = format!("(:{kind} ");
+    let mut rest = messages;
+    while let Some(at) = rest.find(&head) {
+        let tail = &rest[at + head.len()..];
+        let digits: String = tail.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if tail[digits.len()..].starts_with(after) {
+            return digits.parse().ok();
+        }
+        rest = tail;
+    }
+    None
+}
+
+/// The Tower of Hanoi tutorial's code, typed into the listener as one
+/// entry, and then `open-viewer`: the tile with the focus, the listener, is
+/// split and the puzzle shown beside it with its command bar.
+fn hanoi() -> (Quokka, String) {
+    let (mut q, first) = listener();
+    let program = include_str!("../../../../tests/tutorials/tower-of-hanoi.lisp");
+    let after = type_in(&mut q, focused(&first), program, "Enter");
+    assert!(after.contains("STEP-FORWARD"), "{after}");
+    let opened = type_in(
+        &mut q,
+        focused(&after),
+        "(open-viewer 'hanoi-viewer :disks 4)",
+        "Enter",
+    );
+    (q, opened)
+}
+
+#[test]
+fn open_viewer_splits_the_focused_tile_and_draws_the_puzzle() {
+    let (_, opened) = hanoi();
+    assert!(
+        opened.contains("(:SPLIT :HORIZONTAL (1 (:TILE "),
+        "{opened}"
+    );
+    assert!(
+        opened.contains("\"Tower of Hanoi · move 0 of 15\""),
+        "{opened}"
+    );
+    // The bar: Back does not apply at move 0, Forward does; then the
+    // window's decorations, Close applying now there are two tiles.
+    assert!(
+        opened.contains("(:LABEL \"Back\" :ENABLED NIL)"),
+        "{opened}"
+    );
+    assert!(
+        opened.contains("(:LABEL \"Forward\" :ENABLED T)"),
+        "{opened}"
+    );
+    assert!(opened.contains("(:LABEL \"Close\" :ENABLED T)"), "{opened}");
+    // The tile announces its keys, and four disks are presentations.
+    assert!(
+        opened.contains(":KEYS (\"ArrowLeft\" \"ArrowRight\""),
+        "{opened}"
+    );
+    assert_eq!(
+        opened.matches("(:PRESENTATION ").count(),
+        5,
+        "4 disks and the value: {opened}"
+    );
+    assert!(
+        opened.contains("#<HANOI-VIEWER Tower of Hanoi · move 0 of 15>"),
+        "the value prints with its title: {opened}"
+    );
+    let tile = node_id(&opened, "TILE", " (:KEYS").expect("the puzzle's tile");
+    assert!(
+        opened.contains(&format!("(:FOCUS {tile})")),
+        "the new tile has the focus: {opened}"
+    );
+}
+
+/// A key the tile announced runs its command, a click on a button too, and
+/// a command whose `:when` is false does nothing.
+#[test]
+fn keys_and_buttons_run_commands() {
+    let (mut q, opened) = hanoi();
+    let tile = node_id(&opened, "TILE", " (:KEYS").expect("tile");
+    q.post_event(&format!(
+        "(:key :target {tile} :key \"ArrowRight\" :code \"ArrowRight\" :modifiers ())"
+    ));
+    let moved = settle(&mut q);
+    assert!(moved.contains("move 1 of 15"), "{moved}");
+    assert!(moved.contains(":ENABLED T"), "Back applies now: {moved}");
+    let back = node_id(&opened, "BUTTON", " (:LABEL \"Back\"").expect("Back");
+    q.post_event(&format!("(:click :target {back})"));
+    let again = settle(&mut q);
+    assert!(again.contains("move 0 of 15"), "{again}");
+    // Back does not apply at move 0: its key does nothing.
+    q.post_event(&format!(
+        "(:key :target {tile} :key \"ArrowLeft\" :code \"ArrowLeft\" :modifiers ())"
+    ));
+    assert_eq!(settle(&mut q), "");
+}
+
+/// A right press on a disk opens a menu of what can be done with a disk;
+/// on the tile elsewhere, of the viewer's commands. Any other press closes
+/// it.
+#[test]
+fn a_right_press_opens_a_menu() {
+    let (mut q, opened) = hanoi();
+    let disk = node_id(&opened, "PRESENTATION", " NIL (:SHAPE").expect("a disk");
+    q.post_event(&format!(
+        "(:pointer :target {disk} :action :down :x 1 :y 1 :button 2)"
+    ));
+    let menu = settle(&mut q);
+    assert!(menu.contains("(:MENU "), "{menu}");
+    assert!(menu.contains("\"disk\""), "headed by the type: {menu}");
+    let tile = node_id(&opened, "TILE", " (:KEYS").expect("tile");
+    q.post_event(&format!(
+        "(:pointer :target {tile} :action :down :x 1 :y 1 :button 0)"
+    ));
+    let closed = settle(&mut q);
+    assert!(closed.contains("(:REMOVE "), "{closed}");
+    q.post_event(&format!(
+        "(:pointer :target {tile} :action :down :x 1 :y 1 :button 2)"
+    ));
+    let commands = settle(&mut q);
+    assert!(
+        commands.contains("(:LABEL \"Forward\" :ENABLED T)"),
+        "{commands}"
+    );
+}
+
+/// Zoom shows one tile, and again puts the tree back; Close takes a tile
+/// away.
+#[test]
+fn zoom_and_close_are_commands() {
+    let (mut q, opened) = hanoi();
+    let zoom = node_id(&opened, "BUTTON", " (:LABEL \"Zoom\" :ENABLED T").expect("Zoom");
+    let tile = node_id(&opened, "TILE", " (:KEYS").expect("tile");
+    q.post_event(&format!("(:click :target {zoom})"));
+    let zoomed = settle(&mut q);
+    assert!(
+        zoomed.contains(&format!(
+            "(:LAYOUT (:SPLIT :VERTICAL (1 (:TILE {tile} NIL)) (0 (:TILE "
+        )),
+        "{zoomed}"
+    );
+    q.post_event(&format!("(:click :target {zoom})"));
+    let back = settle(&mut q);
+    assert!(back.contains("(:SPLIT :HORIZONTAL (1 (:TILE "), "{back}");
+    let close = node_id(&opened, "BUTTON", " (:LABEL \"Close\" :ENABLED T").expect("Close");
+    q.post_event(&format!("(:click :target {close})"));
+    let closed = settle(&mut q);
+    assert!(
+        closed.contains("(:LAYOUT (:SPLIT :VERTICAL (1 (:TILE "),
+        "one tile left: {closed}"
+    );
+}
+
+/// `define-viewer` is a `defclass` and one method per option, as the
+/// tutorial shows in the listener.
+#[test]
+fn define_viewer_expands_into_clos() {
+    let mut q = world();
+    let (out, _) = pump(
+        &mut q,
+        "(defpackage :hanoi (:use :common-lisp :quokka-ui)) (in-package :hanoi) \
+         (macroexpand-1 '(define-viewer hanoi-viewer () ((disks :initform 4)) (:minimum-size 320 220)))",
+        1_000_000,
+    );
+    assert!(
+        out.ends_with(
+            // On one line: Quokka has no pretty printer yet, which the
+            // tutorial's two lines come from.
+            "(PROGN (DEFCLASS HANOI-VIEWER (VIEWER) ((DISKS :INITFORM 4))) \
+             (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)))\n"
+        ),
+        "{out}"
+    );
+}
+
+/// *Inspect* on a presentation's menu opens the inspector beside the tile,
+/// with the object's parts as presentations; a click on a part inspects
+/// it, and *Back* returns (#208).
+#[test]
+fn inspect_opens_the_inspector_and_a_click_goes_inside() {
+    let (mut q, first) = listener();
+    let after = type_in(&mut q, focused(&first), "(list 1 (list 2 3))", "Enter");
+    let value = node_id(&after, "PRESENTATION", " NIL (:TEXT").expect("the value");
+    q.post_event(&format!(
+        "(:pointer :target {value} :action :down :x 1 :y 1 :button 2)"
+    ));
+    let menu = settle(&mut q);
+    let inspect = node_id(&menu, "BUTTON", " (:LABEL \"Inspect\" :ENABLED T)").expect("Inspect");
+    q.post_event(&format!("(:click :target {inspect})"));
+    let opened = settle(&mut q);
+    assert!(opened.contains("\"Inspector · cons\""), "{opened}");
+    assert!(opened.contains("\"a list of 2\n\""), "{opened}");
+    // The second part, (2 3), is a presentation of its own.
+    let at = opened.find("\"(2 3)\"").expect("the second part");
+    let before = &opened[..at];
+    let start = before.rfind("(:PRESENTATION ").expect("its presentation") + 15;
+    let inner: u64 = before[start..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<String>()
+        .parse()
+        .expect("a number");
+    q.post_event(&format!(
+        "(:pointer :target {inner} :action :down :x 1 :y 1 :button 0)"
+    ));
+    let inside = settle(&mut q);
+    assert!(
+        inside.contains("\"a list of 2\n\"") || inside.contains("\"(2 3)\""),
+        "{inside}"
+    );
+    // Back applies now.
+    assert!(inside.contains(":ENABLED T"), "{inside}");
+}
+
+/// The command line runs a command by its name on the tile that last had
+/// the focus, says why one does not apply, and asks for the object of a
+/// command on a presentation type, which a click then supplies (#206).
+#[test]
+fn the_command_line_runs_commands_by_name() {
+    let (mut q, first) = listener();
+    let line = node_id(
+        &first,
+        "EDITOR",
+        " (:TEXT \"\" :START 0 :END 0 :KEYS (\"Enter\" \"Escape\"))",
+    )
+    .expect("the command line's editor");
+    let program = include_str!("../../../../tests/tutorials/tower-of-hanoi.lisp");
+    let after = type_in(&mut q, focused(&first), program, "Enter");
+    let opened = type_in(
+        &mut q,
+        focused(&after),
+        "(open-viewer 'hanoi-viewer :disks 4)",
+        "Enter",
+    );
+    let back = type_in(&mut q, line, "step back", "Enter");
+    assert!(
+        back.contains("Step Back does not apply now: (PLUSP (CURRENT-STEP V)) is false."),
+        "{back}"
+    );
+    let forward = type_in(&mut q, line, "Step Forward", "Enter");
+    assert!(forward.contains("move 1 of 15"), "{forward}");
+    let inspect = type_in(&mut q, line, "Inspect", "Enter");
+    assert!(
+        inspect.contains("Inspect Object: click anything shown."),
+        "{inspect}"
+    );
+    let disk = node_id(&opened, "PRESENTATION", " NIL (:SHAPE").expect("a disk");
+    q.post_event(&format!(
+        "(:pointer :target {disk} :action :down :x 1 :y 1 :button 0)"
+    ));
+    let inspected = settle(&mut q);
+    assert!(inspected.contains("\"Inspector · "), "{inspected}");
 }

@@ -98,8 +98,12 @@ grow by phase:
 | `:drawing` | shapes in a box of their own, as SVG (`:width`, `:height`, `:scale`) | 4 (step I) |
 | `:group` | shapes under a transformation `(:transform (a b c d e f))` | 4 (step I) |
 | `:shape` | one shape: `:type` `:rectangle`, `:ellipse`, `:line`, `:polyline`, `:polygon` or `:text`, its geometry, `:ink`, `:filled`, `:line-thickness` | 4 (step I) |
-| `:table`, `:row`, `:cell` | `formatting-table` | 5 |
-| `:presentation` | a record that shows an object, clickable | 5 |
+| `:tile` | a viewer's place in the layout: its frame, then the viewer | 5 (step E, #206) |
+| `:frame` | a tile's title and command bar, drawn by Lisp | 5 (step E, #206) |
+| `:button` | a command's button: `:label`, `:enabled` | 5 (step E, #206) |
+| `:menu` | the menu a right press opens, shown where the pointer was | 5 (step E, #206) |
+| `:presentation` | a record that shows an object, clickable; an SVG group inside a picture | 5 (step E, #205) |
+| `:table`, `:row`, `:cell` | `formatting-table` | 6 |
 
 A message speaks of nodes as `(kind id properties child...)`, such as
 `(:text 41 (:style (:fixed) :ink :dim) "CL-USER> ")`. A kind the renderer
@@ -266,8 +270,31 @@ at every animation frame while a viewer whose display time is
 `:every-frame` is on the page, which its record also says. A frame calls
 `viewer-tick` on each such viewer and draws it again. Two frames the world
 has not taken become one, their seconds added. Pointer motion, and the
-fall-through of an unused raw key to the viewer's command keys, wait for
-the commands of step E.
+fall-through of an unused raw key to the viewer's command keys, are not
+built.
+
+**Tiles, buttons and menus** (#206, phase 5 step E). Every viewer is shown in
+a tile, a record holding the tile's frame and then the viewer's own record.
+The frame is drawn by Lisp, by the generic function `display-viewer-frame`,
+whose default draws the title and a button for each command in the viewer's
+command bar (the window's own *Zoom*, *Split* and *Close* last); the page
+stopped making title bars, as #150 decided. A frame is redrawn after an
+event only when `viewer-frame-cache-value` (the title, and each bar
+command's label and whether it applies) has changed, CLIM's cache value,
+since making half a dozen records for every tile after every key was a
+third of what a key cost. A button is a record with an action in a slot of
+its own; the page draws a `<button>`, disabled when the command does not
+apply, and sends `(:click :target id)`. A tile announces its commands' keys
+as `:keys`, as an editor announces its own, and while it has the focus and
+no editor in it does, the page sends a key in that list as `(:key :target
+tile ...)`; the world gives it to `viewer-input` first and to the commands
+if that answers false. A right press, `(:pointer ... :button 2)`, over a
+presentation opens a menu of the commands that apply to its type, and
+elsewhere in a tile a menu of the viewer's commands; it is a `:menu` record
+in the tile, which the page shows where the pointer went down, and any
+other press, click or key closes it. The page reports each tile's size,
+`(:resize :target id :width w :height h)`, which redraws nothing and tells
+`open-viewer` which side of a tile is longer.
 
 #### As phase 4 built it
 
@@ -333,10 +360,14 @@ stream; we think that is the right answer.
 
 The message `(:layout tree)` says where each viewer is: a tree of splits
 with a direction and weighted children, as decided for the window manager
-(design, *Viewers, desktops and layout*), with viewers at the leaves. The
+(design, *Viewers, desktops and layout*), with tiles at the leaves. The
 renderer lays the tree out with CSS flexible boxes and decides nothing about
-it. Phase 4 sends a tree of one viewer, the listener; phase 6's window
-manager sends the rest, without the renderer changing.
+it. Phase 4 sent a tree of one viewer, the listener; since phase 5 step E,
+`open-viewer` splits the tile with the focus along its longer side (#207),
+and one tile can be zoomed to fill the surface while the tree under it stays
+as it was. A tile the page already has is sent as its number alone, `(:tile
+id nil)`, so its contents stay; one it does not have is sent whole. The
+window manager proper, with desktops and templates, is phase 8's.
 
 ### 9. Streams are Gray streams
 
@@ -396,15 +427,15 @@ them, applied in order.
 
 | Message | Meaning |
 | --- | --- |
-| `(:reset layout :protocol n)` | forget everything and show LAYOUT, whose viewers carry their contents; N is the protocol the world speaks, 1 today, and a page that knows an older one says so |
-| `(:layout layout)` | arrange the viewers again; their contents stay |
+| `(:reset layout :protocol n)` | forget everything and show LAYOUT, whose tiles carry their contents; N is the protocol the world speaks, 2 since tiles (#206), and a page that knows an older one says so |
+| `(:layout layout)` | arrange the tiles again; the contents of those the page has stay |
 | `(:append parent node)` | add NODE at the end of PARENT's children |
 | `(:insert parent before node)` | add NODE in front of PARENT's child BEFORE |
 | `(:replace id node)` | put NODE where record ID is |
 | `(:remove id)` | take record ID away |
 | `(:set id property value...)` | change properties; nil removes one |
 | `(:append-text id string)` | add STRING to the end of text record ID's text |
-| `(:focus id)` | put the caret in editor ID |
+| `(:focus id)` | put the caret in editor ID, or give tile ID the focus |
 
 A place in an editor's text, `:start` and `:end` in both directions, is
 counted in characters, as the world counts a string. The browser counts in
@@ -418,21 +449,29 @@ taken away again before the flush.
 
 The properties are names, never CSS: `:style` (a text style), `:ink`, `:text`
 (of a text or an editor), `:start` and `:end` (an editor's selection),
-`:keys` (an editor's key table), `:title` (a viewer's), `:readonly` (an
-editor that keeps what was typed), `:layout :row` (a block whose children
-stand side by side), and three the listener uses, `:strike` (struck
-through), `:note` (a small note) and `:bar` (output set apart by a bar).
+`:keys` (an editor's key table, or the keys a tile's commands want),
+`:title` (the text that is a frame's or a menu's title), `:label` and
+`:enabled` (a button's), `:raw-keys` and `:every-frame` (a tile's),
+`:readonly` (an editor that keeps what was typed), `:layout :row` (a block
+whose children stand side by side), and three the listener uses, `:strike`
+(struck through), `:note` (a small note) and `:bar` (output set apart by a
+bar).
 
 A layout is `(:split direction (weight layout)...)`, with direction
 `:horizontal` (side by side) or `:vertical` (one above the other), or a
-viewer node `(:viewer id (:title "Listener") child...)`.
+tile node `(:tile id properties frame viewer)`.
 
 Events go from the page to the world, one per `%await-event`.
 
 | Event | Meaning |
 | --- | --- |
 | `(:edit :target id :text string :start n :end n)` | editor ID now holds STRING, selected from START to END |
-| `(:key :target id :key name :code code :modifiers (...) :start n :end n)` | a key in ID's key table was pressed, with the caret where it was |
+| `(:key :target id :key name :code code :modifiers (...) :start n :end n)` | a key in ID's key table was pressed, with the caret where it was; or a key tile ID's commands want |
+| `(:key-down ...)`, `(:key-up ...)` | every key, for a tile with `:raw-keys` |
+| `(:pointer :target id :action :down\|:up :x x :y y :button b :modifiers (...))` | a press or release over record ID |
+| `(:click :target id)` | button ID was pressed |
+| `(:resize :target id :width w :height h)` | tile ID is now this big |
+| `(:frame :seconds s)` | an animation frame, while an `:every-frame` viewer is on the page |
 | `(:interrupted)` | the page abandoned a computation and restarted the loop |
 
 `:key` is the character or name the key produces (the browser's `key`), and

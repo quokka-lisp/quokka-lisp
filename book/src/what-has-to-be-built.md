@@ -360,6 +360,15 @@ Each chapter answers one question.
 | 98 | [The listener](part-12-display/98-the-listener.md) | What is a read-eval-print loop whose every earlier form can be changed and run again, and how does the debugger come to the browser? |
 | 99 | [Editing a form in the browser](part-12-display/99-editing-a-form-in-the-browser.md) | What does phase 4's gate show, and what is not there yet? |
 | 100 | [Drawing](part-12-display/100-drawing.md) | How does a picture become records the world keeps, so that a redrawn shape moves instead of being made again? |
+| 101 | [Waiting that parks](part-13-presentations/101-waiting-that-parks.md) | How does a process wait for another without spinning, and the machine wait for a time without a clock? |
+| 102 | [A value cell for each process](part-13-presentations/102-a-value-cell-for-each-process.md) | How does each thread see its own binding of a special variable without the switch between them walking anything? |
+| 103 | [Bytes and doubles](part-13-presentations/103-bytes-and-doubles.md) | How are arrays of bytes and of doubles stored a byte or a double to an element? |
+| 104 | [LOOP](part-13-presentations/104-loop.md) | Why port a forty-year-old macro instead of writing one, and what did it cost to make it fast enough? |
+| 105 | [A beginner's first pages](part-13-presentations/105-a-beginners-first-pages.md) | What else does a newcomer following a book meet first, and why was each missing? |
+| 106 | [What the tests had not run](part-13-presentations/106-what-the-tests-had-not-run.md) | What did two thousand tests find when `loop` let them run for the first time? |
+| 107 | [The command loop keeps turning](part-13-presentations/107-the-command-loop-keeps-turning.md) | How does the screen keep turning while a form runs, and who may touch the records? |
+| 108 | [Which record survives](part-13-presentations/108-which-record-survives.md) | When redisplay matches a fresh record with an old one, which is kept, and why does it matter? |
+| 109 | [Objects on the screen](part-13-presentations/109-objects-on-the-screen.md) | How does output point back at objects, and a command become a button, a key and a menu entry at once? |
 | — | [The environment, on paper](looking-ahead/the-environment-on-paper.md) | What will a person see and use once phases 4 to 6 are built, and what changes when a program is a live database of definitions instead of a pile of files? |
 
 Chapters 3 and 4 come before 5 and 6 because of the contracts-first rule: 3
@@ -414,7 +423,12 @@ Still to come, and deliberately so:
   them in the page; chapter 98 is the listener, live text in which any
   earlier form can be edited and run again; chapter 99 meets phase 4's
   gate, a form edited and evaluated in the browser; and chapter 100 adds
-  pictures, shapes drawn as SVG.
+  pictures, shapes drawn as SVG. Part XIII is phase 5: chapters 101 to 103
+  are its one change of image format (waiting that parks, a value cell for
+  each process, packed arrays), chapters 104 to 106 the library a book needs
+  and what it let the tests find, chapter 107 a screen that keeps turning
+  while a form runs, chapter 108 which of two matching records survives, and
+  chapter 109 presentations, commands and the inspector.
   Still to come are the
   rest of the condition system, `loop` and the rest, in phases 3 to 5.
 - **Bytecode**, which is two things. A **bytecode VM** in Rust that executes a

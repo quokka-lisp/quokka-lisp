@@ -41,20 +41,21 @@
 ;;; function that drew it (decision 7). `%shown` says what the page knows of
 ;;; it: nil, nothing; `:pending`, a message that will show it is queued; t,
 ;;; it is on the page.
+;;; The identity and the drawing function are initforms rather than an
+;;; `:after` method on `initialize-instance`, which they were until #206:
+;;; a class with no methods of its own on the initialization protocol is
+;;; *plain*, and `make-instance` of a plain class skips three generic
+;;; dispatches (#163). A viewer makes a few dozen records at every
+;;; redisplay, and the method made each one cost three times as much.
 (defclass output-record ()
-  ((id :reader record-id)
+  ((id :initform (%next-record-id) :reader record-id)
    (parent :initform nil :accessor record-parent)
    (properties :initform nil :initarg :properties :accessor record-properties)
    (key :initform nil :initarg :key :reader record-key)
-   (drawn-by :initform nil :initarg :drawn-by :accessor record-drawn-by)
+   (drawn-by :initform (%drawing-function) :initarg :drawn-by :accessor record-drawn-by)
    (%shown :initform nil :accessor %record-shown)
    ;; True while a change to its text is queued, so that it is queued once.
    (%noted :initform nil :accessor %record-noted)))
-
-(defmethod initialize-instance :after ((record output-record) &key)
-  (setf (slot-value record 'id) (%next-record-id))
-  (unless (record-drawn-by record)
-    (setf (record-drawn-by record) (%drawing-function))))
 
 ;;; The kind of node the renderer draws for a record (decision 3).
 (defgeneric record-kind (record))
@@ -75,7 +76,11 @@
              :reader %record-children)))
 
 (defun record-children (record)
-  (coerce (%record-children record) 'list))
+  (let ((children (%record-children record))
+        (list nil))
+    (do ((i (- (length children) 1) (- i 1)))
+        ((< i 0) list)
+      (push (aref children i) list))))
 
 ;;; Children stacked downwards; text inside keeps its line breaks.
 (defclass block-record (container-record) ())

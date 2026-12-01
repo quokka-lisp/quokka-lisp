@@ -150,6 +150,7 @@
 - [What the tests had not run](part-13-presentations/106-what-the-tests-had-not-run.md)
 - [The command loop keeps turning](part-13-presentations/107-the-command-loop-keeps-turning.md)
 - [Which record survives](part-13-presentations/108-which-record-survives.md)
+- [Objects on the screen](part-13-presentations/109-objects-on-the-screen.md)
 
 # Looking ahead
 

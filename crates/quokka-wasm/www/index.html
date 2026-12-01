@@ -67,12 +67,33 @@
       /* Layout (decision 8): splits are flexible boxes, weights their flex. */
       .q-split { display: flex; gap: 8px; min-width: 0; min-height: 0; }
       .q-split.q-vertical { flex-direction: column; }
-      .q-viewer { display: flex; flex-direction: column; min-width: 0; min-height: 0;
-                  background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; }
-      .q-viewer > .q-title { padding: 4px 10px; font-size: 12px; color: var(--dim);
-                             border-bottom: 1px solid var(--rule); }
-      .q-viewer > .q-contents { flex: 1; overflow: auto; padding: 8px 12px; white-space: pre-wrap;
-                                overflow-wrap: anywhere; }
+      /* A tile: its frame, drawn by the world (#206), then the viewer. */
+      .q-tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; outline: none;
+                background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; }
+      .q-tile:focus-within, .q-tile:focus { border-color: var(--structure); }
+      .q-frame { display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px;
+                 font-size: 12px; color: var(--dim); border-bottom: 1px solid var(--rule); }
+      .q-frame > .q-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+                            white-space: nowrap; }
+      .q-frame:empty { display: none; }
+      .q-button { font-size: 12px; line-height: 1.6; cursor: pointer; }
+      .q-button:disabled { border-style: dashed; cursor: default; }
+      .q-viewer { flex: 1; overflow: auto; padding: 8px 12px; white-space: pre-wrap;
+                  overflow-wrap: anywhere; }
+      /* The menu a right press opens, where the pointer was. */
+      .q-menu { position: fixed; z-index: 10; display: flex; flex-direction: column; gap: 2px;
+                padding: 4px; min-width: 120px; background: var(--surface);
+                border: 1px solid var(--structure); border-radius: 6px;
+                box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); white-space: normal; }
+      .q-menu > .q-title { font-size: 11px; color: var(--dim); padding: 0 6px 2px; }
+      .q-menu > .q-button { text-align: left; border: 0; }
+      .q-menu > .q-button:hover:not(:disabled) { background: var(--editor); }
+      /* A presentation: output that is an object, which a click can give to
+         a command (#205). */
+      span.q-presentation { border-radius: 3px; cursor: pointer; }
+      span.q-presentation:hover { box-shadow: 0 0 0 1px var(--accent); }
+      g.q-presentation { cursor: pointer; }
+      g.q-presentation:hover > * { stroke: var(--accent); stroke-width: 1.5; }
 
       /* Records (decision 3). */
       .q-block { white-space: pre-wrap; }

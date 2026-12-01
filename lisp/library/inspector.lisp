@@ -1,0 +1,182 @@
+;;;; The inspector (#208, phase 5 step E; docs/design.md, *Environment and
+;;;; UI*).
+;;;;
+;;;; The environment's way of looking inside an object: what it is, and a
+;;;; table of its parts, each part a presentation that a click inspects in
+;;;; turn. It is the interaction loop `docs/design.md` describes, "pick a
+;;;; command that fits the object's type, and land in another viewer with
+;;;; the object itself": a right press on any presentation offers *Inspect*.
+;;;; Genera's inspector and SLIME's are the models; neither shows an object
+;;;; as text to be read again, and nor does this one.
+
+;;; ------------------------------------------------------------------------
+;;; What an object is made of
+
+;;; The parts of OBJECT as the inspector lists them: `(label . value)`,
+;;; the label a string. A program adds a method for its own objects.
+(defgeneric inspector-fields (object))
+
+;;; What a slot with no value shows, in place of one.
+(defvar %unbound-field (make-symbol "UNBOUND"))
+
+;;; How many parts are listed; a longer list or vector says how many more.
+(defvar %inspector-field-limit 100)
+
+(defmethod inspector-fields ((object t))
+  (list (cons "type" (type-of object))))
+
+(defmethod inspector-fields ((object standard-object))
+  (%slot-fields object))
+
+(defmethod inspector-fields ((object structure-object))
+  (%slot-fields object))
+
+(defmethod inspector-fields ((object condition))
+  (%slot-fields object))
+
+(defun %slot-fields (object)
+  (let ((class (class-of object)))
+    (unless (class-finalized-p class) (finalize-inheritance class))
+    (mapcar (lambda (slot)
+              (let ((name (slot-definition-name slot)))
+                (cons (string-downcase (symbol-name name))
+                      (if (slot-boundp object name) (slot-value object name) %unbound-field))))
+            (class-slots class))))
+
+(defmethod inspector-fields ((object cons))
+  (let ((fields nil)
+        (i 0))
+    (do ((rest object (cdr rest)))
+        ((or (atom rest) (>= i %inspector-field-limit))
+         (cond ((null rest))
+               ((atom rest) (push (cons "tail" rest) fields))
+               (t (push (cons "…" "and more") fields))))
+      (push (cons (princ-to-string i) (car rest)) fields)
+      (setq i (+ i 1)))
+    (nreverse fields)))
+
+(defmethod inspector-fields ((object vector))
+  (if (stringp object)
+      (list (cons "type" (type-of object)) (cons "length" (length object)))
+      (let ((fields (list (cons "length" (length object))))
+            (count (min (length object) %inspector-field-limit)))
+        (dotimes (i count)
+          (push (cons (princ-to-string i) (aref object i)) fields))
+        (when (> (length object) count)
+          (push (cons "…" (format nil "~D more" (- (length object) count))) fields))
+        (nreverse fields))))
+
+(defmethod inspector-fields ((object hash-table))
+  (let ((fields (list (cons "count" (hash-table-count object))
+                      (cons "test" (hash-table-test object))))
+        (n 0))
+    (maphash (lambda (key value)
+               (when (< n %inspector-field-limit)
+                 (push (cons (let ((*print-length* 5) (*print-level* 2))
+                               (prin1-to-string key))
+                             value)
+                       fields))
+               (setq n (+ n 1)))
+             object)
+    (nreverse fields)))
+
+(defmethod inspector-fields ((object symbol))
+  (append (list (cons "name" (symbol-name object))
+                (cons "package" (symbol-package object)))
+          (if (boundp object) (list (cons "value" (symbol-value object))) nil)
+          (if (fboundp object) (list (cons "function" (fdefinition object))) nil)
+          (if (symbol-plist object) (list (cons "plist" (symbol-plist object))) nil)))
+
+;;; ------------------------------------------------------------------------
+;;; The viewer
+
+(defclass inspector (viewer)
+  ((object :initarg :object :accessor inspector-object)
+   ;; The objects looked at before, newest first, for *Back*.
+   (history :initform nil :accessor %inspector-history))
+  (:default-initargs :object nil))
+
+(defmethod viewer-title ((viewer inspector))
+  (format nil "Inspector · ~A" (%type-heading (class-name (class-of (inspector-object viewer))))))
+
+(defmethod display-viewer ((viewer inspector) stream)
+  (let ((object (inspector-object viewer))
+        (*print-length* 20)
+        (*print-level* 3)
+        (*print-circle* t))
+    (with-text-style (stream (make-text-style :fixed nil nil))
+      (present object (presentation-type-of object) :stream stream))
+    (terpri stream)
+    (with-ink (stream +dim+)
+      (format stream "~A~%" (%object-kind-text object)))
+    (let ((table (make-block-record)))
+      (add-record (stream-container stream) table)
+      (setf (%stream-current stream) nil)
+      (dolist (field (inspector-fields object))
+        (let* ((row (make-block-record :layout :row))
+               (label (make-block-record :ink +dim+ :style (make-text-style :fixed nil nil)))
+               (cell (make-block-record :style (make-text-style :fixed nil nil)))
+               (out (make-record-stream cell)))
+          (format (make-record-stream label) "~16A " (car field))
+          (if (eq (cdr field) %unbound-field)
+              (with-ink (out +dim+) (write-string "unbound" out))
+              (present (cdr field) (presentation-type-of (cdr field)) :stream out))
+          (add-record row label)
+          (add-record row cell)
+          (add-record table row))))))
+
+;;; "A list of 3", "An instance of POINT", "A FIXNUM".
+(defun %object-kind-text (object)
+  (cond ((consp object) (format nil "a list~@[ of ~D~]" (handler-case (list-length object)
+                                                          (error () nil))))
+        ((typep object 'standard-object)
+         (format nil "an instance of ~S" (class-name (class-of object))))
+        (t (format nil "~(~A~)" (type-of object)))))
+
+;;; A click on one of the parts inspects it, here.
+(defmethod viewer-input ((viewer inspector) event)
+  (let ((presentation (and (eq (event-kind event) :pointer)
+                           (eq (event-action event) :down)
+                           (eql (event-button event) 0)
+                           (event-presentation event))))
+    (when (and presentation
+               (not (eq (presentation-object presentation) (inspector-object viewer))))
+      (push (inspector-object viewer) (%inspector-history viewer))
+      (setf (inspector-object viewer) (presentation-object presentation))
+      t)))
+
+(define-command (inspector-back :applies-to inspector :label "Back" :bar t
+                                :when (%inspector-history v))
+    (v)
+  "Look again at the object looked at before this one."
+  (setf (inspector-object v) (pop (%inspector-history v))))
+
+;;; Show OBJECT in the inspector on the surface, or in a new one beside the
+;;; tile with the focus. In the command loop.
+(defun %show-in-inspector (object)
+  (let ((inspector (find-if (lambda (v) (typep v 'inspector)) (visible-viewers))))
+    (if inspector
+        (progn
+          (unless (eq (inspector-object inspector) object)
+            (push (inspector-object inspector) (%inspector-history inspector))
+            (setf (inspector-object inspector) object))
+          (%focus-viewer inspector))
+        (open-viewer 'inspector :object object))
+    object))
+
+;;; `inspect`, CLHS 25.1.4: in the environment, the inspector; at a
+;;; terminal, what the object is and its parts, as SBCL's first page shows.
+(defun inspect (object)
+  (if *surface*
+      (call-in-command-loop (lambda () (%show-in-inspector object)))
+      (let ((*print-length* 10) (*print-level* 3))
+        (format t "~&~S~%  ~A~%" object (%object-kind-text object))
+        (dolist (field (inspector-fields object))
+          (format t "  ~16A ~:[~S~;unbound~]~%" (car field)
+                  (eq (cdr field) %unbound-field) (cdr field)))))
+  (values))
+
+;;; *Inspect*, on anything shown as a presentation.
+(define-command (inspect-object :applies-to t :label "Inspect") (object)
+  "Look inside OBJECT in the inspector."
+  (inspect object))

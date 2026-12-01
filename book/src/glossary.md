@@ -98,6 +98,9 @@ uses one to make it impossible to hold a value across a garbage collection.
 <a id="byte-specifier"></a>
 **Byte specifier.** What `(byte size position)` returns: the name of a field of SIZE bits in an integer, starting POSITION bits from the least significant. Not eight bits, despite the name. `ldb` reads such a field and `dpb` replaces it; in Quokka, as in SBCL, a byte specifier is a cons of the two numbers. ([57](part-6-self-hosting/57-bit-fields.md))
 
+<a id="cache-value"></a>
+**Cache value.** A summary of what a piece of output shows, kept with it so that the output is drawn again only when the summary changes. CLIM's `updating-output` takes one; Quokka's tile frames use `viewer-frame-cache-value`. ([109](part-13-presentations/109-objects-on-the-screen.md))
+
 <a id="call-frame"></a>
 **Call frame.** The record the bytecode machine keeps on its stack for one call while it runs: where to return to and what the caller was doing, and since #130 the call itself, the callee and its arguments as passed. Not the interpreter's [frame](#frame), which is one pending step of an evaluation. ([25](part-3-compiling/25-a-machine-made-of-instructions.md), [86](part-10-frames/86-frames-keep-their-calls.md))
 
@@ -162,6 +165,9 @@ turns out to be. ([28](part-4-the-compiler/28-a-compiler-in-the-language-it-comp
 
 <a id="collection"></a>
 **Collection.** One run of the [garbage collector](#garbage-collection).
+
+<a id="command"></a>
+**Command.** An ordinary function with a description beside it: what it applies to, its label, its keys, whether it is in its viewer's command bar, and when it makes sense. Defined with `define-command`, it is reached by a button, a key, a menu and the command line. From CLIM. ([109](part-13-presentations/109-objects-on-the-screen.md))
 
 <a id="command-loop"></a>
 **Command loop.** The environment's top level: wait for an event, give it to the viewer it is for, redraw what changed, and wait again. A form that wants input runs one inside itself until its line arrives. ([96](part-12-display/96-output-records.md))
@@ -557,6 +563,9 @@ otherwise. ([18](part-2-reading-and-running/18-lambda-lists.md))
 <a id="kind"></a>
 **Kind (of object).** In Quokka's [canonical types](#canonical-type), one of the disjoint groups every object falls into: integers, ratios, floats, characters, symbols, keywords, conses, arrays, structures, instances (conditions among them), functions and a few more. Because no object is of two kinds, `and`, `or` and `not` on types can be worked out one kind at a time. ([72](part-7-objects/72-what-is-a-type.md))
 
+<a id="inspector"></a>
+**Inspector.** A viewer that shows an object and a table of its parts, each a [presentation](#presentation) that a click inspects in turn. ([109](part-13-presentations/109-objects-on-the-screen.md))
+
 <a id="instance"></a>
 **Instance.** An object of a class `defclass` made, created by `make-instance`. In Quokka a heap object of its own type, holding a [wrapper](#wrapper) and a vector of slot values. ([73](part-7-objects/73-classes.md))
 
@@ -787,7 +796,7 @@ the core VM has no filesystem, and interpreted at boot. `defun`, `when`,
 **Present and accessible.** A symbol is *present* in a [package](#package) when the package's own tables hold it, and *accessible* when it is present or inherited from a package the package uses. ([54](part-6-self-hosting/54-packages-that-disagree.md))
 
 <a id="presentation"></a>
-**Presentation.** Output that remembers the object it stands for, so that clicking it gives you the object and not just text. From the Symbolics Lisp machines and CLIM. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
+**Presentation.** Output that remembers the object it stands for, and the type it was shown as, so that clicking it gives you the object and not just text. From the Symbolics Lisp machines and CLIM; in Quokka an [output record](#output-record) with two slots of its own. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [109](part-13-presentations/109-objects-on-the-screen.md))
 
 <a id="pretty-printer"></a>
 **Pretty printer.** The part of a Common Lisp printer that lays a long form out over several lines with indentation, controlled by `*print-pretty*`, `*print-right-margin*` and their kin. Tier 2 in Quokka: the variables exist and are not yet consulted. ([52](part-6-self-hosting/52-printing-for-another-lisp.md))
@@ -1110,6 +1119,9 @@ uses the low three bits, which are free because heap objects are aligned to
 
 <a id="tier"></a>
 **Tier.** One of the three stages in which Quokka's Common Lisp subset grows, each the minimum needed to unlock a phase. Tier 0 is enough to run the compiler; tier 1 is the self-hosting core — packages, the reader and printer in Lisp, bignums, floats; tier 2 is what the environment needs, such as CLOS and streams. ([34](part-6-self-hosting/34-standing-on-its-own.md))
+
+<a id="tile"></a>
+**Tile.** A viewer's place on the screen: its frame, with the title and the command bar, and the viewer itself. The tiles fill the surface as a tree of splits, which `open-viewer` divides further. ([109](part-13-presentations/109-objects-on-the-screen.md))
 
 <a id="token"></a>
 **Token.** A run of characters the reader collects up to whitespace or a terminating [reader macro](#reader-macro) character, then turns into a number or a symbol. `\` and `|...|` escape characters inside one. ([38](part-6-self-hosting/38-reading-in-lisp.md))
