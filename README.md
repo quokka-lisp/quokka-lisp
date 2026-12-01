@@ -18,7 +18,49 @@ a whole system can be small enough to read.
 
 **The full design is in [`docs/design.md`](docs/design.md).** Read it first.
 
-## Status: phase 4 complete, and the review after it
+## Status: phase 5 complete
+
+Phase 5, *presentations and commands*
+([#199](https://github.com/quokka-lisp/quokka-lisp/issues/199)), ends at the
+gate the roadmap set it: the Tower of Hanoi tutorial in
+[`docs/tutorials/tower-of-hanoi.md`](docs/tutorials/tower-of-hanoi.md) runs
+as written. You type the program into the listener in the browser, form by
+form, and `open-viewer` opens the puzzle in a tile beside the listener, with
+Back and Forward buttons on its frame. The arrow keys step through the
+solution, and *Step Forward* typed at the command line says why it no longer
+applies once the puzzle is solved. Redefine `draw-disk` and the tile is
+drawn again with the new disks, at the same move.
+
+Each value the listener prints is now a **presentation**, an object on the
+screen that knows what it stands for: right-click it to inspect it, or drag
+it into the form you are writing. Reload the tab and the world comes back as
+you left it, the listener included, from its last snapshot and three
+journals kept in the browser's private file system.
+
+That needed, in this order:
+- a step benchmark that fails the check when a common form becomes dearer;
+- one change of the image format: processes that park while they wait, a
+  value cell per process for special variables, and packed arrays of bytes
+  and of doubles;
+- `loop` (a port of MIT LOOP), `random`, a clock, `documentation` and `~T`;
+- output records that belong to the command loop, and each listener form in
+  a thread of its own;
+- presentations, commands, `define-viewer`, `open-viewer` and the inspector,
+  with every viewer in a tile whose frame Lisp draws, and themes as Lisp
+  objects;
+- the slot protocol of the metaobject protocol, journalled stores, and a
+  world that keeps itself across reloads;
+- help while you type: history, completion, matching delimiters, and names
+  that open their definitions.
+
+The gate is a test: `scripts/smoke-wasm.mjs` types the tutorial into the
+listener in Node and checks every screen the tutorial describes
+([#210](https://github.com/quokka-lisp/quokka-lisp/issues/210)). What the
+tutorial does with systems, the system browser, history and export belongs to
+phase 8, and the tutorial says so. Phase 6, *tables, fields and stores*, with
+the Rolodex tutorial as its gate, is next.
+
+### Phase 4: a world in a browser tab with a screen of its own
 
 Phase 4, *the renderer and live text*
 ([#134](https://github.com/quokka-lisp/quokka-lisp/issues/134)), put a world
@@ -77,8 +119,7 @@ remaining phase's gate is a tutorial that runs as written: the Tower of
 Hanoi for phase 5, the Rolodex for phase 6, Quokka Hop for phase 7 and daily
 work inside the system for phase 8
 ([#156](https://github.com/quokka-lisp/quokka-lisp/issues/156);
-[`docs/design.md`](docs/design.md), *Phases 5 to 8*). Phase 5,
-presentations and commands, is next.
+[`docs/design.md`](docs/design.md), *Phases 5 to 8*).
 
 ### Phase 3: fix a function from inside its error and retry the frame
 
@@ -259,6 +300,10 @@ cannot reach.
 | **Frames and the debugger** | every call frame keeps its arguments, so a backtrace shows `(BROKEN 10)` and a frame can be run again; the terminal debugger follows SBCL's, with restarts by number, `backtrace`, `list-locals`, `source`, `restart-frame` and `return` ([#130](https://github.com/quokka-lisp/quokka-lisp/issues/130), [#131](https://github.com/quokka-lisp/quokka-lisp/issues/131), [`docs/debugger.md`](docs/debugger.md)) |
 | **Processes and channels** | green threads in one world, preempted at the end of a slice, with SBCL's `sb-thread` interface in package `QUOKKA-THREAD`: `make-thread`, `join-thread`, mutexes, wait queues; and Go's channels, `send`, `receive`, `select` and `spawn-task` ([#34](https://github.com/quokka-lisp/quokka-lisp/issues/34), [`docs/processes.md`](docs/processes.md)) |
 | **Streams** | string streams, console streams for output, input and errors, two-way streams, and Gray streams (SBCL's `SB-GRAY` names in `QUOKKA-GRAY`), so a program can make a stream of its own class |
+| **Presentations and commands** | a value on the screen that knows what it stands for (`present`, `with-output-as-presentation`, `define-presentation-type`); `define-command` for a viewer class or a presentation type, shown as frame buttons, keys, a right-click menu and a command line; `define-viewer` and `open-viewer`, each viewer in a tile; themes; the inspector ([#199](https://github.com/quokka-lisp/quokka-lisp/issues/199), [`docs/display.md`](docs/display.md)) |
+| **Stores and journals** | classes whose instances live in a store, changed inside transactions that are journalled; a world in the browser keeps two snapshots and three journals (data, definitions, listener) and comes back as it was after a reload; the system's own definitions keep their source text in the image ([#145](https://github.com/quokka-lisp/quokka-lisp/issues/145), [#209](https://github.com/quokka-lisp/quokka-lisp/issues/209)) |
+| **Help while you type** | in every Lisp editor: history on Up, completion on Tab, matching and unmatched delimiters marked, and Alt-. on a name opens its definition ([#200](https://github.com/quokka-lisp/quokka-lisp/issues/200)–[#203](https://github.com/quokka-lisp/quokka-lisp/issues/203)) |
+| **`loop` and a book's first needs** | `loop` ported from MIT LOOP as SBCL has it, `random`, `get-universal-time` and `time`, `documentation`, `y-or-n-p`, `~T` ([#146](https://github.com/quokka-lisp/quokka-lisp/issues/146)) |
 | **The display** | output records with identities, viewers that redraw by reconciliation, a command loop that reads the page's events, the listener as live text, and pictures (`with-drawing`, `draw-rectangle*` and kin, `with-translation`, `with-scaling`) sent as SVG; all in Lisp, in packages `QUOKKA-UI` and `QUOKKA-ENV` ([#134](https://github.com/quokka-lisp/quokka-lisp/issues/134), [`docs/display.md`](docs/display.md)) |
 | **`defstruct`** | all of CLHS 8: a structure is an object of its own type, printed as `#S(...)` and read back; `:include`, BOA constructors, `:conc-name`, `:type list`/`vector`, `:print-function`, slot options (#73) |
 | **Special variables** | `defvar`, `defparameter`, and dynamic binding by `let`, `let*` and parameters — the first of tier 1, in a library the compiled world loads; shallow binding, undone however a binding is left |
@@ -273,43 +318,44 @@ cannot reach.
 | **Host requests** | a program asks the outside world for something by leaving a request in the heap and blocking; the host answers between slices, at once or when a browser Promise resolves. An image saved while a request is waiting reloads still waiting. The first request is `%read-source` |
 | **REPL** | in a terminal, `quokka WORLD.qi` runs a compiled world in its own Lisp, with the debugger when its input is a terminal, and `:save` saves it; `quokka rebuild` rebuilds one; `quokka bootstrap --compile` uses the bootstrap compiler, `--show-code` prints the instructions first. In the browser, the environment page with its listener, and the older dev console beside it |
 
-582 tests, green on native, under wasmtime, and with the GC torture mode on.
-Sixty-eight Common Lisp files produce byte-identical output on Quokka and
+611 tests, green on native, under wasmtime, and with the GC torture mode on.
+Seventy-two Common Lisp files produce byte-identical output on Quokka and
 SBCL: seventeen on Quokka interpreted, compiled and under WebAssembly,
-fifty-one more of tier 1 compiled only, and all sixty-eight again in a world
+fifty-five more of tier 1 compiled only, and all seventy-two again in a world
 that has rebuilt itself. Phase 3's gate is a test that types a session at the
-real `quokka` program, and phase 4's drives the page in Node and in a
-headless Chrome. Everything above the primitive table is Lisp.
+real `quokka` program, phase 4's drives the page in Node and in a headless
+Chrome, and phase 5's types the Hanoi tutorial into the listener. Everything
+above the primitive table is Lisp.
 
 ### What does not exist yet
 
 **Tier 2.** Tier 1 is complete and measured against ansi-test, the Common
-Lisp conformance suite: 12,568 of 17,739 tests in the eighteen groups it runs
-pass, and the rest wait for features of later tiers or agree with SBCL
-([`docs/ansi-test.md`](docs/ansi-test.md) has the table; #60, #82, #125).
+Lisp conformance suite: 16,772 of 18,481 tests in the eighteen groups it runs
+pass; one fails (SBCL's own `#A((0 2) T)` syntax), 481 run out of time (tests
+that draw tens of thousands of random numbers), and the rest wait for features
+of later tiers or agree with SBCL
+([`docs/ansi-test.md`](docs/ansi-test.md) has the table; #60, #82, #125, #204).
 The first world is still built by the interpreter, which is the cold build,
 and is then rebuilt by itself.
 
-No single-floats or complex numbers. No `loop` yet (a port of MIT LOOP is
-early in phase 5, [#146](https://github.com/quokka-lisp/quokka-lisp/issues/146)),
-no pretty printer and no pathnames.
+No single-floats or complex numbers, no pretty printer and no pathnames.
 
-The screen can show text, editors and pictures, but not yet things you can
-point at: presentations, commands and the inspector are phase 5, with the
-Tower of Hanoi tutorial as its gate. A world in the browser cannot yet keep
-its work across a reload except by Save world, which downloads it; stores,
-journals and the start page are phases 5 and 6. Images, sound and a frame
-clock for games are phase 7, and tiled viewers, the system browser, history,
-export and file sync, the environment you would do daily work in, are
-phase 8 ([`docs/design.md`](docs/design.md), *Roadmap*).
+Tables, fields and forms over stores are phase 6, with the Rolodex as its
+gate. Images, sound and a frame clock for games are phase 7, and systems,
+the system browser, history, export and file sync, the environment you would
+do daily work in, are phase 8 ([`docs/design.md`](docs/design.md),
+*Roadmap*). Speed is measured but not yet where we want it: a key at the
+puzzle takes about 14 ms in the browser against a target of 4
+([#169](https://github.com/quokka-lisp/quokka-lisp/issues/169)).
 
 ## The book
 
 [`book/`](book/README.md) holds **The Road to Quokka**: the design and
 implementation written up as a textbook, alongside the system rather than
-afterwards. A hundred chapters in twelve parts, covering the substrate,
-reading and running, the machine, the compiler, the image, self-hosting,
-objects, conditions, definitions, the debugger, processes and the display,
+afterwards. A hundred and eighteen chapters in thirteen parts, covering the
+substrate, reading and running, the machine, the compiler, the image,
+self-hosting, objects, conditions, definitions, the debugger, processes, the
+display, and presentations and commands,
 assuming
 no prior knowledge of language implementation, including what a garbage collector is,
 what `car` and `cdr` are, what an opcode is, and why a program would want to
@@ -331,7 +377,8 @@ tier 1 measured against the standard's own test suite. Parts VII to XI are
 phase 3: CLOS, conditions and restarts, definitions, frames and the
 debugger, and processes. Part XII is phase 4, the display, from Gray streams
 and host requests for a screen to output records, viewers, the listener and
-drawing.
+drawing. Part XIII is phase 5, from the step benchmark to presentations,
+commands, stores and journals, and ends with the tutorial turned into a test.
 
 ```
 mdbook serve book --open     # needs `cargo install mdbook`; optional
@@ -373,10 +420,12 @@ crates/quokka-wasm       the browser host (loads a world, runs it in slices); ww
 lisp/prelude.lisp        the core library, interpreted by the cold build
 lisp/compiler/           the compiler, in Common Lisp (tier 0 only)
 lisp/library/            everything else, in Lisp: packages, reader, printer, eval, the rebuild,
-                         CLOS, conditions, the debugger, threads, the display and the listener
+                         CLOS, conditions, the debugger, threads, the display, the listener,
+                         presentations and commands, stores and journals
 tests/lisp/              differential tests — the same file run interpreted, compiled, and in SBCL
 tests/ansi/              the runner and baseline that measure Quokka against ansi-test
 tests/steps/             the step benchmark's forms and baseline
+tests/tutorials/         the tutorials' code, typed into the listener by the gate tests
 book/                    The Road to Quokka
 docs/design.md           the design, and the roadmap
 docs/manual.md           the developer manual: building, running, testing
@@ -395,8 +444,9 @@ code, with the reasoning in the comments.
 [#18](https://github.com/quokka-lisp/quokka-lisp/issues/18) tracked tier 0, and
 [#23](https://github.com/quokka-lisp/quokka-lisp/issues/23) tracked phase 1,
 [#39](https://github.com/quokka-lisp/quokka-lisp/issues/39) phase 2,
-[#123](https://github.com/quokka-lisp/quokka-lisp/issues/123) phase 3 and
-[#134](https://github.com/quokka-lisp/quokka-lisp/issues/134) phase 4, all
+[#123](https://github.com/quokka-lisp/quokka-lisp/issues/123) phase 3,
+[#134](https://github.com/quokka-lisp/quokka-lisp/issues/134) phase 4 and
+[#199](https://github.com/quokka-lisp/quokka-lisp/issues/199) phase 5, all
 closed; [#144](https://github.com/quokka-lisp/quokka-lisp/issues/144) is the
 review after phase 4, with a table of its decisions; a
 `decision` issue closes when the reasoning is recorded in the design and the
