@@ -1080,6 +1080,8 @@ fn open_viewer_splits_the_focused_tile_and_draws_the_puzzle() {
         "{opened}"
     );
     assert!(opened.contains("(:LABEL \"Close\" :ENABLED T)"), "{opened}");
+    // The tile carries the viewer's minimum size, which the page keeps.
+    assert!(opened.contains(":MINIMUM-SIZE (320 220)"), "{opened}");
     // The tile announces its keys, and four disks are presentations.
     assert!(
         opened.contains(":KEYS (\"ArrowLeft\" \"ArrowRight\""),
@@ -1493,6 +1495,52 @@ fn a_key_changes_the_frame_in_place() {
     assert!(!second.contains("(:BUTTON "), "no new button: {second}");
 }
 
+/// "After one move is one disk" (the tutorial, section 6). Move 1 takes the
+/// smallest disk from the top of the first peg to the middle one, which
+/// changes its place in the drawing as well as its coordinates: the disk
+/// is the same record with a new place, and one record is moved to put the
+/// drawing back in order (the page draws in document order, so a disk
+/// must come after its peg). Nothing else of the picture is sent again.
+#[test]
+fn a_move_sends_one_disk() {
+    let (mut q, opened) = hanoi();
+    let tile = node_id(&opened, "TILE", " (:KEYS").expect("tile");
+    q.post_event(&format!(
+        "(:key :target {tile} :key \"ArrowRight\" :code \"ArrowRight\" :modifiers ())"
+    ));
+    let moved = settle(&mut q);
+    assert_eq!(moved.matches("(:REMOVE ").count(), 1, "{moved}");
+    assert_eq!(moved.matches("(:INSERT ").count(), 1, "{moved}");
+    assert!(
+        moved.matches("(:SHAPE ").count() <= 1,
+        "one record moved, no more: {moved}"
+    );
+    assert!(moved.contains(":X 131.5"), "the disk's new place: {moved}");
+}
+
+/// The tutorial's section 2: a result is a presentation, and dragged into
+/// an editor it is written there as it reads back, spaced from the token
+/// before it.
+#[test]
+fn a_presentation_dropped_in_an_editor_is_written_there() {
+    let (mut q, first) = listener();
+    let shown = type_in(&mut q, focused(&first), "(list 1 2 'a)", "Enter");
+    let value = node_id(&shown, "PRESENTATION", "").expect("the value");
+    let editor = focused(&shown);
+    q.post_event(&format!(
+        "(:edit :target {editor} :text \"(length\" :start 7 :end 7)"
+    ));
+    settle(&mut q);
+    q.post_event(&format!(
+        "(:drop :target {editor} :source {value} :start 7)"
+    ));
+    let dropped = settle(&mut q);
+    assert!(
+        dropped.contains(":EDIT (7 7 \" (1 2 A)\" \"\")"),
+        "{dropped}"
+    );
+}
+
 /// Forms entered at the listener, one after another.
 #[test]
 #[ignore]
@@ -1571,12 +1619,30 @@ fn a_world_replays_its_journals_when_it_starts() {
     assert!(data.contains(":ADD 2"), "{data}");
     assert_eq!(q.take_journal("data"), "", "taken once");
 
+    let transcript = q.take_journal("listener");
+    assert!(transcript.contains("(in-package :rolo)"), "{transcript}");
+
     // A crash: a world from the same image, with the journals the page kept.
     let mut again = world();
     again.set_journal("definitions", &definitions);
     again.set_journal("data", &data);
+    again.set_journal("listener", &transcript);
     again.start("%RUN-ENVIRONMENT").expect("starts");
     let shown = settle(&mut again);
+    // The listener is as it was (#210): every entry with what it showed,
+    // prompted in the package it ran in, and the form at the bottom waits
+    // in the package the last one left.
+    assert!(shown.contains("\"(defun twice (x) (* 2 x))\""), "{shown}");
+    assert!(shown.contains("\"ROLO> \""), "{shown}");
+    assert!(
+        shown.contains("\"TWICE\n\""),
+        "the value as it was printed: {shown}"
+    );
+    assert_eq!(
+        shown.matches("NIL \"ROLO> \")").count(),
+        7,
+        "six entries ran in ROLO, and the form at the bottom: {shown}"
+    );
     let at = focused(&shown);
     let answer = type_in(
         &mut again,

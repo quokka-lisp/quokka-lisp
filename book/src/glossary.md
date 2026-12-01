@@ -626,6 +626,9 @@ times a limb plus a carry still fits in a fixnum.
 <a id="listener"></a>
 **Listener.** The window where you type a form and see its value: the [REPL](#repl) as something on a screen. Quokka's is designed as live text, so an earlier form can be edited and run again. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [98](part-12-display/98-the-listener.md))
 
+<a id="listener-journal"></a>
+**Listener journal.** The third of a world's journals: each entry the [listener](#listener) finished, kept as text (its form, what it printed, its values as printed), so that reloading the browser tab shows the listener as it was. It is shown again and never evaluated, since what the form did that lasts is in the other two journals. ([118](part-13-presentations/118-the-tutorial-as-a-test.md))
+
 <a id="literal"></a>
 **Literal.** An object written directly in the source — `"hello"`, `#(1 2 3)`,
 a quoted list — as opposed to one a program builds. Common Lisp leaves the
@@ -639,6 +642,9 @@ finding it — the `7` in `FIX 7`. Machine-code writing usually calls this an
 *immediate*, which this book avoids here because
 [immediate](#immediate) already means a tagged value needing no heap object.
 Two unrelated meanings, one word. ([25](part-3-compiling/25-a-machine-made-of-instructions.md))
+
+<a id="longest-increasing-subsequence"></a>
+**Longest increasing subsequence.** Of a sequence of numbers, the longest selection, kept in order but not necessarily next to each other, in which each number is larger than the one before. Redisplay uses it to decide which records stay where they are when a drawing changes order: those whose old places form such a selection are already in order, and only the others are moved. Found by *patience sorting* in *n* log *n* steps. ([118](part-13-presentations/118-the-tutorial-as-a-test.md))
 
 <a id="macro"></a>
 **Macro.** A function from code to code. Its [expander](#expander) is

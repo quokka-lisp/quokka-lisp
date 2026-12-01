@@ -162,9 +162,11 @@ if (!listed.includes(wantList)) {
 }
 console.log(wantList);
 
-// The Tower of Hanoi tutorial (phase 5's gate, #199, as far as it is
-// built): its code typed into the listener, the viewer opened beside it,
-// and the right arrow pressed eight times at the tile, which has the focus.
+// The Tower of Hanoi tutorial, phase 5's gate (#210): its code typed into
+// the listener form by form, as a person follows it, and each thing the
+// tutorial says the screen does, checked on the screen as text. Systems,
+// the history viewer and export are phase 8's; in phase 5 the package is
+// made at the listener and entered with `in-package`.
 const hanoi = new Quokka(new Uint8Array(readFileSync(new URL("world.qi", www))));
 const screen5 = new Model();
 const settle5 = () => {
@@ -174,35 +176,129 @@ const settle5 = () => {
   }
   screen5.applyText(hanoi.take_messages());
 };
-const enter5 = (text) => {
-  const id = screen5.focus.id;
+const typeInto = (id, text, modifiers = []) => {
   screen5.nodes.get(id).props.text = text;
   hanoi.post_event(editEvent(id, text, text.length, text.length));
   hanoi.post_event(print([kw("key"), kw("target"), id, kw("key"), "Enter", kw("code"), "Enter",
-                          kw("modifiers"), [], kw("start"), text.length, kw("end"), text.length]));
+                          kw("modifiers"), modifiers.map(kw), kw("start"), text.length,
+                          kw("end"), text.length]));
   settle5();
 };
+const failGate = (what, shown) => {
+  console.error(`the tutorial: ${what}\n${shown}`);
+  process.exit(1);
+};
+const editors = () => [...screen5.nodes.values()].filter((n) => n.kind === "editor");
+// The listener's input: the last editor that is not the command line's.
+const listenerInput = () => editors().filter((n) => !same(n.props.keys, ["Enter", "Escape"])).at(-1);
+const commandLine = () => editors().find((n) => same(n.props.keys, ["Enter", "Escape"]));
+const enterForm = (text) => typeInto(listenerInput().id, text);
+// What the listener showed for TEXT: the line after its prompt and form.
+const answer = (text) => {
+  enterForm(text);
+  const lines = screen5.dump().split("\n");
+  const at = lines.lastIndexOf(`HANOI> [${text}]`);
+  return at < 0 ? null : lines[at + 1];
+};
+const tileNode = () => [...screen5.nodes.values()].find((n) => n.kind === "tile" && n.props.keys);
+const button = (label) => {
+  const find = (n) => n.kind === "button" && n.props.label === label ? n
+    : n.children.map(find).find(Boolean);
+  return find(tileNode());
+};
+const press = (key) => {
+  hanoi.post_event(print([kw("key"), kw("target"), tileNode().id, kw("key"), key,
+                          kw("code"), key, kw("modifiers"), []]));
+  settle5();
+};
+const click = (node) => {
+  hanoi.post_event(print([kw("click"), kw("target"), node.id]));
+  settle5();
+};
+// The pegs as the picture shows them, each disk's number worked out from
+// its width (the tutorial's half width is 10 + 34 × disk/n) and each peg's
+// disks listed top first: "4 | 1 2 | 3".
+const pegs = (n = 4) => {
+  const disks = [[], [], []];
+  const walk = (node) => {
+    if (node.kind === "presentation") {
+      const rect = node.children[0].props;
+      const disk = Math.round((rect.width / 2 - 10) * n / 34);
+      const peg = Math.round((rect.x + rect.width / 2 - 55) / 95);
+      disks[peg].push([rect.y, disk]);
+    } else node.children.forEach(walk);
+  };
+  walk(tileNode());
+  return disks.map((d) => d.sort((a, b) => a[0] - b[0]).map((x) => x[1]).join(" ")).join(" | ");
+};
+
 hanoi.start("%RUN-ENVIRONMENT");
 settle5();
-enter5(readFileSync(new URL("../tests/tutorials/tower-of-hanoi.lisp", import.meta.url), "utf8"));
-enter5("(open-viewer 'hanoi-viewer :disks 4)");
-const tile = screen5.focus;
-if (!tile || tile.kind !== "tile") {
-  console.error("the new tile should have the focus");
-  process.exit(1);
+// Sections 1 to 6: every form of the program, one entry each. The forms
+// are the tutorial's, kept in the test file a blank line apart.
+const program = readFileSync(new URL("../tests/tutorials/tower-of-hanoi.lisp", import.meta.url), "utf8")
+  .split(/\n\s*\n/).map((form) => form.trim()).filter((form) => form && !form.startsWith(";"));
+for (const form of program) enterForm(form);
+if (!screen5.dump().includes("HANOI> []")) failGate("the prompt should be HANOI>", screen5.dump());
+const checkAnswer = (text, wanted) => {
+  const got = answer(text);
+  if (got !== wanted) failGate(`${text} should have answered ${wanted}, not ${got}`, screen5.dump());
+  console.log(`HANOI> ${text}\n${got}`);
+};
+checkAnswer("(solve 3)", "((0 . 2) (0 . 1) (2 . 1) (0 . 2) (1 . 0) (1 . 2) (0 . 2))");
+checkAnswer("(length (solve 10))", "1023");
+checkAnswer("(car (last (positions 3)))", "#(NIL NIL (1 2 3))");
+checkAnswer("(macroexpand-1 '(define-viewer hanoi-viewer () ((disks :initform 4)) (:minimum-size 320 220)))",
+  "(PROGN (DEFCLASS HANOI-VIEWER (VIEWER) ((DISKS :INITFORM 4))) (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)))");
+// Section 7: the tile opens beside the listener, with the focus, at move 0.
+checkAnswer("(open-viewer 'hanoi-viewer :disks 4)", "#<HANOI-VIEWER Tower of Hanoi · move 0 of 15>");
+if (screen5.focus !== tileNode()) failGate("the new tile should have the focus", screen5.dump());
+const opened = screen5.dump(tileNode());
+if (!opened.startsWith("== Tower of Hanoi · move 0 of 15 == {-Back-} {Forward} {Zoom} {Split} {Close}")
+    || pegs() !== "1 2 3 4 |  | ") {
+  failGate("the puzzle should open at move 0 with Back not applying", `${opened}${pegs()}`);
 }
-for (let i = 0; i < 8; i++) {
-  hanoi.post_event(print([kw("key"), kw("target"), tile.id, kw("key"), "ArrowRight",
-                          kw("code"), "ArrowRight", kw("modifiers"), []]));
-  settle5();
+// Fifteen presses take every disk across; a sixteenth does nothing.
+for (let i = 0; i < 16; i++) press("ArrowRight");
+const solved = screen5.dump(tileNode());
+if (!solved.startsWith("== Tower of Hanoi · move 15 of 15 == {Back} {-Forward-}") || pegs() !== " |  | 1 2 3 4") {
+  failGate("fifteen moves should solve it, and Forward then not apply", `${solved}${pegs()}`);
 }
-const puzzle = screen5.dump(tile);
-console.log(puzzle);
-const wantPuzzle = `== Tower of Hanoi · move 8 of 15 == {Back} {Forward} {Zoom} {Split} {Close}
-<drawing 300x180: rectangle rectangle rectangle rectangle rectangle rectangle rectangle rectangle>
-`;
-if (puzzle !== wantPuzzle) {
-  console.error(`the puzzle should have read:\n${wantPuzzle}`);
-  process.exit(1);
+// Section 6: typing Step Forward says why it does not apply.
+typeInto(commandLine().id, "Step Forward");
+if (!screen5.dump().includes("Step Forward does not apply now: (< (CURRENT-STEP V) (LAST-STEP V)) is false.")) {
+  failGate("Step Forward at the last move should say why it does not apply", screen5.dump());
 }
-console.log("the Tower of Hanoi opened beside the listener and stepped to move 8");
+// Back seven times, by its button: move 8, the largest disk home.
+for (let i = 0; i < 7; i++) click(button("Back"));
+if (pegs() !== " | 1 2 3 | 4") failGate("move 8 should have three disks on the middle peg", pegs());
+// Zoom fills the screen and gives it back as it was.
+const before = screen5.dump();
+click(button("Zoom"));
+if (screen5.dump().includes("CL-USER>") || screen5.dump().includes("HANOI> [")) {
+  failGate("zoomed, the tile should fill the screen", screen5.dump());
+}
+click(button("Zoom"));
+if (screen5.dump() !== before) failGate("unzoomed, the screen should be as it was", screen5.dump());
+// Section 8: draw-disk changed in the listener; the tile redraws at once,
+// at the same step, the disks shaded by size.
+enterForm(`(defun draw-disk (stream disk n x level)
+  (let ((half-width (+ 10 (* 34 (/ disk n))))
+        (bottom (- 160 (* level 14))))
+    (with-output-as-presentation (stream disk 'disk)
+      (draw-rectangle* (- x half-width) (- bottom 12) (+ x half-width) bottom
+                       :ink (shade +teal+ (/ disk n))
+                       :corner-radius 3))))`);
+const inks = [];
+const collect = (node) => {
+  if (node.kind === "presentation") inks.push(node.children[0].props.ink.name);
+  node.children.forEach(collect);
+};
+collect(tileNode());
+if (!screen5.dump(tileNode()).startsWith("== Tower of Hanoi · move 8 of 15 ==") || pegs() !== " | 1 2 3 | 4"
+    || !same(inks.sort(), ["teal-100", "teal-25", "teal-50", "teal-75"])) {
+  failGate("draw-disk redefined should redraw the tile at move 8 with shaded disks",
+           `${screen5.dump(tileNode())}${pegs()} ${inks}`);
+}
+console.log(screen5.dump());
+console.log("the Tower of Hanoi tutorial ran as written, sections 1 to 8");

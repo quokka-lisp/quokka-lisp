@@ -75,7 +75,8 @@
                               :viewer viewer :frame frame
                               :properties (append (and (viewer-raw-keys viewer) (list :raw-keys t))
                                                   (and (eq (viewer-display-time viewer) :every-frame)
-                                                       (list :every-frame t))))))
+                                                       (list :every-frame t))
+                                                  (%minimum-size-property viewer)))))
     ;; The title is asked for when the frame is drawn, never here: a
     ;; viewer's title may read a slot its own `:after` method fills, and
     ;; that runs after this one (#207).
@@ -83,6 +84,16 @@
     (add-record tile root)
     (setf (slot-value viewer 'record) root
           (slot-value viewer 'tile) tile)))
+
+;;; The smallest a tile may be made, in logical pixels, as the page is to
+;;; keep it: the page gives the tile's element a minimum width and height,
+;;; so a split shrinks the tile beside it instead (#210). Dragging a border
+;;; is the window manager's, which will read the same property.
+(defun %minimum-size-property (viewer)
+  (multiple-value-bind (width height) (viewer-minimum-size viewer)
+    (if (or (plusp width) (plusp height))
+        (list :minimum-size (list width height))
+        nil)))
 
 ;;; Draw the tile's frame into STREAM: the window manager's drawing of a
 ;;; viewer's frame (`docs/design.md`, *Viewers, desktops and layout*). The
@@ -205,7 +216,9 @@
   kind target key code modifiers repeat text start end
   ;; A pointer event's place, button and `:down` or `:up`; a frame event's
   ;; seconds since the last (#148); a `:resize` event's size (#207).
-  x y button action seconds width height)
+  x y button action seconds width height
+  ;; The record a `:drop` brought, a presentation dragged (#210).
+  source)
 
 (defun event-position (event)
   (let ((code (event-code event)))
@@ -256,7 +269,9 @@
                              :action (of-type :action #'keywordp)
                              :seconds (of-type :seconds (lambda (n) (and (realp n) (>= n 0))))
                              :width (of-type :width (lambda (n) (and (realp n) (>= n 0))))
-                             :height (of-type :height (lambda (n) (and (realp n) (>= n 0)))))))
+                             :height (of-type :height (lambda (n) (and (realp n) (>= n 0))))
+                             :source (let ((id (getf plist :source)))
+                                       (if (integerp id) (find-record id) nil)))))
             nil))
     (error () nil)))
 
@@ -674,7 +689,7 @@
          (setf (editor-start fresh) (editor-start old)
                (editor-end fresh) (editor-end old))
          (set-editor-text fresh (editor-text fresh))))
-    (:container (%reconcile-children fresh old fresh))
+    ((:container :presentation) (%reconcile-children fresh old fresh))
     (t nil)))
 
 (defvar %record-sorts (make-hash-table :test 'eq))
@@ -685,6 +700,7 @@
         (setf (gethash class %record-sorts)
               (cond ((typep record 'text-record) :text)
                     ((typep record 'editor-record) :editor)
+                    ((typep record 'presentation-record) :presentation)
                     ((typep record 'container-record) :container)
                     (t :other))))))
 
@@ -730,55 +746,94 @@
     (dolist (name (nreverse changed))
       (%note-change record (list :set name)))))
 
+;;; Does RECORD say who it is, so that it can be found wherever it moved
+;;; to? A record with a key does, and so does a presentation: it stands for
+;;; its object, as a disk of the Tower of Hanoi stands for its number.
+(defun %identified-p (record)
+  (or (record-key record) (eq (%record-sort record) :presentation)))
+
 ;;; Can OLD stand for FRESH? Same class, and so the same kind, and the same
-;;; key. Asking each its kind as well, a generic function called on a dozen
-;;; classes in turn, cost more than the rest of the test (#169).
+;;; key; for a presentation with no key, the same type and an `eql` object,
+;;; as CLIM's `updating-output` compares its unique ids with `eql` unless
+;;; told otherwise. `equal` on the objects could walk a large structure, or
+;;; a circular one forever. Asking each its kind as well, a generic
+;;; function called on a dozen classes in turn, cost more than the rest of
+;;; the test (#169).
 (defun %same-record-p (old fresh)
   (and (eq (class-of old) (class-of fresh))
-       (equal (record-key old) (record-key fresh))))
+       (let ((key (record-key fresh)))
+         (if (or key (not (eq (%record-sort fresh) :presentation)))
+             ;; Most keys are nil, and `equal` is a call.
+             (let ((old-key (record-key old)))
+               (or (eq old-key key) (equal old-key key)))
+             (and (null (record-key old))
+                  (eq (%record-slot old 9 type) (%record-slot fresh 9 type))
+                  (let ((a (%record-slot old 8 object)) (b (%record-slot fresh 8 object)))
+                    (or (eq a b) (eql a b))))))))
 
 ;;; TARGET, which stays, is to hold the children FRESH was drawn with, where
 ;;; the page has OLD's (TARGET is OLD for a viewer's root, FRESH below it).
-;;; Each fresh child that matches an old one takes that one's identity and
-;;; its place; old ones nothing matched are removed, and the rest are put in
-;;; order, each change told to the page.
+;;; Each fresh child that matches an old one takes that one's identity;
+;;; old ones nothing matched are removed; and the fewest are moved to put
+;;; the rest in order, each change told to the page.
+;;;
+;;; A child that says who it is (`%identified-p`) is matched wherever it
+;;; was. The others are matched in order with old children of their own
+;;; kind, skipping the rest: a disk leaving the middle of a drawing then
+;;; leaves the pegs after it matched with themselves. Matching them by
+;;; their place among all the children, as this did first, shifted every
+;;; one after the disk onto a record of another kind, and they were all
+;;; taken away and sent again.
 (defun %reconcile-children (target old fresh)
   (let* ((olds (record-children old))
          (freshes (record-children fresh))
          (used nil)
+         ;; Where the next unidentified child begins looking, and its place.
+         (cursor olds)
+         (cursor-place 0)
          (pairs
-           ;; For each fresh child, the old one it will stand for, if any.
-           (let ((i 0))
-             (mapcar (lambda (child)
-                       (let ((match (if (record-key child)
-                                        (find-if (lambda (o) (and (not (member o used))
-                                                                  (%same-record-p o child)))
-                                                 olds)
-                                        (let ((o (nth i olds)))
-                                          (if (and o (not (member o used))
-                                                   (%same-record-p o child))
-                                              o
-                                              nil)))))
-                         (setq i (+ i 1))
-                         (when match (push match used))
-                         (cons match child)))
-                     freshes))))
+           ;; For each fresh child, `(match place . child)`: the old one it
+           ;; will stand for, if any, and that one's place among OLD's.
+           (mapcar (lambda (child)
+                     (multiple-value-bind (match place)
+                         (if (%identified-p child)
+                             (%find-identified child olds used 0)
+                             (multiple-value-bind (tail skipped)
+                                 (%find-in-order child cursor 0)
+                               (if tail
+                                   (let ((place (+ cursor-place skipped)))
+                                     (setq cursor (cdr tail)
+                                           cursor-place (+ place 1))
+                                     (values (car tail) place))
+                                   (values nil nil))))
+                       (when match (push match used))
+                       (list* match place child)))
+                   freshes)))
     ;; TARGET begins as the page has it: OLD's children.
     (%set-children target olds)
     ;; Each match: the fresh child takes the old one's identity and place.
-    (let ((wanted (mapcar (lambda (pair)
-                            (let ((match (car pair)) (child (cdr pair)))
-                              (if match
-                                  (let ((survivor (%reconcile match child)))
-                                    (%swap-in target match survivor)
-                                    survivor)
-                                  child)))
-                          pairs)))
+    (let* ((places (mapcar #'cadr pairs))
+           (wanted (mapcar (lambda (pair)
+                             (let ((match (car pair)) (child (cddr pair)))
+                               (if match
+                                   (let ((survivor (%reconcile match child)))
+                                     (%swap-in target match survivor (cadr pair))
+                                     survivor)
+                                   child)))
+                           pairs)))
       ;; Old children no fresh one matched go.
       (dolist (o olds)
-        (unless (member o used) (remove-record o)))
-      ;; Then put each in its place: one already there stays; one out of
-      ;; place, or new, is inserted there.
+        (unless (%member-eq o used) (remove-record o)))
+      ;; Survivors out of order are taken out, to go back in their places.
+      (let ((staying (%staying places)))
+        (do ((tail wanted (cdr tail))
+             (stays staying (cdr stays))
+             (pairs pairs (cdr pairs)))
+            ((endp tail))
+          (when (and (car (car pairs)) (not (car stays)))
+            (remove-record (car tail)))))
+      ;; Then put each in its place: one already there stays; one new, or
+      ;; taken out above, is inserted there.
       (let ((i 0))
         (dolist (child wanted)
           (let ((children (%record-children target)))
@@ -791,6 +846,85 @@
           (setq i (+ i 1)))))
     target))
 
+;;; The first of OLDS not yet USED that CHILD can stand for, and its place,
+;;; counting from PLACE.
+(defun %find-identified (child olds used place)
+  (cond ((endp olds) (values nil nil))
+        ((and (%same-record-p (car olds) child) (not (%member-eq (car olds) used)))
+         (values (car olds) place))
+        (t (%find-identified child (cdr olds) used (+ place 1)))))
+
+;;; The first tail of OLDS whose head CHILD can stand for, and how many it
+;;; passed over, counting from SKIPPED.
+(defun %find-in-order (child olds skipped)
+  (cond ((endp olds) (values nil nil))
+        ((%same-record-p (car olds) child) (values olds skipped))
+        (t (%find-in-order child (cdr olds) (+ skipped 1)))))
+
+;;; Which matched children can stay where they are. PLACES has, for each
+;;; fresh child in order, the place of the old child it matched, or nil for
+;;; a new one. The children that stay are a longest subsequence whose old
+;;; places rise from left to right, since those are already in the order
+;;; wanted; every other one moves. This is the *longest increasing
+;;; subsequence*, found by *patience sorting* (Knuth, TAOCP vol. 3, 5.1.4;
+;;; Vue 3 moves the children of a node by the same rule). Answers a list,
+;;; parallel to PLACES, true for each child that stays.
+;;;
+;;; Usually nothing moved and the places already rise, which is checked
+;;; first. Otherwise, `tails` holds, for each length a rising run has been
+;;; found to have, the index of the smallest place one of that length ends
+;;; in; each place either extends the longest run or improves the end of a
+;;; shorter one, found by binary search; and `before` links each place to
+;;; the one ahead of it in its run, so the longest is read back from its
+;;; end.
+(defun %staying (places)
+  (if (%rising-p places -1)
+      places
+      ;; Plain vectors and a count: `coerce` and `make-array` with keywords
+      ;; cost more than the search (#169).
+      (let* ((count (length places))
+             (place (make-array count))
+             (before (make-array count))
+             (tails (make-array count))
+             (found 0)
+             (chain nil)
+             (stay nil))
+        (let ((i 0))
+          (dolist (p places)
+            (setf (aref place i) p (aref before i) nil)
+            (setq i (+ i 1))))
+        (dotimes (i count)
+          (let ((p (aref place i)))
+            (when p
+              (let ((low 0) (high found))
+                (do () ((>= low high))
+                  ;; `%quotient`, the machine's division: `ash` and
+                  ;; `floor` take the general integer path, forty times
+                  ;; dearer, and both operands here are positive.
+                  (let ((middle (%quotient (+ low high) 2)))
+                    (if (< (aref place (aref tails middle)) p)
+                        (setq low (+ middle 1))
+                        (setq high middle))))
+                (when (> low 0) (setf (aref before i) (aref tails (- low 1))))
+                (setf (aref tails low) i)
+                (when (= low found) (setq found (+ found 1)))))))
+        ;; The longest run, read back from its end, comes out in order.
+        (do ((i (aref tails (- found 1)) (aref before i)))
+            ((null i))
+          (push i chain))
+        (dotimes (i count)
+          (if (and chain (= i (car chain)))
+              (progn (push t stay) (pop chain))
+              (push nil stay)))
+        (nreverse stay))))
+
+;;; Do the places in PLACES that are not nil rise, all of them above LAST?
+(defun %rising-p (places last)
+  (cond ((endp places) t)
+        ((null (car places)) (%rising-p (cdr places) last))
+        ((> (car places) last) (%rising-p (cdr places) (car places)))
+        (t nil)))
+
 ;;; Make RECORDS the children of TARGET, quietly: this is what the page has.
 ;;; TARGET's own vector is reused; RECORDS is a list made before.
 (defun %set-children (target records)
@@ -801,11 +935,10 @@
       (setf (record-parent record) target))
     children))
 
-;;; SURVIVOR in OLD's place among TARGET's children, quietly: the page sees
-;;; one record by one number.
-(defun %swap-in (target old survivor)
-  (let* ((children (%record-children target))
-         (at (position old children)))
+;;; SURVIVOR in OLD's place among TARGET's children, AT, quietly: the page
+;;; sees one record by one number.
+(defun %swap-in (target old survivor at)
+  (let ((children (%record-children target)))
     (when (record-parent survivor)
       (unless (eq (record-parent survivor) target) (%detach survivor)))
     (when at (setf (aref children at) survivor))
@@ -844,6 +977,7 @@
       (%close-completion-unless-in target))
     (case kind
       (:click (return-from %dispatch-event (%click target)))
+      (:drop (return-from %dispatch-event (%drop target event)))
       (:resize (return-from %dispatch-event (%note-size target event))))
     (when (and (eq kind :pointer)
                (or (%completion-pointer event) (%platform-pointer event viewer)))

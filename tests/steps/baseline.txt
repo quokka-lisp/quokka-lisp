@@ -36,5 +36,5 @@ vector-push-extend 10446
 extend-text-40 2832
 record-accessor 27
 draw-rectangle 3387
-redisplay-picture 103981
+redisplay-picture 102450
 redisplay-frame 4451

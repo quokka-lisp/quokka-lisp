@@ -157,6 +157,21 @@ editor in it keeps its cursor; one matched by key in another place is moved
 by taking it away and adding it again, so its node is made anew (a `:move`
 message could keep it, and is left until a viewer needs it).
 
+**Records that say who they are are found wherever they moved** (#210,
+phase 5's gate). A record with a key does, and so does a presentation with
+none: it stands for its type and its object, compared with `eql`, as CLIM's
+`updating-output` compares unique ids. The rest are matched in order with old
+records of their own class, skipping the others, where matching first went
+by place among all the children: a disk leaving the middle of the Tower of
+Hanoi's drawing shifted every record after it onto one of another kind, and
+the pegs were all taken away and sent again. Of the matched records, those
+whose old places still rise from left to right stay where they are, and only
+the others are moved: the *longest increasing subsequence* of the old
+places, found by patience sorting, the rule Vue 3 uses to move a node's
+children. After one move of the puzzle the page is told about one disk and
+the one record that must move so that the drawing, which the page paints in
+document order, stays in order.
+
 **The fresh record survives** (#157, decided 28 Nov 2026, built at the
 start of phase 5 step E). When a fresh record matches an old one, the fresh
 one stays in the tree and takes the old one's identity; the page knows

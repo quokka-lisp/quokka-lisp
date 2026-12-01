@@ -159,6 +159,7 @@
 - [The system reads its own source](part-13-presentations/115-the-system-reads-its-own-source.md)
 - [Help while you type](part-13-presentations/116-help-while-you-type.md)
 - [The second look](part-13-presentations/117-the-second-look.md)
+- [The tutorial as a test](part-13-presentations/118-the-tutorial-as-a-test.md)
 
 # Looking ahead
 

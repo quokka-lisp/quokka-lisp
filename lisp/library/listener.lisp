@@ -348,7 +348,8 @@
 ;;; In the command loop, once the form's thread is done.
 (defun %entry-finished (listener entry package then)
   (let ((stream (%listener-stream listener))
-        (output (listener-entry-output entry)))
+        (output (listener-entry-output entry))
+        (before (listener-package listener)))
     (setf (listener-package listener) package)
     ;; The form at the bottom is read in the package this one left.
     (let ((input (%input-entry listener)))
@@ -361,7 +362,87 @@
     (when (and output (null (record-children output)))
       (remove-record output)
       (setf (listener-entry-output entry) nil))
+    ;; Keeping the transcript must never stop the listener.
+    (handler-case (%journal-transcript listener entry before package)
+      (error (condition)
+        (format *error-output* "~&; the listener journal did not keep this entry: ~A~%"
+                (%condition-text condition))))
     (funcall then)))
+
+;;; ------------------------------------------------------------------------
+;;; The transcript journal (#210)
+;;;
+;;; Reload the tab and the listener is as it was (phase 5's gate). A
+;;; snapshot keeps the listener whole, but the page takes one only after
+;;; the world has been idle a moment, and the definitions journal brings
+;;; back what a form defined, not what the listener showed. So each entry
+;;; the environment's listener finishes goes to a third journal, as text:
+;;; the package it ran in and the one it left, its form, what it printed,
+;;; and its values as printed. Replay puts such an entry back above the
+;;; form waiting at the bottom and evaluates nothing: what the form did
+;;; that lasts is in the other two journals already, and doing it again
+;;; would do it twice. Its values come back as text, not presentations,
+;;; since the objects are gone; the text is what the person saw.
+
+(defun %journal-transcript (listener entry before after)
+  (when (eq listener *listener*)
+    (%write-journal "listener"
+                    (with-standard-io-syntax
+                      (let ((*print-readably* nil))
+                        (prin1-to-string
+                         (list (and before (package-name before))
+                               (and after (package-name after))
+                               (listener-entry-ran entry)
+                               (%records-text (listener-entry-output entry))
+                               (%records-text (listener-entry-values entry)))))))))
+
+;;; The characters a record and everything in it show, in order; nil for
+;;; no record. A line typed at a reader (the debugger's `0] `) is an editor
+;;; in the output, and counts as the line it holds.
+(defun %records-text (record)
+  (if record
+      (with-output-to-string (out)
+        (labels ((walk (r)
+                   (cond ((typep r 'text-record) (write-string (record-text r) out))
+                         ((typep r 'editor-record)
+                          (write-string (editor-text r) out)
+                          (terpri out))
+                         ((typep r 'container-record)
+                          (dolist (child (record-children r)) (walk child))))))
+          (walk record)))
+      nil))
+
+;;; An entry the transcript journal kept, put back above the form waiting
+;;; at the bottom as it was shown: the prompt in BEFORE, the form TEXT, what
+;;; it printed, its values; and the listener left in AFTER, as it was.
+(defun %restore-entry (listener before after text output values)
+  (let ((input (%input-entry listener))
+        (style (make-text-style :fixed nil nil)))
+    (setf (listener-package listener) (or (and before (find-package before))
+                                          (listener-package listener)))
+    (let ((entry (%new-entry-before listener input (or text ""))))
+      (setf (listener-entry-ran entry) text)
+      (when (and output (plusp (length output)))
+        (let ((block (make-block-record :bar t :style style)))
+          (write-string output (make-record-stream block))
+          (add-record (listener-entry-block entry) block)
+          (setf (listener-entry-output entry) block)))
+      (when (and values (plusp (length values)))
+        (let ((block (make-block-record :style style)))
+          (write-string values (make-record-stream block))
+          (add-record (listener-entry-block entry) block)
+          (setf (listener-entry-values entry) block))))
+    ;; The form at the bottom is read, and prompted for, in the package the
+    ;; last entry left.
+    (let ((package (or (and after (find-package after)) (listener-package listener))))
+      (setf (listener-package listener) package)
+      (setf (editor-package (listener-entry-editor input)) package)
+      (let ((prompt (listener-entry-prompt input)))
+        (clear-records prompt)
+        (let ((*package* package))
+          (listener-prompt listener (make-record-stream prompt)))))
+    (focus-record (listener-entry-editor input))
+    listener))
 
 ;;; The forms of TEXT, one after another, as SBCL's REPL takes a line. In
 ;;; the form's thread.

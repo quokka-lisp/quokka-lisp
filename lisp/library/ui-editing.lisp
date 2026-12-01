@@ -703,3 +703,41 @@
                         ((null r) nil)
                       (when (eq r (completion-state-record state)) (return t)))))
       (%close-completion))))
+
+;;; ------------------------------------------------------------------------
+;;; A presentation dragged into an editor (#210)
+;;;
+;;; The tutorial's `(solve 3)` prints a list, and the list is a
+;;; presentation: dragged into an editor, it is written into the text where
+;;; it is dropped, as `prin1` writes it in the editor's package, so that it
+;;; reads back as the same list. The page sends `(:drop :target editor
+;;; :source record :start place)`, the place in characters. An object that
+;;; has no readable printing comes out as `#<...>`, which the person sees
+;;; and the reader would refuse; refusing the drop would hide why. CLIM
+;;; finds what a drop does through drag-and-drop translators, one for each
+;;; pair of presentation types; here an editor is the only target, and this
+;;; is its rule. A presentation inside a drawing cannot be dragged yet: the
+;;; browser drags only HTML elements, and a drawing is SVG.
+
+(defun %drop (editor event)
+  (let ((presentation (and (event-source event) (%presentation-around (event-source event)))))
+    (if (and presentation (typep editor 'editor-record))
+        (let* ((text (editor-text editor))
+               (at (min (or (event-start event) (editor-start editor) (length text))
+                        (length text)))
+               (printed (let ((*package* (or (editor-package editor) *package*)))
+                          (prin1-to-string (presentation-object presentation)))))
+          (replace-editor-text editor at at (%spaced printed text at))
+          (focus-record editor)
+          t)
+        nil)))
+
+;;; PRINTED, to go into TEXT at AT, with a space on either side where it
+;;; would otherwise run into a token: `(length` and `)` around a dropped
+;;; list give `(length (1 2))`.
+(defun %spaced (printed text at)
+  (flet ((joins (c) (not (or (member c '(#\Space #\Tab #\Newline #\( #\) #\' #\`))))))
+    (concatenate 'string
+                 (if (and (> at 0) (joins (char text (- at 1)))) " " "")
+                 printed
+                 (if (and (< at (length text)) (joins (char text at))) " " ""))))

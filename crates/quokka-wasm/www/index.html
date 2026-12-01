@@ -160,8 +160,9 @@
       //
       // A world saves itself (docs/design.md, *Saving and coming back*;
       // #209): the page keeps each world in the Origin Private File System,
-      // as a snapshot and two journals. The world writes journal entries as
-      // it installs definitions and runs store transactions, and the page
+      // as a snapshot and three journals. The world writes journal entries
+      // as it installs definitions, runs store transactions and finishes a
+      // listener entry, and the page
       // appends them at once; when the world has been idle a moment the page
       // takes a snapshot, loads it back to check it, makes it the current
       // one, and only then trims the journals: a checkpoint. Opening a world
@@ -183,9 +184,10 @@
       //
       // worlds/<id>/meta.json        {name, current: "a" | "b", opened, size}
       // worlds/<id>/snapshot-a.qi, snapshot-b.qi   the current one and the last
-      // worlds/<id>/definitions.journal, data.journal   entries since the
-      //                                 current snapshot, each its length, a
-      //                                 colon and itself (`%journal-entries`)
+      // worlds/<id>/definitions.journal, data.journal, listener.journal
+      //                                 entries since the current snapshot,
+      //                                 each its length, a colon and itself
+      //                                 (`%journal-entries`)
 
       // A form in the address runs in a new world kept nowhere, so the page
       // does not open storage for it. Headless Chrome's virtual time does not
@@ -234,8 +236,7 @@
         const id = `w${Date.now()}`;
         const dir = await root.getDirectoryHandle(id, { create: true });
         await write(dir, "snapshot-a.qi", bytes);
-        await write(dir, "definitions.journal", "");
-        await write(dir, "data.journal", "");
+        for (const kind of JOURNALS) await write(dir, `${kind}.journal`, "");
         const meta = { name, current: "a", opened: Date.now(), size: bytes.length };
         await write(dir, "meta.json", JSON.stringify(meta));
         return { id, dir, meta };
@@ -316,7 +317,18 @@
 
       let vm = null;
       let world = null;        // the stored world open now, or null for one kept nowhere
-      let journal = { definitions: [], data: [] };   // encoded entries since the snapshot
+      // The journals a world keeps (`journals.lisp`): definitions installed,
+      // store transactions, and what the listener showed (#209, #210).
+      const JOURNALS = ["definitions", "data", "listener"];
+      const noJournal = () => Object.fromEntries(JOURNALS.map((kind) => [kind, []]));
+      let journal = noJournal();   // encoded entries since the snapshot, by kind
+      // Write the journals as they are now, after anything written before.
+      const writeJournals = (dir) => {
+        const kept = JOURNALS.map((kind) => [kind, journal[kind].join("")]);
+        return async () => {
+          for (const [kind, text] of kept) await write(dir, `${kind}.journal`, text);
+        };
+      };
       let dirty = false;       // changed since the last snapshot?
 
       // Take the entries the world wrote and append them to the stored
@@ -325,7 +337,7 @@
       function keepJournals() {
         if (!vm) return;
         let changed = false;
-        for (const kind of ["definitions", "data"]) {
+        for (const kind of JOURNALS) {
           const text = vm.take_journal(kind);
           if (text) {
             journal[kind].push(text);
@@ -334,14 +346,7 @@
         }
         if (changed) {
           dirty = true;
-          if (world) {
-            const kept = { definitions: journal.definitions.join(""), data: journal.data.join("") };
-            const dir = world.dir;
-            journalWrite = journalWrite.then(async () => {
-              await write(dir, "definitions.journal", kept.definitions);
-              await write(dir, "data.journal", kept.data);
-            });
-          }
+          if (world) journalWrite = journalWrite.then(writeJournals(world.dir));
         }
       }
 
@@ -363,7 +368,7 @@
         checkpointing = true;
         try {
           keepJournals();
-          const cut = { definitions: journal.definitions.length, data: journal.data.length };
+          const cut = Object.fromEntries(JOURNALS.map((kind) => [kind, journal[kind].length]));
           const bytes = vm.save();
           dirty = false;
           new Quokka(bytes);   // loads and verifies the heap, or throws
@@ -372,10 +377,8 @@
           await write(world.dir, `snapshot-${next}.qi`, bytes);
           world.meta = { ...world.meta, current: next, size: bytes.length };
           await write(world.dir, "meta.json", JSON.stringify(world.meta));
-          for (const kind of ["definitions", "data"]) journal[kind] = journal[kind].slice(cut[kind]);
-          const kept = { definitions: journal.definitions.join(""), data: journal.data.join("") };
-          await write(world.dir, "definitions.journal", kept.definitions);
-          await write(world.dir, "data.journal", kept.data);
+          for (const kind of JOURNALS) journal[kind] = journal[kind].slice(cut[kind]);
+          await writeJournals(world.dir)();
         } catch (error) {
           console.error("the checkpoint failed; the last one stands", error);
           dirty = true;
@@ -395,12 +398,13 @@
           return startPage(`${stored.meta.name} cannot be opened by this Quokka: ${error}`);
         }
         world = stored;
-        journal = {
-          definitions: [(await readText(stored.dir, "definitions.journal")) ?? ""].filter(Boolean),
-          data: [(await readText(stored.dir, "data.journal")) ?? ""].filter(Boolean),
-        };
-        machine.set_journal("definitions", journal.definitions.join(""));
-        machine.set_journal("data", journal.data.join(""));
+        journal = noJournal();
+        for (const kind of JOURNALS) {
+          // A world kept before the listener journal has no file for it.
+          const text = (await readText(stored.dir, `${kind}.journal`)) ?? "";
+          if (text) journal[kind].push(text);
+          machine.set_journal(kind, text);
+        }
         world.meta = { ...world.meta, opened: Date.now() };
         await write(world.dir, "meta.json", JSON.stringify(world.meta));
         try { localStorage.setItem("quokka.world", world.id); } catch {}

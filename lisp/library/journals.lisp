@@ -5,9 +5,11 @@
 ;;;; from time to time, and between snapshots the world writes two journals
 ;;;; in the host's storage: the **definitions journal**, every definition
 ;;;; the person installs at the listener, and the **data journal**, every
-;;;; transaction of a journalled store (`stores.lisp`). Opening a world loads
-;;;; its last snapshot and replays both, so a crash loses at most the form
-;;;; being typed. This is *system prevalence*, Prevayler's name for it, and
+;;;; transaction of a journalled store (`stores.lisp`). A third, the
+;;;; **listener journal**, keeps what the listener showed, as text, and is
+;;;; only ever shown again (`%journal-transcript` in `listener.lisp`, #210).
+;;;; Opening a world loads its last snapshot and replays all three, so a
+;;;; crash loses at most the form being typed. This is *system prevalence*, Prevayler's name for it, and
 ;;;; Smalltalk's changes file is the same idea for source.
 ;;;;
 ;;;; Each entry carries a sequence number, one counter for both journals,
@@ -77,7 +79,9 @@
   (let ((entries (sort (append (mapcar (lambda (e) (cons :definition e))
                                        (%journal-entries-of "definitions"))
                                (mapcar (lambda (e) (cons :data e))
-                                       (%journal-entries-of "data")))
+                                       (%journal-entries-of "data"))
+                               (mapcar (lambda (e) (cons :transcript e))
+                                       (%journal-entries-of "listener")))
                        #'< :key #'cadr))
         (replayed 0))
     (dolist (entry entries replayed)
@@ -86,9 +90,10 @@
         (when (> sequence %journal-sequence)
           (handler-case
               (progn
-                (if (eq (car entry) :definition)
-                    (%replay-definition payload)
-                    (replay-data-journal (list payload)))
+                (case (car entry)
+                  (:definition (%replay-definition payload))
+                  (:transcript (%replay-transcript payload))
+                  (t (replay-data-journal (list payload))))
                 (setq replayed (+ replayed 1)))
             (error (condition)
               (format *error-output* "~&; the journal's entry ~D was not replayed: ~A~%"
@@ -103,3 +108,15 @@
     (let ((*package* (or package *package*))
           (%journalling-definitions nil))
       (load (make-string-input-stream (subseq payload (+ newline 1)))))))
+
+;;; A listener entry from the listener journal, shown again in the
+;;; environment's listener: five strings, or nil where there was nothing,
+;;; read with the standard syntax and no `#.`.
+(defun %replay-transcript (payload)
+  (let ((fields (with-standard-io-syntax
+                  (let ((*read-eval* nil)) (read-from-string payload)))))
+    (unless (and (%proper-list-p fields) (= (length fields) 5)
+                 (every (lambda (f) (or (null f) (stringp f))) fields))
+      (error "not a listener entry: ~S" payload))
+    (when *listener*
+      (apply #'%restore-entry *listener* fields))))

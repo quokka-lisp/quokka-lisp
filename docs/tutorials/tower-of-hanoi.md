@@ -1,11 +1,13 @@
 # Tutorial: the Tower of Hanoi
 
-> *An imagined tutorial.* Quokka's environment is designed but not built
-> (`docs/design.md`, *Environment and UI*; the book's *The environment, on
-> paper*). This tutorial pretends it exists, to find out what writing a small
-> graphical program would feel like. Every name from `quokka-ui` below is a
-> proposal, and the decisions it led to are in `docs/design.md`, *Drawing,
-> commands and redisplay*. The Common Lisp is real.
+> *Phase 5's gate* (#210). This tutorial was written before the
+> environment existed, to find out what writing a small graphical program
+> should feel like, and it is now a test: `scripts/smoke-wasm.mjs` types its
+> code into the listener form by form and checks each screen it describes.
+> Three things in it belong to phase 8, the environment proper: systems (*New
+> System*, and *Add a definition* in the browser), the history viewer, and
+> export. Until then, type the program into the listener, starting with the
+> `defpackage` and then `(in-package :hanoi)`.
 
 In this tutorial you will write a program that solves the Tower of Hanoi and
 shows the solution in a tile of its own, one move at a time, with a *Back*
@@ -40,7 +42,9 @@ say what the package uses and what it offers to others:
 ```
 
 Press Cmd-Enter. The definition is installed, the listener's prompt changes
-to `HANOI> `, and you are ready to write the first function.
+to `HANOI> `, and you are ready to write the first function. (Until systems
+arrive, type the `defpackage` into the listener and then `(in-package
+:hanoi)`; the prompt changes after the second.)
 
 ## 2. Solving it in the listener
 
@@ -136,17 +140,19 @@ viewer, with slots like any `defclass`:
 ```
 
 `:minimum-size` matters because tiles share the screen. When the window
-manager splits a tile or you drag a border, it will not make this one
-smaller than 320 by 220, so the pegs never get squashed.
+manager splits a tile beside this one, it will not make this one smaller
+than 320 by 220, so the pegs never get squashed.
 
 `define-viewer` is a small convenience and nothing more. Ask the listener
 what it means:
 
 ```
 HANOI> (macroexpand-1 '(define-viewer hanoi-viewer () ((disks :initform 4)) (:minimum-size 320 220)))
-(PROGN (DEFCLASS HANOI-VIEWER (VIEWER) ((DISKS :INITFORM 4)))
-       (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)))
+(PROGN (DEFCLASS HANOI-VIEWER (VIEWER) ((DISKS :INITFORM 4))) (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)))
 ```
+
+Quokka prints it on one line, since it has no pretty printer yet to break
+it where the parts begin.
 
 A viewer is a class whose superclass is `viewer`, and each option is a
 method on one of the functions the window manager calls. Anything you can
@@ -288,9 +294,10 @@ size, and press Cmd-Enter.
 ```
 
 The tile redraws at once, at the same step, with the same disks in the same
-places. Quokka knows which function drew which part of the screen, so when
-you install a new `draw-disk` it redraws the viewers it drew. Nothing was
-restarted, and the viewer object, with its step, is the one you had.
+places. After every form the listener runs, as after every command, Quokka
+redraws the visible viewers, and this time `display-viewer` calls the new
+`draw-disk`. Nothing was restarted, and the viewer object, with its step, is
+the one you had.
 
 ![The new draw-disk in the editor, and the viewer redrawn with shaded disks](../../book/src/mockups/png/11-tower-of-hanoi-4.png)
 

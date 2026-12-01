@@ -89,7 +89,7 @@ $ quokka build world.qi
 world.qi: 2410904 bytes, 301313 words, sequence 1
 
 $ quokka world.qi
-Quokka 0.0.0 — phase 4 · Renderer and live text
+Quokka 0.0.0 — phase 5 · Presentations and commands
 world.qi: 317704 words, sequence 1 · compiled · tier 1
 :save FILE saves this world · Ctrl-D leaves
 quokka> (defun hello () :saved-in-the-world)
@@ -233,8 +233,11 @@ form that will not end, and **Save world** downloads the world as an image
 **A world in the browser keeps itself** (#209): the page stores worlds in
 the browser's Origin Private File System, and reloading the tab opens the
 world you had, with its listener as it was. The world journals each
-definition you install and each transaction of a journalled store, and the
-page takes a checked snapshot whenever the world has been idle a moment.
+definition you install, each transaction of a journalled store and each
+entry the listener finishes (as text, shown again and never re-run, #210),
+and the page takes a checked snapshot whenever the world has been idle a
+moment. A presentation the listener shows can be dragged into an editor,
+which writes the object there as it prints.
 **Worlds** in the bar opens the start page: your worlds with their sizes,
 New, Upload, and for each Open, Download and Delete. **Download** saves the
 open world as a `.qi` file. A form after `#` in the address always runs in a
@@ -268,8 +271,10 @@ into the listener and entered, in the environment:
 `http://localhost:8080/#(+ 1 2)`. Two scripts check the result of those
 three commands, and CI runs both: `node scripts/smoke-wasm.mjs` loads the
 bundle in Node, has a world answer, and drives the environment through the
-renderer's model, comparing its text dump of the screen, the Tower of Hanoi
-tutorial's code included; and
+renderer's model, comparing its text dump of the screen; it walks the Tower
+of Hanoi tutorial in order (phase 5's gate, #210), typing
+`tests/tutorials/tower-of-hanoi.lisp` form by form (keep a blank line
+between forms there) and checking each screen the tutorial describes; and
 `scripts/smoke-browser.sh` opens both pages in a headless Chrome and looks
 for the answer in each. A browser keeps old copies of the page's scripts;
 `python3 -m http.server` sends no caching headers, so reload without the
@@ -359,7 +364,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3053 :REPLACED 2189)`, and the numbers
+- Every rebuild reports `(:FORMS 3065 :REPLACED 2201)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its

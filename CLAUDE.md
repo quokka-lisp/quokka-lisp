@@ -778,6 +778,8 @@ phase 3 is complete** (#123): `crates/quokka/tests/gate.rs` builds a world
 with the `quokka` binary and types sessions at it — a function fixed from
 inside its error and its frame retried, in the main thread and in a thread
 the main thread joins. `quokka_vm::PHASE` says phase 3. Worker worlds are #132.
+**Phase 5, presentations and commands, is complete** (#199; gate met 2 Dec
+2026, #210; book Part XIII, chapters 101–118).
 **Phase 4, the renderer and live text, is complete** (#134; gate met 27 Nov
 2026, #142; the design and its thirteen decisions are `docs/display.md`; book
 Part XII, chapters 94–100). Gate: edit and evaluate a form in the browser. **Step B, Gray streams, is done**
@@ -1325,6 +1327,27 @@ the flush finds a child from the end (`%child-place`); `revappend` tests
 `consp` and calls `endp` only at the end. A key at Hanoi 12.1 → 8.3 ms
 natively (205,000 steps), ~14 ms in wasm; a listener form ~13 ms.
 Rebuild `(:FORMS 3053 :REPLACED 2189)`.
+**Phase 5's gate is met (2 Dec 2026, step I, #210), and phase 5 is
+complete** (#199; book chapter 118). `scripts/smoke-wasm.mjs` types
+`tests/tutorials/tower-of-hanoi.lisp` into the listener **form by form,
+split at blank lines** (keep one blank line between forms there, none
+inside one) and checks each screen the tutorial describes; systems, the
+history viewer and export are phase 8's, and the tutorial says so.
+**Reconciliation**: a record with a key, or a presentation (its type and an
+`eql` object), is matched wherever it moved (`%identified-p`,
+`%find-identified`); the rest in order with old ones of their class
+(`%find-in-order`); the matched records whose old places rise stay, the
+others move (`%staying`, the longest increasing subsequence). **Use
+`%quotient`, not `ash` or `floor`, for fixnum halving on a hot path**:
+`ash` has no fixnum fast path (40 µs a call). A tile carries
+`:minimum-size`, which the page makes `min-width`/`min-height`. A
+presentation dragged onto an editor: `(:drop :target :source :start)`,
+`%drop` in `ui-editing.lisp` writes `prin1` of its object there (HTML
+presentations only; SVG cannot be dragged). **The listener journal**, a
+third kind (`"listener"`; the page's `JOURNALS`): each finished entry of
+`*listener*` as five strings (`%journal-transcript`), shown again on replay
+by `%restore-entry` and never evaluated. `quokka_vm::PHASE` says phase 5.
+Rebuild `(:FORMS 3065 :REPLACED 2201)`.
 Phase 2's scope was
 **all of tier 1** (Carsten's call): the phase ends when tier 1 is complete and
 measured *and* the compiled compiler reproduces itself byte for byte. The

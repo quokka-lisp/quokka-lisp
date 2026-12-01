@@ -48,9 +48,10 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The phase this build implements, for the banner.
 ///
-/// Phase 4's gate, editing and evaluating a form in the browser, passes
-/// (#142); phase 3 is complete (#133).
-pub const PHASE: &str = "4 · Renderer and live text";
+/// Phase 5's gate, the Tower of Hanoi tutorial run as written and a
+/// reloaded tab that keeps its listener, passes (#210); phase 4 is complete
+/// (#142).
+pub const PHASE: &str = "5 · Presentations and commands";
 
 #[cfg(test)]
 #[path = "unit/lib.rs"]

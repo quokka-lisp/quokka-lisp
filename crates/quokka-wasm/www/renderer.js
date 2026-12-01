@@ -697,6 +697,13 @@ export class View {
         // (`:raw-keys`) each as it goes down and up, unless an editor in it
         // has the focus, whose own keys are its key table's (#148, #206).
         element.tabIndex = -1;
+        // The viewer's minimum size (`:minimum-size`, logical pixels, which
+        // are CSS pixels): a split then shrinks the tile beside it.
+        const least = node.props["minimum-size"];
+        if (Array.isArray(least) && least.length === 2) {
+          element.style.minWidth = `${least[0]}px`;
+          element.style.minHeight = `${least[1]}px`;
+        }
         const key = (kind) => (event) => {
           if (event.target.closest("textarea")) return;
           if (node.props["raw-keys"]) {
@@ -740,9 +747,20 @@ export class View {
         }
         break;
       case "presentation":
-        element = this.inPicture(node)
-          ? document.createElementNS(SVG, "g")
-          : document.createElement("span");
+        if (this.inPicture(node)) {
+          element = document.createElementNS(SVG, "g");
+        } else {
+          // Dragged into an editor, the world writes its object there
+          // (#210). The browser drags HTML elements only, so a
+          // presentation in a drawing is not draggable yet.
+          element = document.createElement("span");
+          element.draggable = true;
+          element.addEventListener("dragstart", (event) => {
+            event.stopPropagation();
+            event.dataTransfer.setData(DRAGGED, String(node.id));
+            event.dataTransfer.effectAllowed = "copy";
+          });
+        }
         break;
       case "block":
         element = document.createElement("div");
@@ -796,6 +814,22 @@ export class View {
         event.preventDefault();
         this.post(keyEvent(node.id, event, area));
       }
+    });
+    // A presentation dropped here goes in at the caret, written by the
+    // world, which alone has the object.
+    area.addEventListener("dragover", (event) => {
+      if (event.dataTransfer.types.includes(DRAGGED)) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }
+    });
+    area.addEventListener("drop", (event) => {
+      const id = Number(event.dataTransfer.getData(DRAGGED));
+      if (!id) return;
+      event.preventDefault();
+      area.focus();
+      this.post(print([kw("drop"), kw("target"), node.id, kw("source"), id,
+                       kw("start"), toCharacters(area.value, area.selectionStart)]));
     });
     if (node.props.syntax) this.lispEditor(node, area);
     queueMicrotask(() => this.fit(area));
@@ -1111,6 +1145,8 @@ export class View {
 }
 
 const SVG = "http://www.w3.org/2000/svg";
+// The type a dragged presentation's number travels under.
+const DRAGGED = "application/x-quokka-presentation";
 const SHAPES = {
   rectangle: "rect", ellipse: "ellipse", line: "line", polyline: "polyline",
   polygon: "polygon", text: "text",
