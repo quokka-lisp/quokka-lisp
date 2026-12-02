@@ -1076,7 +1076,9 @@
   (when (and (eq (class-of class) (gethash 'standard-class %class-table))
              (null (%class-default-initargs class))
              (%plain-initialization-p class)
-             (%plain-slot-class-p class))
+             ;; It writes every slot, and finds which are unbound, without
+             ;; the protocol.
+             (%slot-class-plain-for-p class 6))
     (let* ((wrapper (%class-wrapper class))
            (count (length (%wrapper-slot-names wrapper)))
            (initargs (%make-vector count nil))
@@ -1194,12 +1196,19 @@
         ((eq name (aref names i)) i)
         (t (%name-index name names (+ i 1) count))))
 
-;;; OBJECT's effective slot named NAME, or nil.
+;;; OBJECT's effective slot named NAME, or nil. The path of every access
+;;; through the slot protocol, so a loop and not `find` with `:key`, which
+;;; parses its keywords on every call (#227).
 (defun %find-slot (object name)
   (if (%instance-wrapper object)
       (progn (%ensure-current-instance object)
-             (find name (%class-slots (class-of object)) :key #'%slot-definition-name))
+             (%slot-named name (%class-slots (class-of object))))
       nil))
+
+(defun %slot-named (name slots)
+  (cond ((null slots) nil)
+        ((eq (%slot-definition-name (car slots)) name) (car slots))
+        (t (%slot-named name (cdr slots)))))
 
 ;;; An instance made before its class was redefined with other slots, or
 ;;; made obsolete, still has the old wrapper and a slot vector laid out by
@@ -1226,6 +1235,14 @@
 ;;; A class that is not finalized just now (a superclass was redefined to
 ;;; one not defined yet) still has the wrapper and slots it was last
 ;;; finalized with, and the instance is brought up to that.
+;;;
+;;; While the update runs, `%updating-instance` is the instance. Its writes
+;;; are the system's, made because a class changed, and a metaclass that
+;;; watches writes (a store's, #212) can tell them from the program's: the
+;;; same update happens again wherever the same class meets the same
+;;; instance, so there is nothing to record.
+(defvar %updating-instance nil)
+
 (defun %ensure-current-instance (instance)
   (let* ((wrapper (%instance-wrapper instance))
          (class (%wrapper-class wrapper))
@@ -1254,8 +1271,9 @@
         (%set-instance-slots instance new-slots)
         (%set-instance-wrapper instance current)
         (unwind-protect
-             (progn (update-instance-for-redefined-class instance added discarded plist)
-                    (setq done t))
+             (let ((%updating-instance instance))
+               (update-instance-for-redefined-class instance added discarded plist)
+               (setq done t))
           (unless done
             (%set-instance-slots instance old-slots)
             (%set-instance-wrapper instance wrapper)))))
@@ -1360,48 +1378,74 @@
 ;;; a non-instance never asks either. `%note-slot-protocol` forgets it, as
 ;;; only a method on the four can make a plain class stop being plain.
 (defvar %plain-wrapper nil)
+;;; And the wrapper of the last instance whose class *reads* plainly: no
+;;; method but the system's of `slot-value-using-class` or
+;;; `slot-boundp-using-class` applies to it, whatever applies to the other
+;;; two. A stored class watches only writes, and its instances' reads cost
+;;; what a plain class's do (#227). One answer for all four once made every
+;;; read of a stored object go through the protocol, ten times the steps.
+(defvar %plain-reader-wrapper nil)
+
+;;; Which of the four a method other than the system's applies to, for a
+;;; class, is a *mask*, one bit for each: 1 for `slot-value-using-class`,
+;;; 2 for its `setf`, 4 for `slot-boundp-using-class` and 8 for
+;;; `slot-makunbound-using-class`, the order of `%slot-protocol-functions`.
+;;; 0 is a plain class; 5 asks about reading.
 
 (defun %plain-slot-class-p (class)
   (cond ((null %slot-dispatch-anywhere) t)
         ((eq (%class-wrapper class) %plain-wrapper) t)
-        ((%plain-slot-class-of-p class (class-of class))
+        ((eq (%slot-dispatch-of class (class-of class)) 0)
          (setq %plain-wrapper (%class-wrapper class))
          t)
         (t nil)))
 
-;;; The same, told CLASS's METACLASS, which a slot access finds from the
+;;; Is CLASS plain for the functions in the mask BITS? For the paths built
+;;; once per class (an accessor's effective method, a constructor), which
+;;; need only the functions they replace to be the system's.
+(defun %slot-class-plain-for-p (class bits)
+  (or (%plain-slot-class-p class)
+      (eq (%fixnum-logand (%slot-dispatch-of class (class-of class)) bits) 0)))
+
+;;; CLASS's mask, told CLASS's METACLASS, which a slot access finds from the
 ;;; wrappers alone (`%slot-dispatching-p`): two `class-of`s and a list walk
 ;;; on every access cost 81 steps once the stores library's method existed.
-(defun %plain-slot-class-of-p (class metaclass)
+(defun %slot-dispatch-of (class metaclass)
   (let ((standard (or %standard-metaclasses
                       (setq %standard-metaclasses
                             (list (gethash 'standard-class %class-table)
                                   (gethash 'funcallable-standard-class %class-table)
                                   (gethash 'condition-class %class-table))))))
-    (if (or (eq metaclass (car standard))
-            (eq metaclass (car (cdr standard)))
-            (eq metaclass (car (cdr (cdr standard)))))
-        (not %slot-dispatch-on-standard)
-        (let ((entry (gethash class %plain-slot-classes)))
+    (cond ((null %slot-dispatch-anywhere) 0)
+          ((or (eq metaclass (car standard))
+               (eq metaclass (car (cdr standard)))
+               (eq metaclass (car (cdr (cdr standard)))))
+           (if %slot-dispatch-on-standard 15 0))
+          (t
+           (let ((entry (gethash class %plain-slot-classes)))
              (if (and entry (eq (car entry) %dispatch-epoch))
                  (cdr entry)
-                 (let ((plain (%compute-plain-slot-class-p class)))
-                   (setf (gethash class %plain-slot-classes) (cons %dispatch-epoch plain))
-                   plain))))))
+                 (let ((mask (%compute-slot-dispatch class)))
+                   (setf (gethash class %plain-slot-classes) (cons %dispatch-epoch mask))
+                   mask)))))))
 
-;;; Does OBJECT's slot access go through the protocol? Only an instance of a
-;;; class that is not plain. Asked only when `%slot-dispatch-anywhere`. A
-;;; class is itself an instance, so its wrapper names its metaclass.
-(defun %slot-dispatching-p (object)
+;;; Does OBJECT's slot access by one of the functions in the mask BITS go
+;;; through the protocol? Only for an instance of a class one of those
+;;; functions has a program's method for. Asked only when
+;;; `%slot-dispatch-anywhere`. A class is itself an instance, so its
+;;; wrapper names its metaclass. The answer for the class is kept in the
+;;; two wrapper caches as it is found.
+(defun %slot-dispatching-p (object bits)
   (let ((wrapper (%instance-wrapper object)))
     (and wrapper
          (let* ((class (%wrapper-class wrapper))
-                (class-wrapper (%instance-wrapper class)))
-           (if (%plain-slot-class-of-p class (if class-wrapper
-                                                 (%wrapper-class class-wrapper)
-                                                 (class-of class)))
-               (progn (setq %plain-wrapper wrapper) nil)
-               t)))))
+                (class-wrapper (%instance-wrapper class))
+                (mask (%slot-dispatch-of class (if class-wrapper
+                                                   (%wrapper-class class-wrapper)
+                                                   (class-of class)))))
+           (cond ((eq mask 0) (setq %plain-wrapper wrapper) nil)
+                 (t (when (eq (%fixnum-logand mask 5) 0) (setq %plain-reader-wrapper wrapper))
+                    (not (eq (%fixnum-logand mask bits) 0))))))))
 
 ;;; The four through the protocol, for an object whose class is not plain.
 (defun %slot-value-by-protocol (object slot-name)
@@ -1461,7 +1505,8 @@
 (defun slot-value (object slot-name)
   (if (and %slot-dispatch-anywhere
            (not (eq (%instance-wrapper object) %plain-wrapper))
-           (%slot-dispatching-p object))
+           (not (eq (%instance-wrapper object) %plain-reader-wrapper))
+           (%slot-dispatching-p object 1))
       (%slot-value-by-protocol object slot-name)
       (%slot-value-directly object slot-name)))
 
@@ -1484,7 +1529,7 @@
 (defun (setf slot-value) (new object slot-name)
   (if (and %slot-dispatch-anywhere
            (not (eq (%instance-wrapper object) %plain-wrapper))
-           (%slot-dispatching-p object))
+           (%slot-dispatching-p object 2))
       (%set-slot-value-by-protocol new object slot-name)
       (%set-slot-value-directly new object slot-name)))
 
@@ -1500,7 +1545,8 @@
 (defun slot-boundp (object slot-name)
   (if (and %slot-dispatch-anywhere
            (not (eq (%instance-wrapper object) %plain-wrapper))
-           (%slot-dispatching-p object))
+           (not (eq (%instance-wrapper object) %plain-reader-wrapper))
+           (%slot-dispatching-p object 4))
       (%slot-boundp-by-protocol object slot-name)
       (%slot-boundp-directly object slot-name)))
 
@@ -1516,7 +1562,7 @@
 (defun slot-makunbound (object slot-name)
   (if (and %slot-dispatch-anywhere
            (not (eq (%instance-wrapper object) %plain-wrapper))
-           (%slot-dispatching-p object))
+           (%slot-dispatching-p object 8))
       (%slot-makunbound-by-protocol object slot-name)
       (%slot-makunbound-directly object slot-name)))
 

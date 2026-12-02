@@ -43,7 +43,7 @@ read the issue before working near one:
   told inside it.
 
 Two numbers that are asserted in tests and change with the library: a warm
-rebuild reports `(:FORMS 3074 :REPLACED 2206)` (`differential.rs`), and the
+rebuild reports `(:FORMS 3088 :REPLACED 2216)` (`differential.rs`), and the
 image format is 12.
 
 **Where the history is.** This file holds what is standing. How each step
@@ -253,7 +253,12 @@ find out why** (dumps in `target/fixpoint/`).
 - A method on one of `%epoch-functions` moves the global epoch; any other
   `add-method` empties only its own function's cache.
 - The slot functions compare the instance's wrapper with `%plain-wrapper`
-  before asking the slot protocol; `%note-slot-protocol` forgets it.
+  (and the readers with `%plain-reader-wrapper`) before asking the slot
+  protocol; `%note-slot-protocol` forgets both. Plainness is a mask of the
+  four protocol functions (1 read, 2 write, 4 boundp, 8 makunbound, #227).
+- **A write CLOS makes while it brings an obsolete instance up to date is
+  the system's**: `%updating-instance` is the instance, and a metaclass
+  that watches writes lets it through (#212).
 - **`typep` never builds canonical types**; `subtypep` does.
   **`subtypep` remembers answers for specifiers made only of `COMMON-LISP`
   symbols, numbers and characters, and never forgets one** (#264 asks for a

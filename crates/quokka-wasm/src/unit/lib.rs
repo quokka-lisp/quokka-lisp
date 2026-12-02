@@ -1808,6 +1808,39 @@ fn profile_hundred_rows() {
     eprintln!("{}", quokka_vm::vm::profile::report(200));
 }
 
+/// Replaying the journals writes nothing to them (#213): the entry being
+/// replayed is already there. Quokka Hop's `defvar` whose value form adds to
+/// a journalled store wrote a data entry during replay, numbered as the
+/// entry being replayed, and every reload before a checkpoint added one.
+#[test]
+fn replaying_the_journals_writes_none() {
+    let (mut q, first) = listener();
+    let mut at = focused(&first);
+    for form in [
+        "(defclass knob () ((n :initform 0 :accessor n)) (:metaclass quokka-stores:stored-class))",
+        "(defvar *knobs* (quokka-stores:make-store :journalled t))",
+        "(defvar *knob* (quokka-stores:store-add *knobs* (make-instance 'knob)))",
+    ] {
+        let after = type_in(&mut q, at, form, "Enter");
+        at = focused(&after);
+    }
+    let definitions = q.take_journal("definitions");
+    let data = q.take_journal("data");
+    assert!(data.contains(":ADD 1"), "{data}");
+
+    let mut again = world();
+    again.set_journal("definitions", &definitions);
+    again.set_journal("data", &data);
+    again.start("%RUN-ENVIRONMENT").expect("starts");
+    settle(&mut again);
+    assert_eq!(
+        again.take_journal("data"),
+        "",
+        "replay wrote to the journal"
+    );
+    assert_eq!(again.take_journal("definitions"), "");
+}
+
 /// The journals (#209 G3): what a person installs at the listener goes to
 /// the definitions journal, and a journalled store's transactions to the
 /// data journal; a world given those journals when it starts, as the page

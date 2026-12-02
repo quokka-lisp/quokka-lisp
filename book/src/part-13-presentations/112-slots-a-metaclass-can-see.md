@@ -42,11 +42,33 @@ Better still, while no method but the system's exists on any of the four,
 which is nearly always, `slot-value` asks nothing at all: one variable says
 so. Turning the protocol on cost `slot-value` eight steps.
 
+Plainness is judged for each of the four functions apart. The stores of
+the next chapter watch only writes, so a stored class has a program's method
+on the writing function and none on the reading one, and its instances'
+slots are read as a plain class's are. The answer for a class is a *mask*,
+one bit for each of the four functions, kept with the class until a method
+is added; `slot-value` asks about the reading bits, `(setf slot-value)`
+about the writing one. A second variable remembers the last instance layout
+found to read plainly, so reading the slots of one card after another asks
+nothing at all.
+
 Everything that reached slots by a shortcut had to respect the line. The
-constructor of chapter 111 fills a slot vector directly, so only a plain
-class gets one; the accessor that reads by place is made only for a plain
-class; and `shared-initialize` writes through the protocol for a class that
-is not plain, as AMOP's does, so a store sees the slots a new card is given.
+constructor of chapter 111 fills a slot vector directly, so only a class
+whose writes are plain gets one; the accessor that reads by place is made
+for a class whose reads are plain, and the one that writes by place for a
+class whose writes are; and `shared-initialize` writes through the protocol
+for a class that is not plain, as AMOP's does, so a store sees the slots a
+new card is given.
+
+We first kept one answer for all four functions. It was simpler, and it
+made every read of a stored card go through the protocol, and through a
+search for the slot's definition with `find` and `:key`, which parses its
+keywords on every call. The review after phase 5 (#227) measured a stored
+card's reader at 1,567 steps, ten times a plain one, at a time when the
+Rolodex's list reads several slots of every card on each redraw. With the
+answer split, the same reader costs 146 steps, what a plain class's costs,
+and the search is a loop of its own; a write through the protocol went from
+1,355 steps to 941.
 
 ## A program's metaclass
 
@@ -66,8 +88,8 @@ writes `make-instance` makes included.
 
 ## What did it cost?
 
-No Rust. In `clos.lisp`, the plainness test and the slot functions' paths
-through the protocol; in `generic-functions.lisp`, the four generic
+No Rust. In `clos.lisp`, the plainness test, its mask, and the slot
+functions' paths through the protocol; in `generic-functions.lisp`, the four generic
 functions, `validate-superclass`, and keeping the one variable true. A
 `slot-value` costs 151 steps where it cost 143, and catching a condition 27
 more, since making one now asks whether its class is plain.

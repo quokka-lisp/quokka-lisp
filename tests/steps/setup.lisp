@@ -11,6 +11,10 @@
    (s5 :initform 0) (s6 :initform 0) (s7 :initform 0) (s8 :initform 0)
    (s9 :initform 0 :accessor s9)))
 (defstruct pt x)
+;; A stored class's instance (#227): the store watches only writes, so its
+;; reads should cost what a plain class's do.
+(defclass card () ((name :initform "" :accessor card-name))
+  (:metaclass quokka-stores:stored-class))
 
 (defun plain (o) o)
 (defgeneric g0 ())
@@ -38,6 +42,7 @@
 (defvar *a* (make-instance 'a))
 (defvar *big* (make-instance 'big))
 (defvar *p* (make-pt :x 1))
+(defvar *card* (make-instance 'card))
 (defvar *v* (vector (make-instance 'c0) (make-instance 'c1) (make-instance 'c2)
                     (make-instance 'c3) (make-instance 'c4) (make-instance 'c5)
                     (make-instance 'c6) (make-instance 'c7) (make-instance 'c8)

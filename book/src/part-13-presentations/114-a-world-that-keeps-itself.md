@@ -33,6 +33,16 @@ define something are journalled: replaying any other form, such as a
 `store-add` typed at the listener, would do a second time what the data
 journal already holds.
 
+Nothing at all is written to either journal while they are replayed. The
+entry being replayed is in the journal already, and whatever it does again
+is its own effect, which the next replay will make again too. We learned
+this from Quokka Hop, whose `(defvar *settings* (store-add ...))` adds to a
+store while it is defined: each replay of that `defvar` wrote a new data
+entry, numbered as the entry being replayed, and each reload before a
+checkpoint added another (#213). That a definition's own store changes are
+then made twice is the larger half of the same issue, and the next step of
+phase 6 takes it on by journalling every form the listener runs (#219).
+
 Writing to the journal is a request to the host, as reading a file is,
 since the journal lives in the host's storage. `%journal` sends the kind and
 the entry; `%journal-entries` asks for every entry written since the last

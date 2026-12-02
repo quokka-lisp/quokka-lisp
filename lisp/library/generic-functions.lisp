@@ -61,7 +61,8 @@
                   (setq on-standard t)))))))
       (setq %slot-dispatch-anywhere anywhere
             %slot-dispatch-on-standard on-standard
-            %plain-wrapper nil))))
+            %plain-wrapper nil
+            %plain-reader-wrapper nil))))
 
 ;;; ------------------------------------------------------------------------
 ;;; The metaobject classes
@@ -1345,7 +1346,8 @@
       (when (and (or reader writer)
                  (%instance-wrapper object)
                  (not (%funcallable-instance-p object))
-                 (%plain-slot-class-p (class-of object)))
+                 ;; A reader needs reading plain, a writer writing (#227).
+                 (%slot-class-plain-for-p (class-of object) (if reader 5 2)))
         (let* ((name (%slot-at method 7))
                (class (class-of object))
                (wrapper (%class-wrapper class))
@@ -1624,20 +1626,24 @@
 
 (%note-slot-protocol #'slot-value-using-class)
 
-;;; Does a method of the four other than the system's apply to CLASS? One
-;;; applies if its class specializer is in the precedence list of CLASS's
-;;; metaclass, or is an `eql` specializer.
-(defun %compute-plain-slot-class-p (class)
-  (let ((cpl (%class-precedence-list (class-of class))))
-    (notany (lambda (name)
-              (let ((at (if (consp name) 1 0)))
-                (some (lambda (method)
-                        (and (not (%member-eq method %slot-protocol-methods))
-                             (let ((specializer (nth at (%method-specializers method))))
-                               (or (%eql-specializer-p specializer)
-                                   (%member-eq specializer cpl)))))
-                      (%gf-methods (%defined-function name)))))
-            %slot-protocol-functions)))
+;;; Which of the four have a method other than the system's that applies to
+;;; CLASS, as a mask (`clos.lisp`: 1, 2, 4 and 8 in the order of
+;;; `%slot-protocol-functions`)? One applies if its class specializer is in
+;;; the precedence list of CLASS's metaclass, or is an `eql` specializer.
+(defun %compute-slot-dispatch (class)
+  (let ((cpl (%class-precedence-list (class-of class)))
+        (mask 0)
+        (bit 1))
+    (dolist (name %slot-protocol-functions mask)
+      (let ((at (if (consp name) 1 0)))
+        (when (some (lambda (method)
+                      (and (not (%member-eq method %slot-protocol-methods))
+                           (let ((specializer (nth at (%method-specializers method))))
+                             (or (%eql-specializer-p specializer)
+                                 (%member-eq specializer cpl)))))
+                    (%gf-methods (%defined-function name)))
+          (setq mask (+ mask bit))))
+      (setq bit (* bit 2)))))
 
 ;;; AMOP's `validate-superclass`: may a class of CLASS's metaclass have
 ;;; SUPERCLASS as a direct superclass? `ensure-class` asks it for a class of

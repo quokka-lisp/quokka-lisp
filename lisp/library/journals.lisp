@@ -34,9 +34,21 @@
   (append (mapcar #'car %definition-kinds)
           '(in-package define-viewer define-command define-presentation-type define-ink)))
 
+;;; True while `%replay-journals` runs.
+(defvar %replaying-journals nil)
+
 ;;; Write PAYLOAD to the journal of KIND, `"definitions"` or `"data"`, as
-;;; the next entry. A host with no journal keeps nothing.
+;;; the next entry, and answer its number. A host with no journal keeps
+;;; nothing.
+;;;
+;;; During replay nothing is written, and nil is the answer: the entry being
+;;; replayed is in the journal already, and whatever it does again is its
+;;; own effect, which the next replay makes again too. A write here once got
+;;; the number of the entry being replayed, and each reload before a
+;;; checkpoint added another (#213).
 (defun %write-journal (kind payload)
+  (when %replaying-journals
+    (return-from %write-journal nil))
   (setq %journal-sequence (+ %journal-sequence 1))
   (%journal (%string-append kind
                             (%string-append (string #\Newline)
@@ -83,7 +95,8 @@
                                (mapcar (lambda (e) (cons :transcript e))
                                        (%journal-entries-of "listener")))
                        #'< :key #'cadr))
-        (replayed 0))
+        (replayed 0)
+        (%replaying-journals t))
     (dolist (entry entries replayed)
       (let ((sequence (cadr entry))
             (payload (cddr entry)))

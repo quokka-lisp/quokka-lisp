@@ -424,7 +424,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 3074 :REPLACED 2206)".into())],
+        [Outcome::Value("(:FORMS 3088 :REPLACED 2216)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -2919,6 +2919,201 @@ fn a_journalled_store_writes_ahead_and_replays() {
     assert_eq!(lines[13], "=> 5", "one entry a transaction: {out}");
     assert_eq!(
         lines[14], "=> ((\"Ada\" \"1\" \"ada@x\") (\"John\" \"3\" \"john@x\"))",
+        "{out}"
+    );
+}
+
+/// The prelude of the transaction tests below: the Rolodex's card with a
+/// slot that refers to another card, a store of them, and the data journal
+/// kept in a list.
+const CARDS: &str =
+    "(progn (setq quokka::%journal-data (lambda (text) (push text quokka::%data-journal))) :ok) \
+     (defpackage :rolodex (:use :common-lisp :quokka-stores)) \
+     (in-package :rolodex) \
+     (progn (defclass card (private-object) \
+              ((name :initarg :name :accessor name) \
+               (friend :initarg :friend :initform nil :accessor friend)) \
+              (:metaclass stored-class)) :ok) \
+     (progn (defvar *cards* (make-store :journalled t)) :ok) \
+     (defun names () (mapcar #'name (store-items *cards*))) \
+     (defun replay () \
+       (let ((texts (reverse quokka::%data-journal))) \
+         (setf (quokka::store-contents *cards*) nil) \
+         (clrhash (quokka::store-numbers *cards*)) \
+         (clrhash (quokka::store-objects *cards*)) \
+         (replay-data-journal texts) \
+         (names))) ";
+
+/// The values of the forms after `CARDS`'s seven, one a line.
+fn after_cards(forms: &str) -> Vec<String> {
+    let out = run_compiled(&format!("{CARDS}{forms}"));
+    out.lines().skip(7).map(str::to_string).collect()
+}
+
+/// Two cards added in one transaction, each the other's friend (#214):
+/// replay makes every object of an entry before it fills any slot, so
+/// the first card's friend is found. A reference to an object the journal
+/// never made is an error, not nil.
+#[test]
+fn replay_finds_an_object_added_later_in_the_entry() {
+    let lines = after_cards(
+        "(with-transaction (*cards*) \
+           (let ((a (make-instance 'card :name \"A\")) (b (make-instance 'card :name \"B\"))) \
+             (setf (friend a) b (friend b) a) \
+             (store-add *cards* a) (store-add *cards* b) :ok)) \
+         (replay) \
+         (mapcar (lambda (c) (name (friend c))) (store-items *cards*)) \
+         (handler-case (replay-data-journal \
+                         (list \"(:TRANSACTION 1 (:SET 1 ROLODEX::FRIEND (:STORED 1 99)))\")) \
+           (error () :refused)) \
+         (name (friend (first (store-items *cards*))))",
+    );
+    assert_eq!(lines[1], "=> (\"A\" \"B\")", "{lines:#?}");
+    assert_eq!(lines[2], "=> (\"B\" \"A\")", "{lines:#?}");
+    assert_eq!(lines[3], "=> :REFUSED", "{lines:#?}");
+    assert_eq!(lines[4], "=> \"B\"", "and nothing changed: {lines:#?}");
+}
+
+/// A transaction is one ordered log (#216): an object added and removed in
+/// it is journalled so that replay can apply it, and undone so that it is
+/// gone; an undone removal puts the object back where it was; and
+/// `slot-makunbound` is a write like any other.
+#[test]
+fn a_transaction_journals_and_undoes_in_order() {
+    let lines = after_cards(
+        "(progn (dolist (n '(\"A\" \"C\" \"D\")) (store-add *cards* (make-instance 'card :name n))) :ok) \
+         (with-transaction (*cards*) \
+           (let ((b (make-instance 'card :name \"B\"))) \
+             (store-add *cards* b) (store-remove *cards* b) :ok)) \
+         (replay) \
+         (handler-case (with-transaction (*cards*) \
+                         (let ((b (make-instance 'card :name \"B\"))) \
+                           (store-add *cards* b) (store-remove *cards* b) (error \"boom\"))) \
+           (error () (names))) \
+         (handler-case (with-transaction (*cards*) \
+                         (store-remove *cards* (first (store-items *cards*))) (error \"boom\")) \
+           (error () (names))) \
+         (handler-case (slot-makunbound (first (store-items *cards*)) 'friend) \
+           (changed-outside-transaction () :refused)) \
+         (handler-case (with-transaction (*cards*) \
+                         (slot-makunbound (first (store-items *cards*)) 'friend) (error \"boom\")) \
+           (error () (slot-boundp (first (store-items *cards*)) 'friend))) \
+         (with-transaction (*cards*) (slot-makunbound (second (store-items *cards*)) 'friend) :ok) \
+         (progn (replay) (mapcar (lambda (c) (slot-boundp c 'friend)) (store-items *cards*)))",
+    );
+    assert_eq!(lines[2], "=> (\"A\" \"C\" \"D\")", "{lines:#?}");
+    assert_eq!(lines[3], "=> (\"A\" \"C\" \"D\")", "B is gone: {lines:#?}");
+    assert_eq!(
+        lines[4], "=> (\"A\" \"C\" \"D\")",
+        "A is back first: {lines:#?}"
+    );
+    assert_eq!(lines[5], "=> :REFUSED", "{lines:#?}");
+    assert_eq!(lines[6], "=> T", "the unbinding was undone: {lines:#?}");
+    assert_eq!(lines[8], "=> (T NIL T)", "and journalled: {lines:#?}");
+}
+
+/// The undo of a transaction (#217) puts back each slot's oldest value
+/// once, by the standard worker, not one write at a time through the
+/// store's method: it is short, so a step budget or Stop rarely cuts it,
+/// and a program's method on the protocol does not see it. If it is cut
+/// short all the same, the store says so instead of opening a new
+/// transaction on values no journal describes.
+#[test]
+fn an_undo_is_short_and_an_unfinished_one_is_seen() {
+    let lines = after_cards(
+        "(progn (defclass counted-class (stored-class) ()) \
+                (defvar *writes* 0) \
+                (defmethod (setf quokka-mop:slot-value-using-class) :after (new (class counted-class) object slot) \
+                  (declare (ignore new object slot)) (incf *writes*)) \
+                (defclass tally () ((n :initform 0 :accessor n)) (:metaclass counted-class)) \
+                (defvar *tally* (store-add *cards* (make-instance 'tally))) \
+                (setq *writes* 0) :ok) \
+         (handler-case (with-transaction (*cards*) (dotimes (i 300) (setf (n *tally*) i)) (error \"boom\")) \
+           (error () (list (n *tally*) *writes*))) \
+         (progn (setf (quokka::store-transaction *cards*) (quokka::%make-transaction *cards*)) \
+                (setf (quokka::transaction-state (quokka::store-transaction *cards*)) :undoing) :ok) \
+         (handler-case (with-transaction (*cards*) :ran) (error () :damaged)) \
+         (handler-case (setf (n *tally*) 7) (error () :damaged))",
+    );
+    assert_eq!(lines[1], "=> (0 300)", "{lines:#?}");
+    assert_eq!(lines[3], "=> :DAMAGED", "{lines:#?}");
+    assert_eq!(lines[4], "=> :DAMAGED", "{lines:#?}");
+}
+
+/// A journal entry is checked whole before any of it is applied (#218),
+/// and a journalled store takes only what replay can make again.
+#[test]
+fn a_journal_entry_is_checked_whole() {
+    let lines = after_cards(
+        "(handler-case (replay-data-journal \
+                         (list \"(:TRANSACTION 1 (:ADD 1 ROLODEX::CARD (ROLODEX::NAME \\\"A\\\")) (:ADD 2 ROLODEX::NO-SUCH-CLASS))\")) \
+           (error () (names))) \
+         (handler-case (replay-data-journal \
+                         (list \"(:TRANSACTION 1 (:ADD 9 COMMON-LISP:STANDARD-CLASS))\")) \
+           (error () (names))) \
+         (handler-case (store-add *cards* 42) (error () :refused)) \
+         (progn (defclass plain-card () ((name :initarg :name))) :ok) \
+         (handler-case (store-add *cards* (make-instance 'plain-card)) (error () :refused)) \
+         (progn (store-add (make-store) 42) :ok)",
+    );
+    assert_eq!(lines[0], "=> NIL", "nothing of the entry: {lines:#?}");
+    assert_eq!(lines[1], "=> NIL", "{lines:#?}");
+    assert_eq!(lines[2], "=> :REFUSED", "{lines:#?}");
+    assert_eq!(lines[4], "=> :REFUSED", "{lines:#?}");
+    assert_eq!(
+        lines[5], "=> :OK",
+        "an unjournalled store takes anything: {lines:#?}"
+    );
+}
+
+/// The Rolodex tutorial's section 10 (#212): a stored class redefined with
+/// one more slot. The first touch of each card brings it up to date, which
+/// writes the new slot's initform; that is the system's write, not the
+/// program's, so it is neither an error nor journalled. A write after it,
+/// in a transaction, is journalled as usual, and the journal replays into
+/// the redefined class.
+#[test]
+fn a_stored_class_takes_a_new_slot() {
+    let out = run_compiled(
+        "(progn (setq quokka::%journal-data (lambda (text) (push text quokka::%data-journal))) :ok) \
+         (defpackage :rolodex (:use :common-lisp :quokka-stores)) \
+         (in-package :rolodex) \
+         (progn (defclass card (private-object) \
+                  ((name :initarg :name :accessor name) \
+                   (phone :initarg :phone :initform \"\" :accessor phone)) \
+                  (:metaclass stored-class)) :ok) \
+         (progn (defvar *cards* (make-store :private t :journalled t)) :ok) \
+         (progn (store-add *cards* (make-instance 'card :name \"Ada\" :phone \"1\")) \
+                (store-add *cards* (make-instance 'card :name \"John\" :phone \"2\")) :ok) \
+         (progn (defclass card (private-object) \
+                  ((name :initarg :name :accessor name) \
+                   (phone :initarg :phone :initform \"\" :accessor phone) \
+                   (birthday :initarg :birthday :initform \"\" :accessor birthday)) \
+                  (:metaclass stored-class)) :ok) \
+         (mapcar #'name (store-items *cards*)) \
+         (mapcar #'birthday (store-items *cards*)) \
+         (length quokka::%data-journal) \
+         (with-transaction (*cards*) (setf (birthday (first (store-items *cards*))) \"1815\")) \
+         (let ((texts (reverse quokka::%data-journal))) \
+           (setf (quokka::store-contents *cards*) nil) \
+           (clrhash (quokka::store-numbers *cards*)) \
+           (clrhash (quokka::store-objects *cards*)) \
+           (replay-data-journal texts) \
+           (mapcar (lambda (c) (list (name c) (birthday c))) (store-items *cards*)))",
+    );
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines[7], "=> (\"Ada\" \"John\")",
+        "a read is not a change: {out}"
+    );
+    assert_eq!(lines[8], "=> (\"\" \"\")", "{out}");
+    assert_eq!(
+        lines[9], "=> 2",
+        "two adds; the update journalled nothing: {out}"
+    );
+    assert_eq!(lines[10], "=> \"1815\"", "{out}");
+    assert_eq!(
+        lines[11], "=> ((\"Ada\" \"1815\") (\"John\" \"\"))",
         "{out}"
     );
 }
