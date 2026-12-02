@@ -53,6 +53,40 @@ process that has bound it a cell of that process's own
 **A switch changes one register** and touches no binding, so it costs the
 same however many are open, which is what rule 9 asks of a step.
 
+**An index is given back when its symbol dies** (#247, decided 2 Dec 2026;
+not built yet). As built in phase 5 an index is handed out once and never
+freed, and a bindings vector never shrinks. The review after phase 5 (#211)
+measured what that costs: 300,000 gensyms each bound once by `progv` leave a
+world 4 MB larger for good, every collection copies the empty cells, and a
+thread that later binds a late symbol allocates a vector of 300,000 cells
+inside one instruction. A world is kept for months, so this would be met.
+SBCL has the same shape and ends in "thread local storage exhausted".
+
+The collector frees them. While it copies, each live symbol that has an
+index marks it in a bitmap. Afterwards an index nobody marked belongs to no
+symbol: its cell is emptied in every process's bindings vector, the index is
+free to be handed out again, and a vector whose upper cells are all free is
+cut back. A binding record on any stack names its symbol and so keeps the
+symbol, and with it the index, alive. The bitmap is not saved: an image
+loaded is scanned once for the indices its symbols hold, by the same pass
+that verifies them (#244), so the image format does not change.
+
+We considered two others. Documenting the bound costs nothing and leaves
+the leak. Giving no index to an uninterned symbol, and binding those through
+a short list in the process, removes the one way to make indices without
+bound in a few dozen lines and without touching the collector; it was the
+review's recommendation. We chose the complete answer: it also covers a
+symbol that was interned and then uninterned, and it leaves one way to bind
+a variable and not two.
+
+What it costs is care in the part of the machine that is hardest to get
+right, and one new thing to watch. Which index a newly bound symbol gets now
+depends on which were free, and so on when a collection last ran. Nothing
+the warm rebuild runs may make that differ between two rebuilds, or C2 and
+C3 would differ in a symbol's `CELL`: the rebuild binds only interned
+symbols, whose indices are never freed, and the fixpoint tests are what
+would say if that stopped being true.
+
 Until #175 the value lived in the symbol and the old one in the record,
 Genera's scheme on hardware that had none of Genera's help, and a switch
 **swapped** every binding of the leaving process out and of the arriving
@@ -213,6 +247,30 @@ existed. `ending_a_thread_waits_until_it_is_safe` sweeps eighty moments;
 with the old `with-mutex`, 29 of them left the mutex held. Image format 11
 (the slot).
 
+**Winding down.** A form that runs out of its step budget, and one the
+browser's Stop gives up, is ended the same way (#173): the main process is
+told to end, and gets `WIND_DOWN`, a million steps, to run its cleanups
+before its stack is dropped (`vm::wind_down`, `vm::stop`).
+
+Three rules for it were decided on 2 Dec 2026 (#249; not built yet), after
+the review of phase 5 (#211) read what the first version did:
+
+- **Stop only asks.** `vm::stop` sets the request to end and returns, and
+  the page's ordinary loop of slices does the winding down. The first
+  version ran up to fifty slices inside the one call from the page's Stop
+  handler, which froze the page and broke rule 4.
+- **Only the main process runs while winding down.** The first version went
+  on with the round robin, so with N busy threads the cleanups got one part
+  in N+1 of their allowance.
+- **Only the main process's requests are answered then.** The first version
+  answered every waiting request, so a background thread's console read
+  could take a line typed for the next prompt.
+
+Each makes winding down do one thing, let the abandoned form clean up. What
+it costs: a cleanup that waits for another thread, a `join-thread` inside an
+`unwind-protect`, cannot finish, because that thread does not run; it uses
+up its allowance and is dropped, as a cleanup that loops is.
+
 ## The compiler's state
 
 #111 decided that the compiler's globals (`%code`, `%constants`, ...) become
@@ -272,6 +330,18 @@ A debugger in a background thread takes it for its whole session, so its
 banner appears only when the person can answer it. Each thread reads into
 a buffer of its own, its binding of `%console-input`, so two threads' lines
 never mix. SBCL also makes a background thread wait for the terminal.
+
+**A thread says that it is waiting** (#265, decided 2 Dec 2026; not built
+yet). The banner waits for the console, and the review after phase 5 (#211)
+found what that hides: with the debugger on, a thread that signals an error
+says nothing at all until the main process joins it, and a thread nobody
+joins fails without a word. So before a debugger in a background thread
+parks in `%await-console` it writes one line to `*error-output*`, such as
+`; thread "bad" is waiting for the console: boom`. We considered leaving it,
+since `list-all-threads` shows the thread; but a person has to think to
+look. The line a thread writes when it ends with the debugger off is built
+whole and written in one call, because written in pieces it could be cut in
+two by what another process printed.
 
 The review of #34 found what happened without this. A background
 `read-line` took the next line typed for the REPL. A debugger in a thread

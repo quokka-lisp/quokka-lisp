@@ -1,13 +1,17 @@
 # Tutorial: a Rolodex
 
-> *An imagined tutorial.* Quokka's environment is designed but not built
-> (`docs/design.md`, *Environment and UI*). This tutorial pretends it
-> exists, to find out what writing a small application with lists and forms
-> would feel like. Every name from `quokka-ui` and `quokka-stores` below is
-> a proposal; the decisions it led to are in `docs/design.md`, *Platform,
-> libraries and applications*, and the Tower of Hanoi tutorial
-> (`docs/tutorials/tower-of-hanoi.md`) introduces viewers, drawing and
-> commands more gently. The Common Lisp is real.
+> *Phase 6's gate, not yet met.* This tutorial was written before the
+> environment existed, to find out what writing a small application with
+> lists and forms should feel like. Sections 1 to 4 run today as written.
+> Phase 6 builds what the rest stands on: tables, fields and their
+> validation, `accepting-values`, layout templates with named slots,
+> `:confirm`, and commands of more than one argument (#269); until then
+> those names are proposals. Three things in it belong to phase 8, the
+> environment proper: systems (*New System*, `define-system`, *Start
+> Application*), commits, and export. The decisions the tutorial led to are
+> in `docs/design.md`, *Platform, libraries and applications*, and the
+> Tower of Hanoi tutorial (`docs/tutorials/tower-of-hanoi.md`) introduces
+> viewers, drawing and commands more gently.
 
 In this tutorial you will write a Rolodex, a card index of the people you
 know. It has a list of cards with a search bar, an *Edit* and a *Delete*

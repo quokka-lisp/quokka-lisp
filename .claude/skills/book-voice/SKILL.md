@@ -410,22 +410,41 @@ In the book's voice, asking the reader's question instead of selling it:
 5. **Check the claims against the repository, not against the chapter.** An
    early chapter describes a system that has moved since. Grep for every
    function, type, test name, file and figure it names, and read the source
-   rather than reasoning about it. What turns up falls into three kinds, and
-   they want different notes:
-   - **Drift.** The chapter was right and the system changed. A `*Later:*`
-     note saying what it is now, pointing at the chapter where it changed.
-   - **A prediction that missed.** "This starts meaning something in phase 1",
-     and it did not. The note has to say the prediction was wrong *and* what
-     happened instead, or it reads as an excuse.
-   - **Book-internal inconsistency.** A later chapter says a thing is missing
-     that an earlier one builds, because they were written out of order. Say
-     so: it tells the reader the book is maintained rather than assembled.
+   rather than reasoning about it.
 
-   A **code block** that no longer matches the repository is a fourth case and
-   not a note: the book's rule is that code in it is real code. Update the
-   block to the current source, byte for byte, and fix any sentence that
-   counts its lines (Carsten, chapter 15's `gensym`). Say in the commit that a
-   block changed and why, since step 4 otherwise asserts none did.
+   **Every chapter is true of the system as it is, with its history told
+   inside it** (Carsten, 2 Dec 2026, #296). There are no `*Later:*` notes:
+   the book had them through chapter 42 and then stopped keeping them, and a
+   dated note beside a sentence that is no longer true reads as the present
+   anyway. What turns up falls into three kinds:
+   - **Drift.** The chapter was right and the system changed. Rewrite the
+     passage in the present tense to say what the system does now. If what
+     was there first is worth knowing (it explains a later chapter, or it
+     cost something to replace), tell it in the past tense as a section of
+     the chapter: what we built first, what it cost, and which chapter
+     replaced it. Chapter 35's shallow binding is the model: the chapter
+     teaches where a special variable's value lives today, and has a section
+     on shallow binding and why chapter 102 gave it up.
+   - **A prediction that missed.** "This starts meaning something in phase 1",
+     and it did not. Take the prediction out of the present tense and say, in
+     that history section, what we expected and what happened instead.
+   - **Book-internal inconsistency.** A later chapter says a thing is missing
+     that an earlier one builds, because they were written out of order.
+     Correct it; nothing needs saying.
+
+   A chapter that only tells a change (102, 111, 117) keeps its place and
+   its story: it is the present for what it built. The chapter it changed
+   points forward to it.
+
+   A **code block** is real code as it is in the repository today: update it
+   byte for byte, and fix any sentence that counts its lines (Carsten,
+   chapter 15's `gensym`). A first version worth showing goes in the history
+   section, captioned as the code of that step, and is the only kind of
+   block that may differ from the tree. Say in the commit that a block
+   changed and why, since step 4 otherwise asserts none did.
+
+   Counts (tests, opcodes, lines, bytes, steps) go stale fastest. Give one
+   only where a named test or file pins it, and name that.
 6. **Leave the decision to Carsten.** A rewrite is a proposal: show the diff or
    the new text, and fold his corrections back into this skill (add the habit
    he spotted, or a better before/after), so the next chapter starts closer.
