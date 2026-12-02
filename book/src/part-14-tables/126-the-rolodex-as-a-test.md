@@ -150,8 +150,8 @@ their work and not wait, as they did before chapter 107; but then the
 layout would not exist when the form that opened it returns, at the
 listener as well as on replay, and the next form could not count on it.
 Replay could run each form in the main process instead of a thread; but
-the thread is what lets Stop give up one replayed form and go on with the
-next (#223), and what binds the host's answers for that form alone. Or the
+the thread is what lets Stop, or the form's step allowance (chapter 114),
+give up one replayed form and go on with the next (#223), and what binds the host's answers for that form alone. Or the
 main process, while it waits for a replayed form, could do the command
 loop's work. We chose the third, since it makes a reload do what the
 listener did the first time, when the command loop was running beside the

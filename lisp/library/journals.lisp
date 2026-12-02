@@ -151,10 +151,11 @@
 ;;; A listener entry from the listener journal: eight fields, read with the
 ;;; standard syntax and no `#.` (`%journal-transcript`). Its form is
 ;;; evaluated again if it finished the first time, and the environment's
-;;; listener shows it again; one that was not run again (Stop ended it, or
-;;; replay asked the host for an answer the journal does not hold) is shown
-;;; marked, with NOT-RUN saying why if the caller knows. An entry of five
-;;; fields, from before #219, is only shown.
+;;; listener shows it again; one that was not run again (Stop ended it,
+;;; replay asked the host for an answer the journal does not hold, or it ran
+;;; out of its step allowance, #223) is shown marked, with NOT-RUN saying
+;;; why if the caller knows. An entry of five fields, from before #219, is
+;;; only shown.
 (defun %replay-transcript (payload &optional not-run)
   (let ((fields (with-standard-io-syntax
                   (let ((*read-eval* nil)) (read-from-string payload)))))
@@ -165,7 +166,6 @@
       (let ((why (cond (not-run)
                        ((= (length fields) 5) nil)
                        ((not (eq ended :done)) "Stop ended it")
-                       ((not (%replay-listener-form text before answers))
-                        "it asked for something it did not ask for the first time"))))
+                       (t (%replay-listener-form text before answers)))))
         (when (and main *listener*)
           (%restore-entry *listener* before after text output values why))))))

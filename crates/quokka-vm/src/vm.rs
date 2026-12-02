@@ -2501,6 +2501,7 @@ impl Steppable for Vm<'_, '_> {
         if crate::process::parked(self.mc, running) {
             return self.leave_parked();
         }
+        self.count_allowance(running);
         self.deliver_termination();
         let transition = self.step_here();
         match transition {
@@ -2662,6 +2663,31 @@ impl<'h> Vm<'_, 'h> {
         } else {
             self.push_fresh(answer);
             Transition::Continue
+        }
+    }
+
+    /// Count one step against the running process's allowance, if it has one
+    /// (#223, `process::ALLOWANCE`). The step that spends the last of it
+    /// tells the process to end, and the end then comes as Stop's does, at
+    /// the first step at which it is safe: an allowance is a `terminate`
+    /// that the machine sends itself, after a number of steps instead of at
+    /// a person's word. A process with no allowance pays one slot read.
+    fn count_allowance(&mut self, running: Value<'h>) {
+        let Some(left) = self.mc.slot(running, crate::process::ALLOWANCE).as_fixnum() else {
+            return;
+        };
+        // The main process is the host's and is never ended; the primitive
+        // gives it no allowance, and one an image gives it is not counted.
+        if self.mc.slot(running, crate::process::MAIN) != Value::NIL {
+            return;
+        }
+        if left > 1 {
+            let fewer = Value::fixnum(left - 1).expect("a smaller count is a fixnum");
+            self.mc.set_slot(running, crate::process::ALLOWANCE, fewer);
+        } else {
+            self.mc
+                .set_slot(running, crate::process::ALLOWANCE, Value::T);
+            crate::process::tell_to_end(self.mc, running);
         }
     }
 

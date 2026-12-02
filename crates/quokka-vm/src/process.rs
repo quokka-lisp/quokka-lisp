@@ -82,8 +82,19 @@ pub const WAKE: usize = 19;
 /// `t` while the process is parked: it has nothing to do until it is woken,
 /// and the scheduler passes it over.
 pub const PARKED: usize = 20;
+/// The process's **step allowance** (#223): `nil` for none, a fixnum for
+/// the steps it may still run, or `t` once it has run them all. The machine
+/// counts it down at each step the process runs (`Vm::step`) and, at zero,
+/// tells the process to end as `%process-terminate` does. Only a process's
+/// own steps count, so the count does not depend on how the host slices the
+/// run, and a world replays the same way on a fast machine and a slow one.
+/// Lisp sets an allowance and asks whether it was spent, never how much is
+/// left (rule 4 keeps the slice budget from Lisp; this keeps it from this
+/// count too). Anything else here is treated as no allowance, so an image
+/// cannot make the machine misbehave through it.
+pub const ALLOWANCE: usize = 21;
 /// How many slots.
-pub const SLOTS: usize = 21;
+pub const SLOTS: usize = 22;
 
 /// Running, or able to run.
 pub const ALIVE: i64 = 0;
@@ -144,12 +155,21 @@ fn blank<'h>(mc: &mut Mutation<'h>) -> Value<'h> {
 /// A new process that will run TRAMPOLINE, a compiled function of no
 /// arguments, on a stack of its own of STACK slots, put in the ring after
 /// the running one. It runs when the scheduler next comes round to it.
+///
+/// A process made by one with a step allowance gets an allowance of its own,
+/// of what its maker has left: a form replayed under an allowance that
+/// starts a thread and waits for it would otherwise wait for ever on a
+/// thread that loops.
 pub fn make<'h>(mc: &mut Mutation<'h>, trampoline: Value<'h>, stack: usize) -> Value<'h> {
     let running = current(mc);
     let p = blank(mc);
     let operands = mc.alloc(ObjectType::Vector, stack);
     mc.set_slot(p, FUNCTION, trampoline);
     mc.set_slot(p, OPERANDS, operands);
+    let left = mc.slot(running, ALLOWANCE);
+    if left.as_fixnum().is_some() {
+        mc.set_slot(p, ALLOWANCE, left);
+    }
     let after = mc.slot(running, NEXT);
     mc.set_slot(p, NEXT, after);
     mc.set_slot(running, NEXT, p);

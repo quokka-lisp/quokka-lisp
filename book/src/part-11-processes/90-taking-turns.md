@@ -173,6 +173,12 @@ takes and lets go of locks. Waiting is always interruptible, so a thread
 stuck waiting can still be ended. SBCL has the same two regions, under the
 names `without-interrupts` and `with-interrupts`.
 
+Another process is not the only thing that can ask. Since the end of
+phase 6 a process can be given a *step allowance*, a number of its own
+steps after which the machine makes the same request itself. The page uses
+it to give up a form that does not end when a world replays its journal,
+and chapter 114 tells why it is counted in steps and not in seconds.
+
 What we could not do the same way is *interrupt* a process: run a function
 inside it and then let it carry on where it was. That is what Ctrl-C into
 the debugger needs. A function called at an arbitrary point returns a

@@ -240,6 +240,8 @@ pub enum Prim {
     PostEvent = 180,
     Journal = 181,
     JournalEntries = 182,
+    ProcessAllowSteps = 183,
+    ProcessAllowanceSpentP = 184,
 }
 
 impl Prim {
@@ -864,6 +866,27 @@ const TABLE: &[(Prim, &str, Arity)] = &[
     // last checkpoint, each its length in characters, a colon, and itself.
     (Prim::Journal, "%JOURNAL", Arity::Exactly(1)),
     (Prim::JournalEntries, "%JOURNAL-ENTRIES", Arity::Exactly(1)),
+    // ---- step allowances (phase 6, #223) -----------------------------------
+    //
+    // A process may be given a number of its own steps to run, after which
+    // the machine ends it as `%process-terminate` does (`process::ALLOWANCE`).
+    // Replay gives one to each form it runs again, so that a form that does
+    // not end cannot keep a world from opening. `%process-allow-steps` takes
+    // the process and a count, or nil for none, and answers t if the
+    // process was given it: the main process, which is never ended, and one
+    // that has ended are not. `%process-allowance-spent-p` says whether a
+    // process ran out. How many steps are left is not asked: as with the
+    // slice budget, Lisp is not told (rule 4).
+    (
+        Prim::ProcessAllowSteps,
+        "%PROCESS-ALLOW-STEPS",
+        Arity::Exactly(2),
+    ),
+    (
+        Prim::ProcessAllowanceSpentP,
+        "%PROCESS-ALLOWANCE-SPENT-P",
+        Arity::Exactly(1),
+    ),
 ];
 
 /// The event that wakes the command loop to run what was posted to it.
@@ -1171,6 +1194,26 @@ pub fn call_slice<'h>(
         Prim::ProcessMainP => {
             let p = a_process(mc, args[0], name)?;
             Ok(boolean(mc.slot(p, crate::process::MAIN) != Value::NIL))
+        }
+        Prim::ProcessAllowSteps => {
+            let p = a_process(mc, args[0], name)?;
+            let allowance = args[1];
+            if !(allowance == Value::NIL || allowance.as_fixnum().is_some_and(|n| n > 0)) {
+                return Err(EvalError::WrongType {
+                    name,
+                    wanted: "a positive fixnum or nil",
+                });
+            }
+            let given =
+                mc.slot(p, crate::process::MAIN) == Value::NIL && crate::process::alive(mc, p);
+            if given {
+                mc.set_slot(p, crate::process::ALLOWANCE, allowance);
+            }
+            Ok(boolean(given))
+        }
+        Prim::ProcessAllowanceSpentP => {
+            let p = a_process(mc, args[0], name)?;
+            Ok(boolean(mc.slot(p, crate::process::ALLOWANCE) == Value::T))
         }
         Prim::CompareAndSwapSvref => {
             let (vector, at, old, new) = (args[0], args[1], args[2], args[3]);

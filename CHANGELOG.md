@@ -143,6 +143,15 @@ anyway, as SBCL's package lock refuses it
 differential test now reports a condition of a type of its own as the
 standard type it belongs to, as the SBCL oracle does.
 
+A replayed form that does not end no longer needs Stop. The machine counts
+each process's own steps against a *step allowance* and ends the process
+when it is spent, as `terminate-thread` does. Replay gives each listener
+form a hundred million steps; a form that runs out comes back marked, and
+*Run Again* runs it. Because the count is the process's own, a form is given
+up at the same point on every machine. A process has a slot more for it, so
+the image format is 13
+([#223](https://github.com/quokka-lisp/quokka-lisp/issues/223)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

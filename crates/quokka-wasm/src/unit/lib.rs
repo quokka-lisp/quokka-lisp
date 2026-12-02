@@ -2622,6 +2622,41 @@ fn stop_gives_up_an_entry_that_does_not_end_on_replay() {
     assert!(answer.contains("NIL \"5\")"), "{answer}");
 }
 
+/// Nobody needs to press Stop (#223): a replayed form runs under a step
+/// allowance, and one that does not end within it is given up, shown
+/// marked with why, and replay goes on with the next entry. The first entry
+/// lowers the allowance, as a person could, so the test does not run a
+/// hundred million steps.
+#[test]
+fn a_replayed_form_that_does_not_end_is_given_up() {
+    let entry = |sequence: u32, text: &str| {
+        let payload = format!(
+            "{sequence} (\"COMMON-LISP-USER\" \"COMMON-LISP-USER\" {} NIL NIL :DONE NIL T)",
+            lisp_string(text)
+        );
+        format!("{}:{payload}", payload.chars().count())
+    };
+    let mut q = world();
+    q.set_journal(
+        "listener",
+        &format!(
+            "{}{}{}",
+            entry(1, "(setq quokka::%replay-step-allowance 200000)"),
+            entry(2, "(loop)"),
+            entry(3, "(defvar *after* 5)")
+        ),
+    );
+    q.start("%RUN-ENVIRONMENT").expect("starts");
+    let shown = settle(&mut q);
+    assert!(shown.contains("\"(loop)\""), "{shown}");
+    assert!(
+        shown.contains("not run again after the reload: it did not end within 200,000 steps"),
+        "marked: {shown}"
+    );
+    let answer = ask(&mut q, &shown, "*after*");
+    assert!(answer.contains("NIL \"5\")"), "{answer}");
+}
+
 /// A form stopped at the listener is not replayed: after a reload its entry
 /// is shown marked as not run again (#220), and Run Again runs the marked
 /// entries, in order.

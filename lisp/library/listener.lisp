@@ -640,10 +640,24 @@
   (setf (%replay-buffer stream) "" (%replay-at stream) 0)
   nil)
 
+;;; How many of its own steps a replayed form may run before it is given up
+;;; (#223). A form that does not end on replay, such as a `defparameter`
+;;; whose loop ended the first time only because of something not
+;;; journalled, once kept a world from opening, and Stop was the only way
+;;; out. A hundred million steps is about five seconds in a browser and one
+;;; natively: more than any form a person types needs to define something,
+;;; and short enough that a world with such a form in its journal still
+;;; opens. A form that needs more is not lost. It is shown marked, and
+;;; Run Again runs it with no allowance. The count is the machine's, of the
+;;; replaying thread's own steps (`process::ALLOWANCE`), so a form is given
+;;; up at the same point on every machine, which a time limit would not do.
+(defvar %replay-step-allowance 100000000)
+
 ;;; Evaluate TEXT again, read in the package named BEFORE, given ANSWERS:
-;;; in a thread, as the listener ran it. True if it ran as it did the first
-;;; time; nil if it asked the host for something the journal does not hold
-;;; next, and was given up there.
+;;; in a thread, as the listener ran it, under `%replay-step-allowance`.
+;;; Nil if it ran as it did the first time; otherwise why it was given up,
+;;; as the note the listener shows under it: it asked the host for
+;;; something the journal does not hold next, or it ran out of steps.
 ;;;
 ;;; The process replaying is the main process, which is the command loop,
 ;;; and a form may call into the command loop and wait (`open-viewer`,
@@ -664,12 +678,20 @@
                                   (setf (svref finished 0) t)
                                   (%process-wake %posted-thunks)))
                               :name "replaying a listener form")))
+    ;; Before the thread's first step: it runs only when this process
+    ;; waits below.
+    (%process-allow-steps (thread-process thread) %replay-step-allowance)
     (do () ((svref finished 0))
       (%wait-until (lambda () (or (svref finished 0) (svref %posted-thunks 0)))
                    :on %posted-thunks)
       (dolist (thunk (%take-posted)) (%run-command thunk)))
     (join-thread thread :default nil)
-    (eq (car result) :done)))
+    (cond ((eq (car result) :done) nil)
+          ((%process-allowance-spent-p (thread-process thread))
+           (format nil "it did not end within ~:D steps" %replay-step-allowance))
+          ((eq (car result) :diverged)
+           "it asked for something it did not ask for the first time")
+          (t "it did not finish"))))
 
 (defun %replay-form (text package answers)
   (let ((*package* package)

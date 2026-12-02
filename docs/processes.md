@@ -271,6 +271,42 @@ it costs: a cleanup that waits for another thread, a `join-thread` inside an
 `unwind-protect`, cannot finish, because that thread does not run; it uses
 up its allowance and is dropped, as a cleanup that loops is.
 
+## A step allowance
+
+A process other than the main one may be given a **step allowance**
+(#223, 3 Dec 2026): a number of its own steps after which the machine ends
+it. The allowance lives in the process's `ALLOWANCE` slot, which holds nil
+(no allowance), a fixnum (the steps left), or t (spent). At each step the
+running process takes, `Vm::count_allowance` lowers the count, and the step
+that spends the last of it sets the slot to t and calls
+`process::tell_to_end`. From there the end is the one described above: at
+the process's next safe step it unwinds to its base, running its cleanups.
+
+Lisp sees two primitives. `%process-allow-steps` gives a process an
+allowance and answers t, or nil for the main process and for one that has
+ended. `%process-allowance-spent-p` says whether a process ran out. No
+primitive answers how many steps are left, for the same reason rule 4 hides
+the slice budget: a program that could read the count could behave
+differently as it falls. A process made by one with an allowance gets one of
+its own, as large as what its maker has left, so a thread started by a
+limited form cannot keep that form waiting for ever.
+
+Only the process's own steps count. Steps of other processes, steps while
+it is parked, and how the host slices the run make no difference, so a
+process is given up at the same point on every machine and in every run.
+`a_step_allowance_ends_a_thread` checks this: a thread that shares the
+machine with a busy one counts exactly as far as one alone.
+
+We considered two other ways to bound a replayed form. A time limit from the
+host's clock was simpler, but whether a form is given up would then depend
+on how fast the machine is, and a world might open on a laptop and not on a
+phone. Leaving Stop as the only answer cost nothing to build, but needed a
+person at the keyboard. The allowance costs a process slot (image format
+13) and one slot read per step for a process that has none.
+
+Replay is the one user so far: each listener form replayed runs in a thread
+with `%replay-step-allowance` steps, a hundred million (`listener.lisp`).
+
 ## The compiler's state
 
 #111 decided that the compiler's globals (`%code`, `%constants`, ...) become

@@ -1106,6 +1106,8 @@ a dead one would keep what it last held alive. ([25](part-3-compiling/25-a-machi
 **Static area.** The first words of the heap, which the collector copies verbatim and never relocates. A reference into it is therefore a compile-time constant, which is how `nil` can be an ordinary symbol *and* `Value::NIL` a Rust constant. `t` lives there too; the keyword package will. ([11](part-2-reading-and-running/11-the-trouble-with-nil.md))
 
 <a id="stream"></a>
+**Step allowance.** A number of its own steps that a [process](#process) may run before the machine ends it, as `terminate-thread` would. Only the process's own steps count, so it is given up at the same point on every machine, however the host [slices](#slice) the run. A world replaying its journal gives one to each form, so that a form that does not end cannot keep the world from opening. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))
+
 **Stream.** An object that hands out characters one at a time (an *input* stream) or accepts them (an *output* stream), remembering where it is. Quokka's tier 1 has string input streams and the [console input stream](#console-input-stream); output streams come with the printer. ([38](part-6-self-hosting/38-reading-in-lisp.md), [88](part-10-frames/88-reading-the-console.md))
 
 <a id="string"></a>

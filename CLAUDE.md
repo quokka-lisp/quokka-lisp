@@ -40,8 +40,8 @@ issue before working near one:
   told inside it.
 
 Two numbers that are asserted in tests and change with the library: a warm
-rebuild reports `(:FORMS 3288 :REPLACED 2323)` (`differential.rs`), and the
-image format is 12.
+rebuild reports `(:FORMS 3289 :REPLACED 2323)` (`differential.rs`), and the
+image format is 13.
 
 **Where the history is.** This file holds what is standing. How each step
 went, what it found and what it cost is in `CHANGELOG.md`, in the book, in
@@ -209,7 +209,9 @@ find out why** (dumps in `target/fixpoint/`).
   dropped, so fp never lies above sp between steps.
 - **The machine has no clock, for good**: `%current-time` and `%TIMER` are
   host requests. **Lisp is never told** when a collection happens or how
-  much budget is left (rule 4).
+  much budget is left (rule 4), nor how much of a process's step allowance
+  is left (`process::ALLOWANCE`, #223): it sets one and asks only whether
+  it was spent.
 - **A new kind of object** needs a kind in the type algebra (`%kinds`,
   `%object-kind`, `%parse-atom`) and, if it can be an array, in `array.rs`.
 - **An image moves to a new format through its source**, never by a reader

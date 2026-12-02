@@ -216,7 +216,9 @@ fn the_table_order_is_pinned() {
             "%MAKE-DOUBLE-VECTOR",
             "%POST-EVENT",
             "%JOURNAL",
-            "%JOURNAL-ENTRIES"
+            "%JOURNAL-ENTRIES",
+            "%PROCESS-ALLOW-STEPS",
+            "%PROCESS-ALLOWANCE-SPENT-P"
         ]
     );
 }

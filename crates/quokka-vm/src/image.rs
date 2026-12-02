@@ -115,7 +115,9 @@ pub const MAGIC: u64 = u64::from_le_bytes(*b"QUOKKA\0\0");
 /// scalars (per-process value cells); a process parks on a wait object
 /// (waiting in the scheduler); and two new object types, packed arrays of
 /// bytes and of doubles.
-pub const FORMAT_VERSION: u64 = 12;
+///
+/// **Version 13** (#223): a process has a slot more, its step allowance.
+pub const FORMAT_VERSION: u64 = 13;
 
 /// Words before the heap's own: magic, version, length, checksum, scalars,
 /// and how much machine the image needs.

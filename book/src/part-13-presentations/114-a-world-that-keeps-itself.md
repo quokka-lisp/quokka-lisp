@@ -9,7 +9,8 @@
 
 *Status: done. Built in the third sub-step of step G of phase 5 (#209),
 and rebuilt around the listener's forms in step B2 of phase 6 (#219, #220,
-#213, #223). The step allowance for a replayed form is not built yet.*
+#213, #223). The step allowance for a replayed form was added at the end
+of phase 6 (#223).*
 
 ## No Save button
 
@@ -135,11 +136,83 @@ says on the console which entry it gave up and shows it marked. If even
 that fails, the start page offers *Open without replaying*, which opens the
 last snapshot and drops the journals written since, after asking.
 
-`docs/design.md` also gives each replayed form a step allowance, so that a
-loop is given up without anyone pressing Stop. It is not built: the machine
-counts steps for a slice and not for a process, and Lisp is never told how
-many are left (rule 4), so the allowance needs a decision on how a world
-measures it.
+## A form that does not end
+
+Stop needs a person at the keyboard, and a world that opens on its own
+should not. So each replayed form also runs under a **step allowance**: its
+thread may run a hundred million of its own steps, about five seconds in a
+browser, and the machine ends it when they are spent. The entry is then
+shown marked, with the note *it did not end within 100,000,000 steps*, and
+*Run Again* runs it with no allowance. Replay goes on with the next entry.
+
+For most of phase 6 the allowance was written into `docs/design.md` and not
+built, because we could not say how a world should measure it. The machine
+counted steps only for a slice, the stretch of work the host asks for
+between two looks at the page, and a slice's budget is the host's business:
+Lisp is never told how much of it is left (rule 4, chapter 2). We had three
+choices. A time limit from the host's clock was the simplest, but a form
+would then be given up sooner on a slow phone than on a fast laptop, and the
+same world would open differently on the two. We could also have left Stop
+as the only way out. We chose the third, which cost the most to build: the
+machine counts, for each process, the steps that process itself runs.
+
+The count lives in the process object, in a slot called `ALLOWANCE`. It is
+nil for a process with no allowance, the number of steps left for one that
+has one, and t once they are spent. At every step the machine takes for a
+process, it does this (`vm.rs`):
+
+```rust
+fn count_allowance(&mut self, running: Value<'h>) {
+    let Some(left) = self.mc.slot(running, crate::process::ALLOWANCE).as_fixnum() else {
+        return;
+    };
+    if self.mc.slot(running, crate::process::MAIN) != Value::NIL {
+        return;
+    }
+    if left > 1 {
+        let fewer = Value::fixnum(left - 1).expect("a smaller count is a fixnum");
+        self.mc.set_slot(running, crate::process::ALLOWANCE, fewer);
+    } else {
+        self.mc
+            .set_slot(running, crate::process::ALLOWANCE, Value::T);
+        crate::process::tell_to_end(self.mc, running);
+    }
+}
+```
+
+`tell_to_end` is what `terminate-thread` calls (chapter 91). The process is
+not stopped on the spot. At its next safe step it unwinds to its base and
+runs its cleanups on the way, so a form given up in the middle of taking a
+lock lets the lock go. A process with no allowance pays for one slot read a
+step.
+
+Because only a process's own steps are counted, the count does not depend
+on how the host cuts the run into slices, or on what other threads do in
+between. A test runs the same counting loop twice, once alone and once
+beside a thread that does nothing but yield, and both get exactly as far.
+Lisp gets two primitives: `%process-allow-steps` gives a process an
+allowance, and `%process-allowance-spent-p` asks whether it ran out. Nothing
+answers how many steps are left, for the reason rule 4 hides the slice
+budget: a program that could watch the count fall could do something
+different as it falls, and then the count would no longer be the same on
+every run.
+
+`%replay-listener-form` gives the allowance to the thread it starts for the
+form, before that thread has run a step:
+
+```lisp
+(%process-allow-steps (thread-process thread) %replay-step-allowance)
+```
+
+A thread that the form starts gets an allowance of its own, as large as what
+the form has left. Without that, `(join-thread (make-thread (lambda ()
+(loop))))` would keep replay waiting for ever: the form's thread waits,
+which costs it no steps, and the thread it waits for loops without one.
+
+The new slot changed the layout of a process object, and with it the image
+format, from 12 to 13. A world saved before the change cannot be opened by
+the new machine; as the start page says, that is the price of a format
+change until worlds can move to a new format through their source (#145).
 
 ## The checkpoint
 

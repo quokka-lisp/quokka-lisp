@@ -426,7 +426,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 3288 :REPLACED 2323)".into())],
+        [Outcome::Value("(:FORMS 3289 :REPLACED 2323)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -1353,6 +1353,62 @@ fn ending_a_thread_waits_until_it_is_safe() {
     assert_eq!(
         out,
         "=> T\n=> 0\n=> 0\n=> 1\n=> (:TYPED :SEEN)\n=> :CLOSED-TWICE\n=> :QUIET\n"
+    );
+}
+
+/// A step allowance (#223): a thread that runs out of its allowance is
+/// ended as `terminate-thread` ends one, cleanups and all, and is known to
+/// have run out; one that finishes in time is not. Only the thread's own
+/// steps count, so a thread that shares the machine with a busy one gets
+/// exactly as far as one alone. A thread made under an allowance gets what
+/// its maker has left, so a loop in it cannot keep its maker waiting. The
+/// main process is never given one, and a count must be positive.
+#[test]
+fn a_step_allowance_ends_a_thread() {
+    let out = run_compiled(
+        "(use-package :quokka-thread) \
+         (let* ((cleaned (vector nil)) \
+                (th (make-thread (lambda () (unwind-protect (loop) (setf (svref cleaned 0) t))))) \
+                (p (quokka::thread-process th))) \
+           (list (quokka::%process-allow-steps p 10000) \
+                 (join-thread th :default :ended) \
+                 (svref cleaned 0) \
+                 (quokka::%process-allowance-spent-p p) \
+                 (quokka::%process-state p))) \
+         (let* ((th (make-thread (lambda () (+ 1 2)))) \
+                (p (quokka::thread-process th))) \
+           (quokka::%process-allow-steps p 100000) \
+           (list (join-thread th) (quokka::%process-allowance-spent-p p))) \
+         (flet ((count-until-ended (busy) \
+                  (let* ((out (vector nil)) \
+                         (th (make-thread (lambda () \
+                                            (let ((n 0)) \
+                                              (unwind-protect (loop (setq n (+ n 1))) \
+                                                (setf (svref out 0) n)))))) \
+                         (other (when busy (make-thread (lambda () (loop (thread-yield))))))) \
+                    (quokka::%process-allow-steps (quokka::thread-process th) 50000) \
+                    (join-thread th :default nil) \
+                    (when other (terminate-thread other) (join-thread other :default nil)) \
+                    (svref out 0)))) \
+           (let ((alone (count-until-ended nil)) (beside (count-until-ended t))) \
+             (list (> alone 100) (= alone beside)))) \
+         (let* ((inner (vector nil)) \
+                (th (make-thread (lambda () \
+                                   (let ((child (make-thread (lambda () (loop))))) \
+                                     (setf (svref inner 0) child) \
+                                     (join-thread child :default :child-ended)))))) \
+           (quokka::%process-allow-steps (quokka::thread-process th) 100000) \
+           (list (join-thread th :default :outer-ended) \
+                 (quokka::%process-allowance-spent-p (quokka::thread-process th)) \
+                 (quokka::%process-allowance-spent-p (quokka::thread-process (svref inner 0))))) \
+         (list (quokka::%process-allow-steps (quokka::%current-process) 10) \
+               (handler-case (quokka::%process-allow-steps (quokka::%current-process) 0) \
+                 (type-error () :refused)))",
+    );
+    assert_eq!(
+        out,
+        "=> T\n=> (T :ENDED T T :TERMINATED)\n=> (3 NIL)\n=> (T T)\n\
+         => (:CHILD-ENDED NIL T)\n=> (NIL :REFUSED)\n"
     );
 }
 
