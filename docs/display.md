@@ -102,6 +102,7 @@ grow by phase:
 | `:frame` | a tile's title and command bar, drawn by Lisp | 5 (step E, #206) |
 | `:button` | a command's button: `:label`, `:enabled`, and `:why` it does not apply | 5 (step E, #206); `:why` 6 (step D, #302) |
 | `:menu` | the menu a right press opens, shown where the pointer was | 5 (step E, #206) |
+| `:dialog` | a question over a tile, `:confirm`'s: its title, then the button that runs the command and Cancel; Escape presses the last | 6 (step E, #303) |
 | `:presentation` | a record that shows an object, clickable; an SVG group inside a picture | 5 (step E, #205) |
 | `:table`, `:row`, `:cell` | `formatting-table`'s rows of cells, drawn as an HTML table whose columns the browser sizes (`:x-spacing`, `:y-spacing`, `:equalize-column-widths`; a cell's `:align-x`, `:align-y`, `:min-width`, `:min-height`) | 6 (step C, #301) |
 

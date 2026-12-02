@@ -1214,6 +1214,150 @@ fn parse_input_by_default_and_a_form_of_rows() {
     assert!(first.contains(":TEXT \"3\""), "{first}");
 }
 
+// ---- commands of more than one argument (#303) ------------------------------
+
+/// The number of the presentation whose text is TEXT.
+fn presentation_of(messages: &str, text: &str) -> u64 {
+    let tail = format!(" NIL {}))", lisp_string(text));
+    let mut rest = messages;
+    while let Some(at) = rest.find("(:PRESENTATION ") {
+        let after = &rest[at + 15..];
+        let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let inner = &after[digits.len()..];
+        // ` NIL (:TEXT n NIL "Ada"))`
+        if let Some(text_at) = inner.strip_prefix(" NIL (:TEXT ") {
+            let n: String = text_at.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if text_at[n.len()..].starts_with(&tail) {
+                return digits.parse().unwrap();
+            }
+        }
+        rest = after;
+    }
+    panic!("no presentation of {text} in {messages}")
+}
+
+/// A viewer of people, each drawn by a `present` method and followed by a
+/// button that greets them, with commands of two arguments, one that asks
+/// first, and a key written as a character; typed into the listener and
+/// opened beside it.
+fn people() -> (Quokka, String, String) {
+    let (mut q, first) = listener();
+    let program = "(defpackage :people (:use :common-lisp :quokka-ui)) (in-package :people) \
+         (defclass person () ((name :initarg :name :reader name))) \
+         (define-presentation-type person ()) \
+         (define-presentation-method present (object (type person) stream view) \
+           (write-string (name object) stream)) \
+         (defvar *people* (list (make-instance 'person :name \"Ada\") \
+                                (make-instance 'person :name \"Niklaus\"))) \
+         (defvar *log* nil) \
+         (define-viewer people-viewer () ()) \
+         (defmethod viewer-title ((v people-viewer)) \"People\") \
+         (defmethod display-viewer ((v people-viewer) stream) \
+           (dolist (p *people*) \
+             (present p 'person :stream stream) \
+             (command-button stream '(greet :label \"Hi\") p) \
+             (terpri stream)) \
+           (format stream \"~&log ~{~A~^,~}\" (reverse *log*))) \
+         (define-command (greet :applies-to people-viewer) (v (p 'person)) \
+           (push (name p) *log*)) \
+         (define-command (forget :applies-to people-viewer \
+                                 :confirm (format nil \"Forget ~A?\" (name p))) \
+             (v (p 'person)) \
+           (push (format nil \"-~A\" (name p)) *log*) \
+           (setf *people* (remove p *people*))) \
+         (define-command (clear-log :applies-to people-viewer :keys (#\\c)) (v) \
+           (setq *log* nil))";
+    let after = type_in(&mut q, focused(&first), program, "Enter");
+    assert!(after.contains("CLEAR-LOG"), "{after}");
+    let opened = type_in(
+        &mut q,
+        focused(&after),
+        "(open-viewer 'people-viewer)",
+        "Enter",
+    );
+    (q, first, opened)
+}
+
+fn right_press(q: &mut Quokka, target: u64) -> String {
+    q.post_event(&format!(
+        "(:pointer :target {target} :action :down :x 1 :y 1 :button 2)"
+    ));
+    settle(q)
+}
+
+fn click(q: &mut Quokka, target: u64) -> String {
+    q.post_event(&format!("(:click :target {target})"));
+    settle(q)
+}
+
+/// A row's button runs a command of two arguments with its row's object;
+/// `present` draws a person by the type's method; a right press on a
+/// person lists the viewer's commands that take one, and runs them; the
+/// command line asks for the person and a click supplies it; and a key
+/// written as a character runs its command.
+#[test]
+fn commands_take_a_presentation_as_their_second_argument() {
+    let (mut q, first, opened) = people();
+    let ada = presentation_of(&opened, "Ada");
+    let niklaus = presentation_of(&opened, "Niklaus");
+    assert!(!opened.contains("#<PERSON"), "{opened}");
+    assert!(opened.contains("log \""), "{opened}");
+
+    let hi = node_id(&opened, "BUTTON", " (:LABEL \"Hi\" :ENABLED T").expect("Hi");
+    assert!(click(&mut q, hi).contains("log Ada\""));
+
+    let menu = right_press(&mut q, niklaus);
+    assert!(menu.contains("(:MENU "), "{menu}");
+    assert!(menu.contains("(:LABEL \"Forget\" :ENABLED T)"), "{menu}");
+    let greet = node_id(&menu, "BUTTON", " (:LABEL \"Greet\" :ENABLED T").expect("Greet");
+    assert!(click(&mut q, greet).contains("log Ada,Niklaus\""));
+
+    let line = node_id(
+        &first,
+        "EDITOR",
+        " (:TEXT \"\" :START 0 :END 0 :KEYS (\"Enter\" \"Escape\"))",
+    )
+    .expect("the command line's editor");
+    let asking = type_in(&mut q, line, "greet", "Enter");
+    assert!(asking.contains("Greet: click a person."), "{asking}");
+    q.post_event(&format!(
+        "(:pointer :target {ada} :action :down :x 1 :y 1 :button 0)"
+    ));
+    assert!(settle(&mut q).contains("log Ada,Niklaus,Ada\""));
+
+    assert!(opened.contains("(:KEYS (\"c\" \"F6\""), "{opened}");
+    let tile = node_id(&opened, "TILE", " (:KEYS (\"c\"").expect("the people's tile");
+    q.post_event(&format!("(:key :target {tile} :key \"c\" :code \"KeyC\")"));
+    assert!(settle(&mut q).contains("log \""));
+}
+
+/// A command with `:confirm` asks first, in a dialog over its tile whose
+/// first button has the focus: Cancel runs nothing, the first button runs
+/// the command.
+#[test]
+fn confirm_asks_before_a_command_runs() {
+    let (mut q, _, opened) = people();
+    let ada = presentation_of(&opened, "Ada");
+    let menu = right_press(&mut q, ada);
+    let forget = node_id(&menu, "BUTTON", " (:LABEL \"Forget\" :ENABLED T").expect("Forget");
+    let asked = click(&mut q, forget);
+    assert!(asked.contains("(:DIALOG "), "{asked}");
+    assert!(asked.contains("\"Forget Ada?\""), "{asked}");
+    let yes = node_id(&asked, "BUTTON", " (:LABEL \"Forget\" :ENABLED T").expect("yes");
+    assert!(asked.contains(&format!("(:FOCUS {yes})")), "{asked}");
+    let cancel = node_id(&asked, "BUTTON", " (:LABEL \"Cancel\" :ENABLED T").expect("Cancel");
+    let cancelled = click(&mut q, cancel);
+    assert!(cancelled.contains("(:REMOVE "), "{cancelled}");
+    assert!(!cancelled.contains("-Ada"), "{cancelled}");
+
+    let menu = right_press(&mut q, ada);
+    let forget = node_id(&menu, "BUTTON", " (:LABEL \"Forget\" :ENABLED T").expect("Forget");
+    let asked = click(&mut q, forget);
+    let yes = node_id(&asked, "BUTTON", " (:LABEL \"Forget\" :ENABLED T").expect("yes");
+    let done = click(&mut q, yes);
+    assert!(done.contains("log -Ada\""), "{done}");
+}
+
 // ---- drawing (#143) --------------------------------------------------------
 
 /// A picture drawn in the listener is a drawing record of shapes, sent as

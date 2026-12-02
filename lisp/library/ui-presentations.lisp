@@ -179,13 +179,19 @@
        (add-record (stream-container target) record)
        (setf (%stream-current target) nil)))))
 
-;;; Write OBJECT to STREAM as a presentation of TYPE, as `prin1` writes it.
-;;; CLIM's `present`, without its views.
+;;; Write OBJECT to STREAM (t: `*standard-output*`) as a presentation of
+;;; TYPE: by the type's `present` method, found along its supertypes
+;;; (`define-presentation-method present (object (type card) stream
+;;; view)`), else as `prin1` writes it (#303). CLIM's `present`; there is
+;;; one view, which a method is given as nil.
 (defun present (object &optional (type (presentation-type-of object))
                 &key (stream *standard-output*) view)
-  (declare (ignore view))
-  (with-output-as-presentation (stream object type)
-    (prin1 object stream)))
+  (let ((stream (if (member stream '(t nil)) *standard-output* stream)))
+    (with-output-as-presentation (stream object type)
+      (let ((method (%find-presentation-method 'present type)))
+        (if method
+            (funcall method object type stream view)
+            (prin1 object stream))))))
 
 ;;; The innermost presentation an event's record is in, if any: what a
 ;;; click was on.

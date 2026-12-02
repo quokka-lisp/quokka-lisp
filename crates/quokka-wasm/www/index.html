@@ -91,6 +91,13 @@
       .q-layout-row { display: flex; align-items: flex-start; }
       .q-layout-row > .q-block { flex: none; padding-top: 2px; }
       .q-layout-row > .q-editor { flex: 1; }
+      /* A question over a tile (#303). */
+      .q-dialog { position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%);
+                  z-index: 20; min-width: 220px; padding: 12px 14px; border-radius: 8px;
+                  background: var(--q-surface, var(--q-editor)); color: var(--q-ink);
+                  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25); }
+      .q-dialog > .q-title { display: block; margin-bottom: 10px; }
+      .q-dialog > button { margin-right: 6px; }
       /* Tables (#301): the browser sizes the columns. The spacing is each
          table's own, padding cells on the right and below but the last. */
       .q-table { border-collapse: separate; border-spacing: 0;

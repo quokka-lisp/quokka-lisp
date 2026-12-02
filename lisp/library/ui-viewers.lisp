@@ -1234,6 +1234,7 @@
     (setq %erring-viewer viewer)
     (when (typep event '(or click pointer-press pointer-release key-press key-down editor-point))
       (%close-menu-unless-in target)
+      (%close-dialog-unless-in target)
       (%close-completion-unless-in target))
     ;; What the page reports, the records keep, before anyone is asked: an
     ;; editor's text and caret, a tile's size.

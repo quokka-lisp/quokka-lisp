@@ -41,6 +41,6 @@ extend-text-40 2832
 record-accessor 27
 draw-rectangle 3403
 redisplay-picture 101812
-redisplay-frame 5653
-redisplay-100-rows 3242266
-redisplay-100-button-rows 4719062
+redisplay-frame 5710
+redisplay-100-rows 3260566
+redisplay-100-button-rows 4784462

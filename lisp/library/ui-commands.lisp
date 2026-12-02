@@ -27,6 +27,9 @@
   ;; whether it makes sense now, and the form it was made from, which the
   ;; command line shows to say why a command does not apply.
   when when-form
+  ;; Nil, or a function of the command's arguments whose value is the
+  ;; question to ask before it runs, nil for none (`:confirm`, #303).
+  confirm
   ;; Each parameter and its type, `(name type)`.
   arguments
   documentation)
@@ -40,21 +43,27 @@
 ;;; leaves the list as it was.
 (defvar %commands nil)
 
-;;; `(define-command (name &key applies-to label keys bar when documentation)
-;;;    lambda-list body...)`. The first parameter is what the command
-;;; applies to: the viewer, or the object of the presentation it was
-;;; chosen on. A parameter may be written `(name type)`, CLIM's form, the
-;;; type a form evaluated when the command is defined. WHEN is a form, in
-;;; which the first parameter is bound.
+;;; `(define-command (name &key applies-to label keys bar when confirm
+;;;    documentation) lambda-list body...)`. The first parameter is what the
+;;; command applies to: the viewer, or the object of the presentation it
+;;; was chosen on. A parameter may be written `(name type)`, CLIM's form,
+;;; the type a form evaluated when the command is defined; a command on a
+;;; viewer may take a presentation's object as its second (#303). WHEN is a
+;;; form in which the parameters are bound, those not yet known nil; so is
+;;; CONFIRM, whose value is the question asked before the command runs.
+;;; A key is a keyword (`:arrow-right`), a character (`#\n`, `#\Return`),
+;;; or a list of modifiers and one of those.
 (defmacro define-command (name-and-options lambda-list &body body)
   (let* ((name (if (consp name-and-options) (car name-and-options) name-and-options))
          (options (if (consp name-and-options) (cdr name-and-options) nil))
          (parameters (mapcar (lambda (p) (if (consp p) (car p) p)) lambda-list))
          (first (car parameters))
-         (test (getf options :when)))
+         (rest (cdr parameters))
+         (test (getf options :when))
+         (confirm (getf options :confirm)))
     (do ((tail options (cddr tail)))
         ((endp tail))
-      (unless (member (car tail) '(:applies-to :label :keys :bar :when :documentation))
+      (unless (member (car tail) '(:applies-to :label :keys :bar :when :confirm :documentation))
         (error "~S is not an option of define-command" (car tail))))
     `(progn
        (defun ,name ,parameters ,@body)
@@ -63,10 +72,9 @@
                         :label ,(getf options :label)
                         :keys ',(getf options :keys)
                         :bar ,(getf options :bar)
-                        :when ,(cond ((null test) nil)
-                                     (first `(lambda (,first) (declare (ignorable ,first)) ,test))
-                                     (t `(lambda (ignored) (declare (ignore ignored)) ,test)))
+                        :when ,(%command-option-function test first rest)
                         :when-form ',test
+                        :confirm ,(%command-option-function confirm first rest)
                         :documentation ,(getf options :documentation)
                         :arguments (list ,@(mapcar (lambda (p)
                                                      (if (consp p)
@@ -75,12 +83,21 @@
                                                    lambda-list)))
        ',name)))
 
-(defun %define-command (name &key applies-to label keys bar when when-form documentation
-                                arguments)
+;;; A form of a command's arguments as a function of them: those not yet
+;;; known when it is asked are nil.
+(defun %command-option-function (form first rest)
+  (cond ((null form) nil)
+        (first `(lambda (,first &optional ,@rest)
+                  (declare (ignorable ,first ,@rest))
+                  ,form))
+        (t `(lambda (&rest ignored) (declare (ignore ignored)) ,form))))
+
+(defun %define-command (name &key applies-to label keys bar when when-form confirm
+                                documentation arguments)
   (let ((command (%make-command :name name :applies-to applies-to
                                 :label (or label (%command-title name))
                                 :keys keys :page-keys (mapcar #'%page-key-name keys)
-                                :bar bar :when when :when-form when-form
+                                :bar bar :when when :when-form when-form :confirm confirm
                                 :documentation documentation :arguments arguments))
         (old (member name %commands :key #'command-name)))
     (if old
@@ -141,24 +158,16 @@
           (when at (push (cons at command) ranked)))))
     (mapcar #'cdr (stable-sort (nreverse ranked) #'< :key #'car))))
 
-;;; The commands a presentation can be given to, in the order they were
-;;; defined.
-(defun %presentation-commands (presentation)
-  (remove-if-not (lambda (command)
-                   (and (command-applies-to command)
-                        (not (%viewer-command-p command))
-                        (%presentation-matches-p presentation (command-applies-to command))))
-                 %commands))
-
 ;;; Why a command's `:when` said no, when it knows better than "the form
 ;;; is false": `viewer-fields-valid-p` leaves the first complaint here.
 (defvar %unmet-reason nil)
 
-;;; Does COMMAND make sense for OBJECT now? A `:when` that signals says no.
-(defun %command-enabled-p (command object)
+;;; Does COMMAND make sense for OBJECT, and the ARGUMENTS after it, now? A
+;;; `:when` that signals says no.
+(defun %command-enabled-p (command object &optional arguments)
   (let ((test (command-when command)))
     (or (null test)
-        (handler-case (and (funcall test object) t)
+        (handler-case (and (apply test object arguments) t)
           (error () nil)))))
 
 ;;; Whether COMMAND makes sense for OBJECT now, and if not, the reason its
@@ -166,9 +175,9 @@
 ;;; asks this of every bar command at every redisplay, so it formats
 ;;; nothing: building the sentence here took a frame's redisplay from
 ;;; 5,184 steps to 81,686 (#302).
-(defun %command-state (command object)
+(defun %command-state (command object &optional arguments)
   (let ((%unmet-reason nil))
-    (if (%command-enabled-p command object)
+    (if (%command-enabled-p command object arguments)
         (values t nil)
         (values nil %unmet-reason))))
 
@@ -183,16 +192,26 @@
               (let ((*package* (or (symbol-package (command-name command)) *package*)))
                 (format nil "~S is false." (command-when-form command))))))
 
-;;; Run COMMAND on OBJECT, if it makes sense; whether it ran.
-(defun %run-command-on (command object)
-  (when (%command-enabled-p command object)
-    ;; An error in a command run on a viewer is that viewer's, wherever the
-    ;; command was asked for: the command line, a menu, a key (#232).
-    (let ((%erring-viewer (if (typep object 'viewer) object %erring-viewer)))
-      (if (command-arguments command)
-          (funcall (command-name command) object)
-          (funcall (command-name command))))
+;;; Run COMMAND on OBJECT and the ARGUMENTS after it, if it makes sense;
+;;; whether it ran, or asked first. A command with `:confirm` is not run
+;;; when asked for, since nothing may wait (rule 4): a question is shown,
+;;; and its first button runs it (#303).
+(defun %run-command-on (command object &optional arguments)
+  (when (%command-enabled-p command object arguments)
+    (let ((question (and (command-confirm command)
+                         (apply (command-confirm command) object arguments))))
+      (if question
+          (%ask-to-confirm command object arguments question)
+          (%call-command command object arguments)))
     t))
+
+(defun %call-command (command object arguments)
+  ;; An error in a command run on a viewer is that viewer's, wherever the
+  ;; command was asked for: the command line, a menu, a key (#232).
+  (let ((%erring-viewer (if (typep object 'viewer) object %erring-viewer)))
+    (if (command-arguments command)
+        (apply (command-name command) object arguments)
+        (funcall (command-name command)))))
 
 ;;; ------------------------------------------------------------------------
 ;;; Buttons
@@ -213,13 +232,13 @@
 ;;; it applies, if already known, with REASON as `%command-state` answers
 ;;; it; or `:ask`. A button that does not apply says why (`:why`), which
 ;;; the page shows when the pointer rests on it (#302).
-(defun %command-button-record (command object &optional label (enabled :ask) reason)
+(defun %command-button-record (command object &optional label (enabled :ask) reason arguments)
   (multiple-value-bind (enabled reason)
-      (if (eq enabled :ask) (%command-state command object) (values enabled reason))
+      (if (eq enabled :ask) (%command-state command object arguments) (values enabled reason))
     (let ((why (if enabled nil (%command-why command reason)))
           (button (%make-button (or label (command-label command))
                                 enabled
-                                (lambda () (%run-command-on command object))
+                                (lambda () (%run-command-on command object arguments))
                                 (command-name command))))
       (when why
         (setf (record-properties button)
@@ -236,11 +255,26 @@
 ;;; button that belongs inside a viewer's contents rather than in its
 ;;; command bar. OBJECT is what the command applies to: by default, the
 ;;; viewer being drawn.
-(defun command-button (stream name &key label (object %drawing-viewer))
-  (let ((command (or (find-command name) (error "there is no command named ~S" name)))
-        (target (stream-record-stream (if (member stream '(t nil)) *standard-output* stream))))
+;;; `(command-button stream 'edit-card card)`: ARGUMENTS are the command's,
+;;; after the viewer for a command on a viewer, and all of them for one on
+;;; a presentation type, so the call reads as a call of the command, which
+;;; is what pressing the button is (#303). NAME may be `(name :label
+;;; "Open")`, as `define-command` names its options.
+(defun command-button (stream name &rest arguments)
+  (let* ((label (and (consp name) (getf (cdr name) :label)))
+         (name (if (consp name) (car name) name))
+         (command (or (find-command name) (error "there is no command named ~S" name)))
+         (target (stream-record-stream (if (member stream '(t nil)) *standard-output* stream)))
+         (on-viewer (or (%viewer-command-p command) (null arguments)))
+         (object (if on-viewer %drawing-viewer (car arguments)))
+         (arguments (if on-viewer arguments (cdr arguments))))
     (unless target (error "~S cannot show a button" stream))
-    (add-record (stream-container target) (%command-button-record command object label))
+    (unless (= (length (command-arguments command)) (+ 1 (length arguments)))
+      (error "~A takes ~D argument~:P after what it applies to, not ~D"
+             (%command-title name) (max 0 (- (length (command-arguments command)) 1))
+             (length arguments)))
+    (add-record (stream-container target)
+                (%command-button-record command object label :ask nil arguments))
     (setf (%stream-current target) nil)
     name))
 
@@ -388,11 +422,23 @@
                  (%page-key key))))
 
 ;;; :ARROW-RIGHT → "ArrowRight", :ENTER → "Enter", :A → "a", :SPACE → " ".
+;;; A character is the key that types it, as CLIM's gestures allow: #\n is
+;;; "n", and Return, Newline, Escape, Tab, Space, Backspace and Rubout are
+;;; the keys of those names (#269).
 (defun %page-key (key)
-  (let ((name (symbol-name key)))
-    (cond ((= (length name) 1) (string-downcase name))
-          ((string= name "SPACE") " ")
-          (t (remove #\- (string-capitalize name))))))
+  (if (characterp key)
+      (case (char-code key)
+        ((13 10) "Enter")
+        (27 "Escape")
+        (9 "Tab")
+        (32 " ")
+        (8 "Backspace")
+        (127 "Delete")
+        (t (string key)))
+      (let ((name (symbol-name key)))
+        (cond ((= (length name) 1) (string-downcase name))
+              ((string= name "SPACE") " ")
+              (t (remove #\- (string-capitalize name)))))))
 
 ;;; The keys VIEWER's commands want, in the page's names. Asked after every
 ;;; event, and the answer changes only when a command is defined, so it is
@@ -461,24 +507,96 @@
                     (when (eq r %open-menu) (return t)))))
     (%close-menu)))
 
-;;; Open a menu in VIEWER's tile: HEADING, then a button for each command
-;;; on OBJECT that takes nothing else.
-(defun %open-command-menu (viewer heading commands object)
+;;; Open a menu in VIEWER's tile: HEADING, then a button for each of
+;;; CALLS, each a command and every argument it takes, `(command object
+;;; argument...)`.
+(defun %open-command-menu (viewer heading calls)
   (%close-menu)
   (let* ((%record-drawer nil)
          (menu (make-instance 'menu-record)))
     (let ((title (make-instance 'text-record :properties (list :title t))))
       (%extend-text title heading 0 (length heading))
       (add-record menu title))
-    (dolist (command commands)
-      (when (%single-argument-p command)
-        (let ((button (%command-button-record command object)))
-          (let ((run (%button-action button)))
-            (setf (slot-value button 'action)
-                  (lambda () (%close-menu) (funcall run))))
-          (add-record menu button))))
+    (dolist (call calls)
+      (let ((button (%command-button-record (first call) (second call) nil :ask nil (cddr call))))
+        (let ((run (%button-action button)))
+          (setf (slot-value button 'action)
+                (lambda () (%close-menu) (funcall run))))
+        (add-record menu button)))
     (add-record (viewer-tile viewer) menu)
     (setq %open-menu menu)))
+
+;;; What can be done with PRESENTATION, pressed in VIEWER, as calls: each
+;;; command on its type, and each command on a viewer whose second
+;;; parameter takes it, run on the viewer it is in if that is of the
+;;; command's class, else on the first tile of that class (#303). This is
+;;; CLIM's presentation-to-command translator, with the frame's command
+;;; table replaced by the open viewers.
+(defun %presentation-calls (presentation viewer)
+  (let ((object (presentation-object presentation))
+        (calls nil))
+    (dolist (command %commands (nreverse calls))
+      (let ((parameters (command-arguments command)))
+        (cond ((null (command-applies-to command)))
+              ((%viewer-command-p command)
+               (when (and (cdr parameters) (null (cddr parameters))
+                          (%presentation-matches-p presentation (second (second parameters))))
+                 (let* ((class (command-applies-to command))
+                        (on (cond ((typep viewer class) viewer)
+                                  ((typep %focused-viewer class) %focused-viewer)
+                                  (t (find-if (lambda (v) (typep v class)) (%tile-viewers))))))
+                   (when on (push (list command on object) calls)))))
+              ((and (%single-argument-p command)
+                    (%presentation-matches-p presentation (command-applies-to command)))
+               (push (list command object) calls)))))))
+
+;;; ------------------------------------------------------------------------
+;;; Asking first (#303)
+
+;;; A question over a viewer, `:confirm`'s: its text, then a button that
+;;; runs the command and one that does not. One is open at a time; a press
+;;; outside it, or Escape, which the page sends as a click on its last
+;;; button, gives it up. Its first button has the focus, so Enter answers
+;;; yes, as on the web.
+(defclass dialog-record (block-record) ())
+(defmethod record-kind ((record dialog-record)) :dialog)
+
+(defvar %open-dialog nil)
+
+(defun %close-dialog ()
+  (when %open-dialog
+    (remove-record %open-dialog)
+    (setq %open-dialog nil)))
+
+(defun %close-dialog-unless-in (target)
+  (when (and %open-dialog
+             (not (do ((r target (record-parent r)))
+                      ((null r) nil)
+                    (when (eq r %open-dialog) (return t)))))
+    (%close-dialog)))
+
+(defun %ask-to-confirm (command object arguments question)
+  (%close-menu)
+  (%close-dialog)
+  (let* ((viewer (if (typep object 'viewer) object %focused-viewer))
+         (%record-drawer nil)
+         (dialog (make-instance 'dialog-record))
+         (yes (%make-button (command-label command) t
+                            (lambda ()
+                              (%close-dialog)
+                              (when (%command-enabled-p command object arguments)
+                                (%call-command command object arguments)))
+                            :yes))
+         (title (make-instance 'text-record :properties (list :title t)))
+         (text (if (stringp question) question (princ-to-string question))))
+    (%extend-text title text 0 (length text))
+    (add-record dialog title)
+    (add-record dialog yes)
+    (add-record dialog (%make-button "Cancel" t (lambda () (%close-dialog)) :no))
+    (add-record (viewer-tile viewer) dialog)
+    (setq %open-dialog dialog)
+    (focus-record yes)
+    dialog))
 
 ;;; What the platform does with a press: a right press over a presentation
 ;;; opens the menu of what can be done with its object, and elsewhere in a
@@ -489,10 +607,13 @@
       (if presentation
           (%open-command-menu viewer
                               (%type-heading (presentation-type presentation))
-                              (%presentation-commands presentation)
-                              (presentation-object presentation))
+                              (%presentation-calls presentation viewer))
           (%open-command-menu viewer (format nil "~A" (viewer-title viewer))
-                              (viewer-commands viewer) viewer))
+                              (mapcan (lambda (command)
+                                        (if (%single-argument-p command)
+                                            (list (list command viewer))
+                                            nil))
+                                      (viewer-commands viewer))))
       t)))
 
 (defun %type-heading (type)
@@ -660,7 +781,8 @@
   ((editor :accessor %command-line-editor)
    ;; The text record under the editor where the command line answers.
    (answer :accessor %command-line-answer)
-   ;; A command waiting for a presentation to be clicked, or nil.
+   ;; A command waiting for presentations to be clicked, `(command
+   ;; argument...)` with the arguments given so far, or nil.
    (pending :initform nil :accessor %command-line-pending))
   (:default-initargs :display-time nil :title "Command line"))
 
@@ -727,9 +849,6 @@
     (cond ((string= (string-trim " " text) "") (%command-line-say line ""))
           ((null command)
            (%command-line-say line (format nil "There is no command named ~A." (string-trim " " text))))
-          ((not (%single-argument-p command))
-           (%command-line-say line (format nil "~A takes more than one argument, which the command line cannot ask for yet."
-                                           (%command-title (command-name command)))))
           ((null (command-applies-to command))
            (%command-line-say line "")
            (funcall (command-name command)))
@@ -741,24 +860,45 @@
                  ((not (%command-enabled-p command target))
                   (%command-line-say line (%command-why command
                                                          (nth-value 1 (%command-state command target)))))
+                 ((not (%single-argument-p command))
+                  (%ask-for-argument line (list command target)))
                  (t (%command-line-say line "")
                     (%run-command-on command target))))
-          (t (setf (%command-line-pending line) command)
-             (%command-line-say line (format nil "~A: click ~A."
-                                             (%command-title (command-name command))
-                                             (if (eq (command-applies-to command) t)
-                                                 "anything shown"
-                                                 (format nil "a ~A" (%type-heading (command-applies-to command))))))))))
+          (t (%ask-for-argument line (list command))))))
+
+;;; Wait for the next argument PENDING's command takes, `(command argument
+;;; ...)` holding those given: the next left press on a presentation of
+;;; its type supplies it (#303).
+(defun %ask-for-argument (line pending)
+  (let* ((command (car pending))
+         (type (second (nth (length (cdr pending)) (command-arguments command)))))
+    (setf (%command-line-pending line) pending)
+    (%command-line-say line (format nil "~A: click ~A."
+                                    (%command-title (command-name command))
+                                    (if (eq type t)
+                                        "anything shown"
+                                        (format nil "a ~A" (%type-heading type)))))))
 
 ;;; A click on a presentation while the command line waits for one: if it
-;;; is of the type the command wants, the command runs on its object.
+;;; is of the type the command wants next, it is that argument, and once
+;;; the command has all it takes, it runs, or says why it does not apply.
 ;;; Whether the click was taken.
 (defun %supply-pending-argument (event)
   (let* ((line *command-line*)
-         (command (and line (%command-line-pending line)))
-         (presentation (and command (event-presentation event))))
-    (when (and presentation (%presentation-matches-p presentation (command-applies-to command)))
-      (setf (%command-line-pending line) nil)
-      (%command-line-say line "")
-      (%run-command-on command (presentation-object presentation))
-      t)))
+         (pending (and line (%command-line-pending line)))
+         (presentation (and pending (event-presentation event))))
+    (when presentation
+      (let* ((command (car pending))
+             (type (second (nth (length (cdr pending)) (command-arguments command)))))
+        (when (%presentation-matches-p presentation type)
+          (let ((given (append (cdr pending) (list (presentation-object presentation)))))
+            (cond ((< (length given) (length (command-arguments command)))
+                   (%ask-for-argument line (cons command given)))
+                  (t (setf (%command-line-pending line) nil)
+                     (multiple-value-bind (enabled reason)
+                         (%command-state command (car given) (cdr given))
+                       (if enabled
+                           (progn (%command-line-say line "")
+                                  (%run-command-on command (car given) (cdr given)))
+                           (%command-line-say line (%command-why command reason)))))))
+          t)))))

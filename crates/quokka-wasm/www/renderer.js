@@ -298,6 +298,8 @@ export class Model {
       }
       case "menu":
         return `>> ${title(node)}: ${buttons(node)}\n`;
+      case "dialog":
+        return `?? ${title(node)} ${buttons(node)}\n`;
       case "completions": {
         // `>> completions: mapc *mapcan mapcar | (mapcan function list &rest more)`,
         // the chosen one starred, then what is said under the list.
@@ -806,6 +808,18 @@ export class View {
           this.post(print([kw("click"), kw("target"), node.id]));
         });
         break;
+      case "dialog":
+        // A question over its tile (#303). Escape is the last button,
+        // Cancel, and goes no further, where the tile's commands are.
+        element = document.createElement("div");
+        element.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          const last = node.children.filter((c) => c.kind === "button").at(-1);
+          if (last) this.post(print([kw("click"), kw("target"), last.id]));
+        });
+        break;
       case "menu":
       case "completions":
         // Where the pointer was, or under a place in an editor's text when
@@ -1281,6 +1295,16 @@ export class View {
     const parent = node.parent;
     if (node.kind === "tile") {
       element.setAttribute("role", "region");
+      queueMicrotask(() => {
+        const title = element.querySelector(".q-title");
+        if (title) {
+          if (!title.id) title.id = `q-title-${node.id}`;
+          element.setAttribute("aria-labelledby", title.id);
+        }
+      });
+    } else if (node.kind === "dialog") {
+      element.setAttribute("role", "alertdialog");
+      element.setAttribute("aria-modal", "true");
       queueMicrotask(() => {
         const title = element.querySelector(".q-title");
         if (title) {

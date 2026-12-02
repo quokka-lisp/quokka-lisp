@@ -267,6 +267,9 @@ name) or a character (a string of one); `string` turns any into a string.
 <a id="desktop"></a>
 **Desktop.** A named arrangement of viewers that you switch between, one per task. The idea is *Rooms*, built for Interlisp-D at Xerox PARC in 1986. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
 
+<a id="dialog"></a>
+**Dialog.** A question shown over a [viewer](#viewer) with buttons to answer it. In Quokka a command with `:confirm` shows one instead of running, and its first button runs the command, since nothing may wait for the answer. ([122](part-14-tables/122-commands-that-take-more.md))
+
 <a id="differential-testing"></a>
 **Differential testing.** Running the same test on several implementations and requiring them to agree. You need not know the right answer — only notice a disagreement, which takes your own understanding out of the loop. Quokka runs each Lisp file interpreted and compiled, natively and under WebAssembly, and on SBCL. ([12](part-2-reading-and-running/12-agreeing-with-something-else.md), [33](part-5-the-image/33-two-evaluators-one-answer.md))
 
@@ -818,6 +821,9 @@ the core VM has no filesystem, and interpreted at boot. `defun`, `when`,
 
 <a id="presentation-method"></a>
 **Presentation method.** A function chosen by a presentation type, as a method of a generic function is chosen by a class. A presentation type need not be a class, so the method is found by walking the type's supertypes by hand. `parse-input` is one. ([121](part-14-tables/121-fields.md))
+
+<a id="presentation-to-command-translator"></a>
+**Presentation-to-command translator.** CLIM's rule that turns a press on a [presentation](#presentation) into a command with its object as an argument. In Quokka, a right press on an object lists the commands defined on its type and the commands of a viewer whose second parameter takes it. ([122](part-14-tables/122-commands-that-take-more.md))
 
 <a id="pretty-printer"></a>
 **Pretty printer.** The part of a Common Lisp printer that lays a long form out over several lines with indentation, controlled by `*print-pretty*`, `*print-right-margin*` and their kin. Tier 2 in Quokka: the variables exist and are not yet consulted. ([52](part-6-self-hosting/52-printing-for-another-lisp.md))
