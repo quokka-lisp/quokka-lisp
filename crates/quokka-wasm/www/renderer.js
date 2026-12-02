@@ -35,7 +35,7 @@ export class Model {
     this.observer = observer;
     // The world's theme (#150): each ink's colours, light and dark, and the
     // looks of its roles, such as the listener's `:note`.
-    this.theme = { inks: new Map(), roles: new Map() };
+    this.theme = { inks: new Map(), roles: new Map(), scheme: "auto" };
   }
 
   // Apply the text of what `take_messages` returned: any number of
@@ -169,7 +169,10 @@ export class Model {
       case "theme": {
         // `(:theme (:name n :inks ((ink light dark)...) :roles ((role . plist)...)))`
         const theme = plist(args[0]);
-        this.theme = { inks: new Map(), roles: new Map() };
+        // Which of each ink's colours to use: `:light`, `:dark` or `:auto`,
+        // what the person's system prefers (#242).
+        const scheme = theme.scheme instanceof Sym ? theme.scheme.name : "auto";
+        this.theme = { inks: new Map(), roles: new Map(), scheme };
         this.addInks(theme.inks);
         for (const role of Array.isArray(theme.roles) ? theme.roles : []) {
           if (Array.isArray(role) && role[0] instanceof Sym) {
@@ -400,8 +403,16 @@ export function keyEvent(id, event, area = null, kind = "key") {
 // drawing's own units for a picture and in pixels from the record's corner
 // for anything else, and which button.
 export function pointerEvent(id, action, x, y, event) {
-  return print([kw("pointer"), kw("target"), id, kw("action"), kw(action), kw("x"), x,
+  const head = action === "move" ? [kw("pointer-move")] : [kw("pointer"), kw("action"), kw(action)];
+  return print([...head, kw("target"), id, kw("x"), x,
                 kw("y"), y, kw("button"), event.button, kw("modifiers"), modifiersOf(event)]);
+}
+
+// Does the viewer in tile NODE have a method for events of KIND (`key-down`,
+// `key-up`, `pointer-move`)? Its tile says, as `:events` (#242).
+export function wantsEvent(node, kind) {
+  const events = node.props.events;
+  return Array.isArray(events) && events.some((e) => e instanceof Sym && e.name === kind);
 }
 
 // A frame of the page's animation, and the seconds since the last (#148).
@@ -484,6 +495,39 @@ export class View {
       });
     }
     root.addEventListener("pointerup", (event) => this.pointer("up", event));
+    // The menu key, or Shift-F10, opens the menu of the presentation with
+    // the focus, or of the tile (#241): a right press there, as the world
+    // reads it. In an editor they are the browser's, which cuts and pastes.
+    root.addEventListener("keydown", (event) => {
+      if (!(event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) return;
+      const active = document.activeElement;
+      if (!active || !root.contains(active) || active.closest("textarea")) return;
+      const element = active.closest(".q-presentation") ?? active.closest(".q-tile");
+      if (!element || !element.dataset.id) return;
+      event.preventDefault();
+      const box = element.getBoundingClientRect();
+      this.lastPointer = { x: box.left, y: box.bottom };
+      this.post(print([kw("pointer"), kw("action"), kw("down"), kw("target"), Number(element.dataset.id),
+                       kw("x"), 0, kw("y"), 0, kw("button"), 2, kw("modifiers"), []]));
+    });
+    // The pointer's movement goes only to a tile whose viewer has a method
+    // for `pointer-move` (#242), and at most once a frame: the last place
+    // the pointer reached since the last one.
+    this.moved = null;
+    root.addEventListener("pointermove", (event) => {
+      const tile = event.target.closest ? event.target.closest(".q-tile") : null;
+      const node = tile ? this.model.nodes.get(Number(tile.dataset.id)) : null;
+      if (!node || !wantsEvent(node, "pointer-move")) return;
+      const waiting = this.moved !== null;
+      this.moved = event;
+      if (!waiting) {
+        requestAnimationFrame(() => {
+          const last = this.moved;
+          this.moved = null;
+          if (last) this.pointer("move", last);
+        });
+      }
+    });
     // A right press is the world's (it opens the world's menu), except in
     // an editor, where the browser's menu cuts and pastes.
     root.addEventListener("contextmenu", (event) => {
@@ -509,7 +553,7 @@ export class View {
   // sends a click of its own. A press in a tile gives the tile the focus,
   // so that its keys come to it.
   pointer(action, event) {
-    this.lastPointer = { x: event.clientX, y: event.clientY };
+    if (action !== "move") this.lastPointer = { x: event.clientX, y: event.clientY };
     if (event.target.closest && event.target.closest("textarea, button")) return;
     const element = event.target.closest ? event.target.closest("[data-id]") : null;
     if (!element) return;
@@ -651,9 +695,14 @@ export class View {
       }
       rules.push(`.q-role-${name(role)} { ${css.join("; ")} }`);
     }
-    sheet.textContent = `:root { ${light.join(" ")} }\n`
-      + `@media (prefers-color-scheme: dark) { :root { ${dark.join(" ")} } }\n`
-      + rules.join("\n");
+    const scheme = this.model.theme.scheme;
+    const colours = scheme === "dark"
+      ? `:root { color-scheme: dark; ${dark.join(" ")} }\n`
+      : scheme === "light"
+        ? `:root { color-scheme: light; ${light.join(" ")} }\n`
+        : `:root { ${light.join(" ")} }\n`
+          + `@media (prefers-color-scheme: dark) { :root { ${dark.join(" ")} } }\n`;
+    sheet.textContent = colours + rules.join("\n");
   }
 
   // Where a node's children go: into its own element.
@@ -693,9 +742,11 @@ export class View {
       case "tile": {
         element = document.createElement("section");
         // A tile with the focus is sent the keys its viewer's commands
-        // announce (`:keys`), and a viewer that asks for every key
-        // (`:raw-keys`) each as it goes down and up, unless an editor in it
-        // has the focus, whose own keys are its key table's (#148, #206).
+        // announce (`:keys`), and a viewer with a method for `key-down` or
+        // `key-up` (`:events`) every key as it goes down and up, unless an
+        // editor in it has the focus, whose own keys are its key table's
+        // (#148, #206, #242). A key held with Meta or Control is left to the
+        // browser even then, so its shortcuts still work (#241).
         element.tabIndex = -1;
         // The viewer's minimum size (`:minimum-size`, logical pixels, which
         // are CSS pixels): a split then shrinks the tile beside it.
@@ -705,8 +756,19 @@ export class View {
           element.style.minHeight = `${least[1]}px`;
         }
         const key = (kind) => (event) => {
-          if (event.target.closest("textarea")) return;
-          if (node.props["raw-keys"]) {
+          // Enter or Space on a button is the browser's: it presses it.
+          if (event.target.closest("button") && (event.key === "Enter" || event.key === " ")) return;
+          if (event.target.closest("textarea")) {
+            // From inside an editor only a function key comes on to the
+            // tile, one the editor did not take: F6 to the next tile (#241).
+            if (kind === "key-down" && /^F\d+$/.test(event.key) && !event.defaultPrevented
+                && wantsKey(node.props.keys, event)) {
+              event.preventDefault();
+              this.post(keyEvent(node.id, event));
+            }
+            return;
+          }
+          if (wantsEvent(node, kind) && !event.metaKey && !event.ctrlKey) {
             event.preventDefault();
             this.post(keyEvent(node.id, event, null, kind));
           } else if (kind === "key-down" && wantsKey(node.props.keys, event)) {
@@ -754,6 +816,8 @@ export class View {
           // (#210). The browser drags HTML elements only, so a
           // presentation in a drawing is not draggable yet.
           element = document.createElement("span");
+          // Reachable by Tab, so that the menu key can open its menu (#241).
+          element.tabIndex = 0;
           element.draggable = true;
           element.addEventListener("dragstart", (event) => {
             event.stopPropagation();
@@ -810,6 +874,15 @@ export class View {
       // An Enter that confirms an input method's composition is the
       // browser's, as the rest of input methods are (decision 5).
       if (event.isComposing || event.keyCode === 229) return;
+      // Tab is the world's in a Lisp editor (completion), so Escape and
+      // then Tab leaves the editor, as the browser's Tab would (#241, WCAG
+      // 2.1.2). A modifier on its own, the Shift of Shift-Tab, keeps the
+      // Escape.
+      if (event.key === "Tab" && area.escaped) {
+        area.escaped = false;
+        return;
+      }
+      if (!["Shift", "Control", "Alt", "Meta"].includes(event.key)) area.escaped = event.key === "Escape";
       if (wantsKey(node.props.keys, event, area)) {
         event.preventDefault();
         this.post(keyEvent(node.id, event, area));
@@ -1113,6 +1186,35 @@ export class View {
       element.textContent = node.props.label ?? "";
       element.disabled = !node.props.enabled;
     }
+    this.describe(node, element);
+  }
+
+  // What assistive technology is told (#241): a tile is a region named by
+  // its title, a menu a menu of items, a completion list a list box of
+  // options, and what a form prints is a live region, read out as it
+  // comes. Roles and names only; how each looks stays the CSS's.
+  describe(node, element) {
+    const parent = node.parent;
+    if (node.kind === "tile") {
+      element.setAttribute("role", "region");
+      queueMicrotask(() => {
+        const title = element.querySelector(".q-title");
+        if (title) {
+          if (!title.id) title.id = `q-title-${node.id}`;
+          element.setAttribute("aria-labelledby", title.id);
+        }
+      });
+    } else if (node.kind === "menu") {
+      element.setAttribute("role", "menu");
+    } else if (node.kind === "completions") {
+      element.setAttribute("role", "listbox");
+    } else if (node.kind === "button" && parent && parent.kind === "menu") {
+      element.setAttribute("role", "menuitem");
+    } else if (node.kind === "presentation" && parent && parent.kind === "completions") {
+      element.setAttribute("role", "option");
+      element.setAttribute("aria-selected", node.props.selected ? "true" : "false");
+    }
+    if (node.props.live) element.setAttribute("aria-live", "polite");
   }
 
   // A shape is filled with its ink, or, unfilled or a line, drawn in it.

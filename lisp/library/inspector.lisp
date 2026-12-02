@@ -161,11 +161,13 @@
          (format nil "an instance of ~S" (class-name (class-of object))))
         (t (format nil "~(~A~)" (type-of object)))))
 
+;;; It shows a person's objects, so it prints them as the command loop
+;;; does, not in its own package.
+(defmethod viewer-package ((viewer inspector)) *package*)
+
 ;;; A click on one of the parts inspects it, here.
-(defmethod viewer-input ((viewer inspector) event)
-  (let ((presentation (and (eq (event-kind event) :pointer)
-                           (eq (event-action event) :down)
-                           (eql (event-button event) 0)
+(defmethod viewer-input ((viewer inspector) (event pointer-press))
+  (let ((presentation (and (eql (event-button event) 0)
                            (event-presentation event))))
     (when (and presentation
                (not (eq (presentation-object presentation) (inspector-object viewer))))

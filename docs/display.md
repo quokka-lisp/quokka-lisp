@@ -310,20 +310,56 @@ the form's thread, at its `0]` prompt in the entry, while the screen goes
 on. A thread's `*standard-output*` is the host console unless it is given a
 stream that posts, as the listener's form threads are.
 
-**Events the page sends** besides `:edit` and `:key`: `(:key-down ...)` and
-`(:key-up ...)` for a viewer made with `:raw-keys t`, which its record says
-to the page, every key going down and up, unless an editor in it has the
-focus; `(:pointer :target id :action :down|:up :x x :y y :button b)` for a
-press or release over a record, in the drawing's own units inside a picture
-and in pixels from the record's corner elsewhere; and `(:frame :seconds s)`
-at every animation frame while a viewer whose display time is
-`:every-frame` is on the page, which its record also says. A frame calls
-`viewer-tick` on each such viewer and draws it again. Two frames the world
-has not taken become one, their seconds added. A fraction is written as
-JavaScript writes it, `0.0167` or `1e-7` (#229); an event the world cannot
-read is dropped with a line on the error console. Pointer motion, and the
-fall-through of an unused raw key to the viewer's command keys, are not
-built.
+**Events are objects** (#242, phase 6 step B3). Each message the page
+sends is read into an instance of a class: `key-press` (a key the world
+asked for by name), `key-down` and `key-up` (every key), `pointer-press`,
+`pointer-release` and `pointer-move`, `click`, `edit`, `editor-point`,
+`drop` and `resize`, under `keyboard-event`, `pointer-event` and `event`.
+A viewer handles the ones it wants by methods on `viewer-input` specialised
+on the event's class, CLIM's `handle-event`. The viewer is asked first for
+every event; the platform acts only when the viewer's method answers false:
+a button's action on a click, its menu on a right press, a presentation
+dropped into an editor, help while you type in a Lisp editor, a command's
+key. Two states of the platform take their events first: an open
+completion list its keys and a press on a row, and a command waiting at
+the command line for an argument a left press. What the page reports the
+records keep before anyone is asked: an editor's text and caret on `edit`,
+a tile's size on `resize` (`viewer-size` reads it).
+
+The methods are also what the page is told. A tile says `:events`, the
+classes among `key-down`, `key-up` and `pointer-move` its viewer has a
+method for (a method on a class above them counts for each), worked out
+with `compute-applicable-methods` and kept for each class until a method
+of `viewer-input` is added or removed or a class changes. The page sends
+such a tile every key going down and up, unless an editor in it has the
+focus or Meta or Control is held, and the pointer's movement at most once
+an animation frame. A raw key the viewer does not use runs a command bound
+to it. While it draws, a viewer's `*package*` is `viewer-package`, by
+default the package its class is named in, so a program's own names print
+without a prefix; the inspector draws in the command loop's.
+
+**Events the page sends** besides `:edit` and `:key`: `(:pointer :target id
+:action :down|:up :x x :y y :button b)` for a press or release over a
+record, in the drawing's own units inside a picture and in pixels from the
+record's corner elsewhere; and `(:frame :seconds s)` at every animation
+frame while a viewer whose display time is `:every-frame` is on the page,
+which its record also says. A frame calls `viewer-tick` on each such viewer
+and draws it again. Two frames the world has not taken become one, their
+seconds added. A fraction is written as JavaScript writes it, `0.0167` or
+`1e-7` (#229); an event the world cannot read, or of a kind it does not
+know, is dropped with a line on the error console.
+
+**The keyboard alone** (#241). *Next Tile* (F6) and *Previous Tile*
+(Shift-F6) are commands on every viewer, and give the focus to
+`viewer-focus-record` of the next tile's viewer: the tile, or the
+listener's form. From inside an editor a function key the editor does not
+take goes on to its tile, so F6 works there too. The menu key, or Shift-F10,
+opens the menu of the presentation or tile with the focus; presentations
+can be reached with Tab. In a Lisp editor, where Tab is completion, Escape
+and then Tab leaves it. Enter and Space on a button are the browser's
+everywhere. Stop is Cmd-. or Ctrl-.. Tiles are regions named by their title,
+menus menus of items, completion lists list boxes, and blocks with `:live`
+(what a listener form prints, and its values) live regions.
 
 **Tiles, buttons and menus** (#206, phase 5 step E). Every viewer is shown in
 a tile, a record holding the tile's frame and then the viewer's own record.
@@ -506,7 +542,8 @@ The properties are names, never CSS: `:style` (a text style), `:ink`, `:text`
 (of a text or an editor), `:start` and `:end` (an editor's selection),
 `:keys` (an editor's key table, or the keys a tile's commands want),
 `:title` (the text that is a frame's or a menu's title), `:label` and
-`:enabled` (a button's), `:raw-keys` and `:every-frame` (a tile's),
+`:enabled` (a button's), `:events` and `:every-frame` (a tile's), `:live`
+(a block read out as it changes),
 `:readonly` (an editor that keeps what was typed), `:syntax` (a Lisp
 editor's, for marking delimiters), `:anchor (editor place)` (a list or menu
 placed under a place in an editor's text), `:selected` (the chosen row of a
@@ -525,8 +562,10 @@ Events go from the page to the world, one per `%await-event`.
 | --- | --- |
 | `(:edit :target id :text string :start n :end n)` | editor ID now holds STRING, selected from START to END |
 | `(:key :target id :key name :code code :modifiers (...) :start n :end n)` | a key in ID's key table was pressed, with the caret where it was; or a key tile ID's commands want |
-| `(:key-down ...)`, `(:key-up ...)` | every key, for a tile with `:raw-keys` |
+| `(:key-down ...)`, `(:key-up ...)` | every key, for a tile whose `:events` name them |
 | `(:pointer :target id :action :down\|:up :x x :y y :button b :modifiers (...))` | a press or release over record ID |
+| `(:pointer-move :target id :x x :y y :button b :modifiers (...))` | the pointer moved over record ID, for a tile whose `:events` name it |
+| `(:drop :target id :source id :start n)` | presentation record SOURCE was dragged onto ID, at place N of an editor's text |
 | `(:click :target id)` | button ID was pressed |
 | `(:point :target id :start n :end n)` | a Cmd-click (Ctrl-click off a Mac) in Lisp editor ID, which put the caret at N: open the name there |
 | `(:resize :target id :width w :height h)` | tile ID is now this big |

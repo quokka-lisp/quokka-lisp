@@ -169,10 +169,10 @@ comes from outside; anything it cannot read is skipped, and a test sends it
 
 ```lisp
 (defun %handle-event (event)
-  (if (eq (event-kind event) :frame)
-      (%tick-viewers (or (event-seconds event) 0))
+  (if (typep event '%frame-event)
+      (%tick-viewers (event-seconds event))
       (multiple-value-bind (used failed) (%run-command (lambda () (%dispatch-event event)))
-        (if (or used failed (not (member (event-kind event) '(:edit :resize))))
+        (if (or used failed (not (typep event '(or edit resize pointer-move key-up))))
             (%after-event)
             (flush-display)))))
 

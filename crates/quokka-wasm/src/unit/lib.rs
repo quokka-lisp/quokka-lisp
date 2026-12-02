@@ -364,7 +364,7 @@ fn counter() -> (Quokka, String) {
            (format stream \"count ~D\" (n v)) \
            (when (>= (n v) 2) \
              (with-ink (stream +accent+) (format stream \"~%big\")))) \
-         (defmethod viewer-input ((v counter) event) \
+         (defmethod viewer-input ((v counter) (event key-press)) \
            (cond ((equal (event-key event) \"ArrowUp\") (incf (n v)) t) \
                  ((equal (event-key event) \"x\") (error \"no x here\")) \
                  (t nil))) \
@@ -378,9 +378,10 @@ fn counter() -> (Quokka, String) {
 
 /// The page's new events (#148): a viewer whose display time is
 /// `:every-frame` says so on its record, and each `(:frame :seconds s)` ticks
-/// it and draws it again; one with `:raw-keys` says so and is given every
-/// key going down and up; a pointer event names the record under it. Two
-/// frames the world has not taken are one, their seconds added.
+/// it and draws it again; one with a method for keyboard events says so
+/// (`:events`) and is given every key going down and up (#242); a pointer
+/// event names the record under it. Two frames the world has not taken are
+/// one, their seconds added.
 #[test]
 fn frames_raw_keys_and_pointers_reach_a_viewer() {
     let mut seen = Vec::new();
@@ -392,18 +393,20 @@ fn frames_raw_keys_and_pointers_reach_a_viewer() {
          (defmethod viewer-tick ((v ticker) seconds) (incf (time-of v) seconds)) \
          (defmethod display-viewer ((v ticker) stream) \
            (format stream \"~,2F ~S\" (time-of v) (last-of v))) \
-         (defmethod viewer-input ((v ticker) event) \
-           (setf (last-of v) (list (event-kind event) (event-key event) (event-action event) \
-                                   (event-x event) (event-button event))) \
+         (defmethod viewer-input ((v ticker) (event keyboard-event)) \
+           (setf (last-of v) (list (type-of event) (event-key event))) \
            t) \
-         (setf *surface* (make-instance 'ticker :title \"Ticker\" :display-time :every-frame :raw-keys t))",
+         (defmethod viewer-input ((v ticker) (event pointer-press)) \
+           (setf (last-of v) (list (type-of event) (event-x event) (event-button event))) \
+           t) \
+         (setf *surface* (make-instance 'ticker :title \"Ticker\" :display-time :every-frame))",
         1_000_000,
     );
     q.start("%RUN-ENVIRONMENT").expect("starts");
     let first = q_ids(&mut seen, &settle(&mut q));
     assert_eq!(
         first,
-        "((:RESET (:TILE R1 (:RAW-KEYS T :EVERY-FRAME T) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Ticker\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL)) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL))) (:VIEWER R7 NIL (:TEXT R8 NIL \"0.00 NIL\"))) :PROTOCOL 2))"
+        "((:RESET (:TILE R1 (:EVENTS (:KEY-DOWN :KEY-UP) :KEYS (\"F6\" \"Shift+F6\") :EVERY-FRAME T) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Ticker\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL)) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL))) (:VIEWER R7 NIL (:TEXT R8 NIL \"0.00 NIL\"))) :PROTOCOL 2))"
     );
     q.post_event("(:frame :seconds 0.25)");
     q.post_event("(:frame :seconds 0.25)");
@@ -415,13 +418,92 @@ fn frames_raw_keys_and_pointers_reach_a_viewer() {
     q.post_event("(:key-down :target 1 :key \"a\" :code \"KeyA\")");
     assert_eq!(
         q_ids(&mut seen, &settle(&mut q)),
-        "((:SET R8 :TEXT \"0.50 (:KEY-DOWN \\\"a\\\" NIL NIL NIL)\"))"
+        "((:SET R8 :TEXT \"0.50 (KEY-DOWN \\\"a\\\")\"))"
     );
     q.post_event("(:pointer :target 1 :action :down :x 3.5 :y 1 :button 0)");
     assert_eq!(
         q_ids(&mut seen, &settle(&mut q)),
-        "((:SET R8 :TEXT \"0.50 (:POINTER NIL :DOWN 3.5 0)\"))"
+        "((:SET R8 :TEXT \"0.50 (POINTER-PRESS 3.5 0)\"))"
     );
+}
+
+/// A viewer is asked first for every event, by a method on the event's
+/// class (#242): a game takes the right button, so the platform's menu does
+/// not open; it hears its tile's size and can read it; a presentation
+/// dropped on it is its own; and it draws in its own package. Its tile
+/// announces the pointer's movement because it has a method for it.
+#[test]
+fn a_viewer_is_asked_first_for_every_event() {
+    let mut q = world();
+    pump(
+        &mut q,
+        "(defpackage :asking (:use :common-lisp :quokka-ui)) (in-package :asking) \
+         (defstruct spot name) \
+         (defclass pad (viewer) ((seen :initform nil :accessor seen))) \
+         (defmethod display-viewer ((v pad) stream) \
+           (format stream \"~S ~S\" (seen v) (make-spot :name 1))) \
+         (defmethod viewer-input ((v pad) (event pointer-press)) \
+           (when (eql (event-button event) 2) (setf (seen v) (list :right (event-x event))) t)) \
+         (defmethod viewer-input ((v pad) (event pointer-move)) \
+           (setf (seen v) (list :moved (event-x event))) t) \
+         (defmethod viewer-input ((v pad) (event resize)) \
+           (setf (seen v) (multiple-value-list (viewer-size v))) t) \
+         (defmethod viewer-input ((v pad) (event drop)) \
+           (setf (seen v) (list :dropped (record-id (event-source event)))) t) \
+         (setf *surface* (make-instance 'pad :title \"Pad\"))",
+        1_000_000,
+    );
+    q.start("%RUN-ENVIRONMENT").expect("starts");
+    let raw = settle(&mut q);
+    let tile = node_id(&raw, "TILE", " ").expect("a tile");
+    let view = node_id(&raw, "VIEWER", " ").expect("a viewer");
+    let mut seen = Vec::new();
+    let first = q_ids(&mut seen, &raw);
+    assert!(
+        first.starts_with("((:RESET (:TILE R1 (:EVENTS (:POINTER-MOVE) :KEYS"),
+        "{first}"
+    );
+    // Its own package: `#S(SPOT ...)`, not `#S(ASKING::SPOT ...)`.
+    assert!(first.contains("NIL #S(SPOT :NAME 1)"), "{first}");
+    q.post_event(&format!(
+        "(:pointer :target {view} :action :down :x 4 :y 1 :button 2)"
+    ));
+    let right = settle(&mut q);
+    assert!(right.contains("(:RIGHT 4)"), "{right}");
+    assert!(
+        !right.contains(":MENU"),
+        "the viewer took the right press: {right}"
+    );
+    q.post_event(&format!(
+        "(:pointer-move :target {view} :x 9 :y 1 :button 0)"
+    ));
+    assert!(settle(&mut q).contains("(:MOVED 9)"));
+    q.post_event(&format!("(:resize :target {tile} :width 300 :height 200)"));
+    assert!(settle(&mut q).contains("(300 200)"));
+    q.post_event(&format!("(:drop :target {view} :source {tile})"));
+    assert!(settle(&mut q).contains(&format!("(:DROPPED {tile})")));
+    // A press it does not take is the platform's: the left button here,
+    // which does nothing over an empty viewer.
+    q.post_event(&format!(
+        "(:pointer :target {view} :action :down :x 4 :y 1 :button 0)"
+    ));
+    assert_eq!(settle(&mut q), "");
+}
+
+/// A theme says whether the page is light, dark, or as the person's system
+/// prefers (#242).
+#[test]
+fn a_theme_chooses_light_or_dark() {
+    let mut q = world();
+    pump(
+        &mut q,
+        "(setf (quokka-ui:theme-scheme quokka-ui:*theme*) :dark) \
+         (setf quokka-ui:*surface* (make-instance 'quokka-ui:viewer :title \"Empty\"))",
+        1_000_000,
+    );
+    q.start("%RUN-ENVIRONMENT").expect("starts");
+    let first = settle(&mut q);
+    assert!(first.contains(":SCHEME :DARK"), "{first}");
 }
 
 /// An event the world cannot read is dropped with a line on the console,
@@ -467,7 +549,7 @@ fn redisplay_keeps_the_fresh_record() {
              (format (make-record-stream block) \"~A\" \
                      (and before (eq (quokka::find-record (record-id before)) before))) \
              (setf (last-of v) block))) \
-         (defmethod viewer-input ((v keeper) event) t) \
+         (defmethod viewer-input ((v keeper) (event key-press)) t) \
          (setf *surface* (make-instance 'keeper :title \"Keeper\"))",
         1_000_000,
     );
@@ -488,7 +570,7 @@ fn the_environment_shows_its_surface_and_redraws_what_changed() {
     let (mut q, first) = counter();
     assert_eq!(
         q_ids(&mut seen, &first),
-        "((:RESET (:TILE R1 NIL (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Counter\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL)) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL))) (:VIEWER R7 NIL (:TEXT R8 NIL \"count 0\"))) :PROTOCOL 2))"
+        "((:RESET (:TILE R1 (:KEYS (\"F6\" \"Shift+F6\")) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Counter\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL)) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL))) (:VIEWER R7 NIL (:TEXT R8 NIL \"count 0\"))) :PROTOCOL 2))"
     );
     assert!(q.busy(), "waiting for the person");
     q.post_event("(:key :key \"ArrowUp\" :code \"ArrowUp\")");
@@ -533,7 +615,7 @@ fn one_failing_viewer_stops_no_other() {
          (defmethod display-viewer ((v bad) stream) (error \"bad draws nothing\")) \
          (defclass good (viewer) ((n :initform 0 :accessor n))) \
          (defmethod display-viewer ((v good) stream) (format stream \"good ~D\" (n v))) \
-         (defmethod viewer-input ((v good) event) \
+         (defmethod viewer-input ((v good) (event key-press)) \
            (cond ((equal (event-key event) \"ArrowUp\") (incf (n v)) t) \
                  ((equal (event-key event) \"x\") (error \"no x here\")) \
                  (t nil))) \
@@ -905,7 +987,7 @@ fn a_redrawn_shape_keeps_its_identity() {
          (defmethod display-viewer ((v mover) stream) \
            (with-drawing (stream :width 200 :height 100) \
              (draw-circle* (x v) 50 10 :ink +teal+))) \
-         (defmethod viewer-input ((v mover) event) (incf (x v) 10) t) \
+         (defmethod viewer-input ((v mover) (event key-press)) (incf (x v) 10) t) \
          (setf *surface* (make-instance 'mover))",
         1_000_000,
     );
@@ -1323,6 +1405,29 @@ fn a_right_press_opens_a_menu() {
         commands.contains("(:LABEL \"Forward\" :ENABLED T)"),
         "{commands}"
     );
+}
+
+/// The keyboard alone reaches every tile (#241): F6 gives the focus to the
+/// next tile, here from the puzzle to the listener, whose form at the
+/// bottom takes it, and Shift-F6 back to the puzzle's tile.
+#[test]
+fn f6_moves_the_focus_between_tiles() {
+    let (mut q, opened) = hanoi();
+    let puzzle = node_id(&opened, "TILE", " (:KEYS (\"ArrowLeft\"").expect("the puzzle's tile");
+    q.post_event(&format!("(:key :target {puzzle} :key \"F6\" :code \"F6\")"));
+    let next = settle(&mut q);
+    let focus = next.find("(:FOCUS ").map(|at| &next[at..]).unwrap_or("");
+    assert!(!focus.is_empty(), "{next}");
+    assert!(!focus.starts_with(&format!("(:FOCUS {puzzle})")), "{next}");
+    let editor: String = focus["(:FOCUS ".len()..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    q.post_event(&format!(
+        "(:key :target {editor} :key \"F6\" :code \"F6\" :modifiers (:shift))"
+    ));
+    let back = settle(&mut q);
+    assert!(back.contains(&format!("(:FOCUS {puzzle})")), "{back}");
 }
 
 /// Zoom shows one tile, and again puts the tree back; Close takes a tile

@@ -28,10 +28,6 @@
    ;; listener does.
    (display-time :initform :command-loop :initarg :display-time
                  :accessor viewer-display-time)
-   ;; True for a viewer that is given every key as it goes down and up
-   ;; (`:key-down`, `:key-up`), as a game wants, rather than the keys its
-   ;; editors' tables name (#148).
-   (raw-keys :initform nil :initarg :raw-keys :reader viewer-raw-keys)
    ;; The tile it is shown in: its frame and its own record (#206).
    (tile :reader viewer-tile)
    ;; What went wrong for it, as text, to be drawn once at the end of its
@@ -79,8 +75,7 @@
          (frame (make-instance 'frame-record))
          (tile (make-instance 'tile-record
                               :viewer viewer :frame frame
-                              :properties (append (and (viewer-raw-keys viewer) (list :raw-keys t))
-                                                  (and (eq (viewer-display-time viewer) :every-frame)
+                              :properties (append (and (eq (viewer-display-time viewer) :every-frame)
                                                        (list :every-frame t))
                                                   (%minimum-size-property viewer)))))
     ;; The title is asked for when the frame is drawn, never here: a
@@ -143,6 +138,12 @@
         (if (%record-shown tile)
             (setf (record-property tile :keys) keys)
             (setf (getf (record-properties tile) :keys) keys))))
+    ;; What it is sent only when it asks: every key, the pointer's movement.
+    (let ((events (%viewer-wanted-events viewer)))
+      (unless (equal events (getf (record-properties tile) :events))
+        (if (%record-shown tile)
+            (setf (record-property tile :events) events)
+            (setf (getf (record-properties tile) :events) events))))
     frame))
 
 ;;; Called at every frame the page shows, with the seconds since the last,
@@ -166,12 +167,34 @@
   (declare (ignore stream))
   nil)
 
-;;; A key or an edit for the viewer, as an `event`. True if the viewer used
-;;; it.
+;;; An event for the viewer (`event` and its classes, below): true if the
+;;; viewer used it, and false to leave it to the platform. A viewer has a
+;;; method for each class of event it wants, and the page is told which
+;;; those are (#242).
 (defgeneric viewer-input (viewer event))
 (defmethod viewer-input ((viewer viewer) event)
   (declare (ignore event))
   nil)
+
+;;; The default method, found right after it is defined: a viewer with no
+;;; other method wants nothing the page sends only when asked.
+(defvar %default-input-methods
+  (list (find-method #'viewer-input nil (list (find-class 'viewer) (find-class t)))))
+
+;;; The record that takes the focus when the keyboard moves to VIEWER's
+;;; tile (#241): by default the tile itself, whose keys then come to the
+;;; viewer; a viewer you type into answers its editor.
+(defgeneric viewer-focus-record (viewer))
+(defmethod viewer-focus-record ((viewer viewer)) (viewer-tile viewer))
+
+;;; The package VIEWER is drawn in: `*package*` while `display-viewer`
+;;; runs, so that `present` and `~S` print the names of its own program
+;;; without a prefix, `card` and not `rolodex::card` (#242). By default the
+;;; package its class is named in; the environment's own viewers, which
+;;; show a person's objects, draw in the command loop's.
+(defgeneric viewer-package (viewer))
+(defmethod viewer-package ((viewer viewer))
+  (or (symbol-package (class-name (class-of viewer))) *package*))
 
 ;;; Its commands, for its command bar, its keys, its menu and the command
 ;;; line: by default, the commands defined for its class and the classes it
@@ -210,27 +233,103 @@
   viewer)
 
 ;;; ------------------------------------------------------------------------
-;;; Events
+;;; Events (#242, phase 6 step B3)
 ;;;
 ;;; An event comes from the page as an S-expression (`docs/display.md`,
-;;; *Message reference*) and is read into one of these. `event-key` is the
-;;; character or name a key produces, `event-position` the key's place on
-;;; the keyboard as a keyword (`:key-a`, `:arrow-left`), which a game uses
-;;; so its keys do not move with the keyboard's layout (design, *Keys*).
+;;; *Message reference*) and is read into an instance of one of the classes
+;;; below. A viewer handles the events it wants by methods on
+;;; `viewer-input` specialised on the event's class, as CLIM's
+;;; `handle-event` is:
+;;;
+;;;   (defmethod viewer-input ((game hop-game) (event key-down)) ...)
+;;;
+;;; The viewer is asked first for every event, and the platform does what it
+;;; does by default (a command's key, its menu on a right press, a drop into
+;;; an editor) only when the viewer's method answers false. The methods are
+;;; also how the page learns what to send: a tile whose viewer has a method
+;;; for `key-down` or `key-up` is sent every key, and one with a method for
+;;; `pointer-move` the pointer's movement (`%viewer-wanted-events`). So a
+;;; method on `event` itself, or on no class at all, asks for everything.
+;;;
+;;; Until phase 6 an event was one structure with a `kind`, a viewer's one
+;;; method took it apart with `case`, and the platform handled a right
+;;; press, a click, a drop and a resize before the viewer was asked: a game
+;;; could not use the right button, and a viewer could not learn its size
+;;; (#242).
+;;;
+;;; `event-key` is the character or name a key produces, `event-position`
+;;; the key's place on the keyboard as a keyword (`:key-a`, `:arrow-left`),
+;;; which a game uses so its keys do not move with the keyboard's layout
+;;; (design, *Keys*).
 
-(defstruct (event (:constructor %make-event))
-  kind target key code modifiers repeat text start end
-  ;; A pointer event's place, button and `:down` or `:up`; a frame event's
-  ;; seconds since the last (#148); a `:resize` event's size (#207).
-  x y button action seconds width height
-  ;; The record a `:drop` brought, a presentation dragged (#210).
-  source)
+(defclass event ()
+  ;; The record the event happened at, or nil.
+  ((target :initarg :target :initform nil :reader event-target)
+   ;; The modifiers held: `:shift`, `:control`, `:alt`, `:meta`.
+   (modifiers :initarg :modifiers :initform nil :reader event-modifiers)))
+
+;;; A key. In an editor, where its caret was, in characters.
+(defclass keyboard-event (event)
+  ((key :initarg :key :initform nil :reader event-key)
+   (code :initarg :code :initform nil :reader event-code)
+   (repeat :initarg :repeat :initform nil :reader event-repeat-p)
+   (start :initarg :start :initform nil :reader event-start)
+   (end :initarg :end :initform nil :reader event-end)))
+
+;;; A key the world asked the page for by name: one an editor's key table
+;;; names, or a command's key.
+(defclass key-press (keyboard-event) ())
+;;; Every key as it goes down and as it comes up, to a viewer with a method
+;;; for them: what a game wants. Holding a key repeats its `key-down`.
+(defclass key-down (keyboard-event) ())
+(defclass key-up (keyboard-event) ())
+
+;;; The pointer, at X and Y in the target's own coordinates: logical pixels
+;;; from its corner, or the drawing's units in a drawing. BUTTON is 0 for
+;;; the main button, 2 for the other.
+(defclass pointer-event (event)
+  ((x :initarg :x :initform nil :reader event-x)
+   (y :initarg :y :initform nil :reader event-y)
+   (button :initarg :button :initform nil :reader event-button)))
+(defclass pointer-press (pointer-event) ())
+(defclass pointer-release (pointer-event) ())
+;;; Sent only to a viewer with a method for it, at most once a frame.
+(defclass pointer-move (pointer-event) ())
+
+;;; A button record pressed.
+(defclass click (event) ())
+
+;;; The text of an editor changed: the page says what it is now, and where
+;;; the caret is.
+(defclass edit (event)
+  ((text :initarg :text :initform nil :reader event-text)
+   (start :initarg :start :initform nil :reader event-start)
+   (end :initarg :end :initform nil :reader event-end)))
+
+;;; A Cmd-click (Ctrl-click off a Mac) on a place in an editor's text.
+(defclass editor-point (event)
+  ((start :initarg :start :initform nil :reader event-start)
+   (end :initarg :end :initform nil :reader event-end)))
+
+;;; A presentation dragged here: SOURCE is the record that was dragged,
+;;; START the place in an editor's text where it was let go.
+(defclass drop (event)
+  ((source :initarg :source :initform nil :reader event-source)
+   (start :initarg :start :initform nil :reader event-start)))
+
+;;; The tile is this size now, in logical pixels.
+(defclass resize (event)
+  ((width :initarg :width :initform nil :reader event-width)
+   (height :initarg :height :initform nil :reader event-height)))
+
+;;; The page shows a frame, SECONDS after the last (#148). It goes to
+;;; `viewer-tick`, never to `viewer-input`.
+(defclass %frame-event (event)
+  ((seconds :initarg :seconds :initform 0 :reader event-seconds)))
 
 (defun event-position (event)
   (let ((code (event-code event)))
     (if (stringp code) (%code-keyword code) nil)))
-
-(defun event-repeat-p (event) (event-repeat event))
 
 ;;; "ArrowLeft" → :ARROW-LEFT, "KeyA" → :KEY-A.
 (defun %code-keyword (code)
@@ -245,9 +344,16 @@
 (defun event-modifier-p (event modifier)
   (if (member modifier (event-modifiers event)) t nil))
 
+;;; The class each of the page's messages is read into. `:pointer` is a
+;;; press or a release by its `:action`.
+(defvar %event-classes
+  '((:key . key-press) (:key-down . key-down) (:key-up . key-up)
+    (:pointer-move . pointer-move) (:click . click) (:edit . edit) (:point . editor-point)
+    (:drop . drop) (:resize . resize) (:frame . %frame-event)))
+
 ;;; The text of an event as an event. Read with the standard syntax and no
-;;; `#.`, since the text comes from outside; anything malformed is no
-;;; event at all.
+;;; `#.`, since the text comes from outside; anything malformed, or of a
+;;; kind the world does not know, is no event at all.
 (defun %parse-event (text)
   ;; Everything, the reading and the taking apart, is under the handler: a
   ;; property list that is not one (`(:key :key "a" . 5)`) is no event,
@@ -256,30 +362,47 @@
       (let ((form (%read-event-text text)))
         (if (and (consp form) (keywordp (car form))
                  (listp (cdr form)) (evenp (list-length (cdr form))))
-            (let ((plist (cdr form)))
-              (flet ((of-type (key test) (let ((v (getf plist key))) (if (funcall test v) v nil))))
-                (%make-event :kind (car form)
-                             :target (let ((id (getf plist :target)))
-                                       (if (integerp id) (find-record id) nil))
-                             :key (of-type :key #'stringp)
-                             :code (of-type :code #'stringp)
-                             :modifiers (remove-if-not #'keywordp
-                                                       (of-type :modifiers #'%proper-list-p))
-                             :repeat (getf plist :repeat)
-                             :text (of-type :text #'stringp)
-                             :start (of-type :start (lambda (n) (and (integerp n) (>= n 0))))
-                             :end (of-type :end (lambda (n) (and (integerp n) (>= n 0))))
-                             :x (of-type :x #'realp)
-                             :y (of-type :y #'realp)
-                             :button (of-type :button #'integerp)
-                             :action (of-type :action #'keywordp)
-                             :seconds (of-type :seconds (lambda (n) (and (realp n) (>= n 0))))
-                             :width (of-type :width (lambda (n) (and (realp n) (>= n 0))))
-                             :height (of-type :height (lambda (n) (and (realp n) (>= n 0))))
-                             :source (let ((id (getf plist :source)))
-                                       (if (integerp id) (find-record id) nil)))))
+            (let* ((plist (cdr form))
+                   (class (if (eq (car form) :pointer)
+                              (case (getf plist :action)
+                                (:down 'pointer-press)
+                                (:up 'pointer-release)
+                                (t nil))
+                              (cdr (assoc (car form) %event-classes)))))
+              (and class (%make-event class plist)))
             nil))
     (error () nil)))
+
+;;; An event of CLASS from the page's property list, with each value of the
+;;; kind its slot takes, or nil.
+(defun %make-event (class plist)
+  (flet ((of-type (key test) (let ((v (getf plist key))) (if (funcall test v) v nil)))
+         (record (key) (let ((id (getf plist key))) (if (integerp id) (find-record id) nil))))
+    (let ((place (lambda (n) (and (integerp n) (>= n 0))))
+          (size (lambda (n) (and (realp n) (>= n 0))))
+          (target (record :target))
+          (modifiers (remove-if-not #'keywordp (of-type :modifiers #'%proper-list-p))))
+      (case class
+        ((key-press key-down key-up)
+         (make-instance class :target target :modifiers modifiers
+                              :key (of-type :key #'stringp) :code (of-type :code #'stringp)
+                              :repeat (if (getf plist :repeat) t nil)
+                              :start (of-type :start place) :end (of-type :end place)))
+        ((pointer-press pointer-release pointer-move)
+         (make-instance class :target target :modifiers modifiers
+                              :x (of-type :x #'realp) :y (of-type :y #'realp)
+                              :button (of-type :button #'integerp)))
+        (edit (make-instance 'edit :target target :text (of-type :text #'stringp)
+                                   :start (of-type :start place) :end (of-type :end place)))
+        (editor-point (make-instance 'editor-point :target target :modifiers modifiers
+                                                   :start (of-type :start place)
+                                                   :end (of-type :end place)))
+        (drop (make-instance 'drop :target target :source (record :source)
+                                   :start (of-type :start place)))
+        (resize (make-instance 'resize :target target :width (of-type :width size)
+                                       :height (of-type :height size)))
+        (%frame-event (make-instance '%frame-event :seconds (or (of-type :seconds size) 0)))
+        (t (make-instance class :target target :modifiers modifiers))))))
 
 ;;; ------------------------------------------------------------------------
 ;;; Reading an event
@@ -704,7 +827,8 @@
                                             (viewer-error viewer condition)
                                             (return-from drawing nil)))))
                     (let ((*standard-output* (make-record-stream fresh))
-                          (%drawing-viewer viewer))
+                          (%drawing-viewer viewer)
+                          (*package* (viewer-package viewer)))
                       (display-viewer viewer *standard-output*))
                     t))))
     (unless drawn
@@ -1082,48 +1206,103 @@
 (defun %dispatch-event (event)
   (let* ((target (event-target event))
          (viewer (if target (record-viewer-of target) %focused-viewer))
-         (kind (event-kind event)))
+         (editor (and (typep target 'editor-record) target)))
     ;; An error in what the event does is the viewer's it was for.
     (setq %erring-viewer viewer)
-    (when (member kind '(:click :pointer :key :key-down :point))
+    (when (typep event '(or click pointer-press pointer-release key-press key-down editor-point))
       (%close-menu-unless-in target)
       (%close-completion-unless-in target))
-    (case kind
-      (:click (return-from %dispatch-event (%click target)))
-      (:drop (return-from %dispatch-event (%drop target event)))
-      (:resize (return-from %dispatch-event (%note-size target event))))
-    (when (and (eq kind :pointer)
-               (or (%completion-pointer event) (%platform-pointer event viewer)))
-      (return-from %dispatch-event t))
-    (when (and (eq (event-kind event) :edit) (typep target 'editor-record)
-               (event-text event))
-      (set-editor-text target (event-text event)
-                       :start (or (event-start event) (length (event-text event)))
-                       :end (or (event-end event) (event-start event)
-                                (length (event-text event)))
-                       :notify nil)
-      ;; An open completion list narrows as the person types (#201).
-      (%completion-edited target))
-    ;; A key in an editor says where the caret is, which may have moved
-    ;; since the last edit.
-    (when (and (member (event-kind event) '(:key :point)) (typep target 'editor-record)
-               (integerp (event-start event)))
-      (setf (editor-start target) (event-start event)
-            (editor-end target) (if (integerp (event-end event))
-                                    (event-end event)
-                                    (event-start event))))
-    ;; Help while you type (step H, `ui-editing.lisp`): the same in every
-    ;; Lisp editor, so asked before the viewer.
-    (when (and (typep target 'editor-record) (member kind '(:key :point))
-               (%editing-event target event))
+    ;; What the page reports, the records keep, before anyone is asked: an
+    ;; editor's text and caret, a tile's size.
+    (typecase event
+      (edit
+       (when (and editor (event-text event))
+         (set-editor-text editor (event-text event)
+                          :start (or (event-start event) (length (event-text event)))
+                          :end (or (event-end event) (event-start event)
+                                   (length (event-text event)))
+                          :notify nil)
+         ;; An open completion list narrows as the person types (#201).
+         (%completion-edited editor)))
+      ((or key-press editor-point)
+       ;; A key in an editor says where the caret is, which may have moved
+       ;; since the last edit.
+       (when (and editor (integerp (event-start event)))
+         (setf (editor-start editor) (event-start event)
+               (editor-end editor) (if (integerp (event-end event))
+                                       (event-end event)
+                                       (event-start event)))))
+      (resize (%note-size target event)))
+    ;; Two states the platform is in the middle of take their events before
+    ;; the viewer: an open completion list its keys and a press on a row,
+    ;; and a command waiting at the command line for an argument a press.
+    (when (or (and editor (typep event 'key-press) (%completion-key editor event))
+              (and (typep event 'pointer-press)
+                   (or (%completion-pointer event)
+                       (and (eql (event-button event) 0) (%supply-pending-argument event)))))
       (return-from %dispatch-event t))
     (when viewer
       (when (member viewer (visible-viewers)) (setq %focused-viewer viewer))
       ;; A command typed at the command line runs on the tile that had the
       ;; focus last.
-      (when (member viewer (%layout-viewers *surface*)) (setq %command-target viewer))
-      (or (viewer-input viewer event)
-          (and (eq kind :key) (%run-key-command viewer event))))))
+      (when (member viewer (%layout-viewers *surface*)) (setq %command-target viewer)))
+    (or (and viewer (viewer-input viewer event))
+        (%platform-input viewer event))))
+
+;;; What the platform does with an event the viewer did not use (#242): a
+;;; button's action, the menu on a right press, a presentation dropped
+;;; into an editor, help while you type in a Lisp editor, a command's key.
+;;; Whether something was done.
+(defun %platform-input (viewer event)
+  (let* ((target (event-target event))
+         (editor (and (typep target 'editor-record) target)))
+    (typecase event
+      (click (%click target))
+      (drop (%drop target event))
+      (pointer-press (%platform-pointer event viewer))
+      (editor-point (and editor (%editing-event editor event)))
+      (key-press (or (and editor (%editing-event editor event))
+                     (and viewer (%run-key-command viewer event))))
+      (key-down (and viewer (%run-key-command viewer event)))
+      (t nil))))
+
+;;; The events a viewer's class has methods for, of those the page sends
+;;; only when asked (`key-down`, `key-up`, `pointer-move`), as the keywords
+;;; the page reads: what its tile announces. A method on a class above
+;;; these (`keyboard-event`, `event`, or none) counts for each of them.
+;;; Kept for each class until a method is added or removed (which makes the
+;;; generic function a new list of methods) or a class changes (the
+;;; dispatch epoch). Asked at every drawing of a frame; a hit costs about
+;;; 400 steps, which is less than keeping it on the tile did, since a
+;;; slot's reader is a generic function.
+(defvar %wanted-events (make-hash-table :test 'eq))
+(defvar %event-prototypes nil)
+
+(defun %viewer-wanted-events (viewer)
+  (let* ((methods (%gf-methods #'viewer-input))
+         (class (class-of viewer))
+         (kept (gethash class %wanted-events)))
+    (if (and kept (eq (car kept) methods) (eq (cadr kept) %dispatch-epoch))
+        (cddr kept)
+        (let ((wanted nil))
+          (unless %event-prototypes
+            (setq %event-prototypes (list (cons :pointer-move (make-instance 'pointer-move))
+                                          (cons :key-up (make-instance 'key-up))
+                                          (cons :key-down (make-instance 'key-down)))))
+          (dolist (entry %event-prototypes)
+            (when (some (lambda (method) (not (member method %default-input-methods)))
+                        (compute-applicable-methods #'viewer-input (list viewer (cdr entry))))
+              (push (car entry) wanted)))
+          (setf (gethash class %wanted-events) (list* methods %dispatch-epoch wanted))
+          wanted))))
+
+;;; Its tile's size on the page, in logical pixels, as two values, or nil
+;;; before the page has said. A `resize` event comes when it changes.
+(defun viewer-size (viewer)
+  (let ((tile (viewer-tile viewer)))
+    (if (%tile-width tile)
+        (values (%tile-width tile) (%tile-height tile))
+        nil)))
 
 ;;; After an event: every visible viewer that redraws after commands does,
 ;;; every frame is drawn again (a title, or whether a command applies, may
@@ -1178,10 +1357,10 @@
   ;; The event is a command of its own and the drawing after it others
   ;; (#232): a command that fails is still followed by a drawing, which
   ;; shows its complaint and what it changed before it failed.
-  (if (eq (event-kind event) :frame)
-      (%tick-viewers (or (event-seconds event) 0))
+  (if (typep event '%frame-event)
+      (%tick-viewers (event-seconds event))
       (multiple-value-bind (used failed) (%run-command (lambda () (%dispatch-event event)))
-        (if (or used failed (not (member (event-kind event) '(:edit :resize))))
+        (if (or used failed (not (typep event '(or edit resize pointer-move key-up))))
             (%after-event)
             (flush-display)))))
 

@@ -230,7 +230,10 @@ const answer = (text) => {
   const at = lines.lastIndexOf(`HANOI> [${text}]`);
   return at < 0 ? null : lines[at + 1];
 };
-const tileNode = () => [...screen5.nodes.values()].find((n) => n.kind === "tile" && n.props.keys);
+// The tutorial's tile, found by its title: every tile has keys since F6
+// moves between them (#241).
+const tileNode = () => [...screen5.nodes.values()].find((n) => n.kind === "tile"
+  && screen5.dump(n).includes("== Tower of Hanoi"));
 const button = (label) => {
   const find = (n) => n.kind === "button" && n.props.label === label ? n
     : n.children.map(find).find(Boolean);

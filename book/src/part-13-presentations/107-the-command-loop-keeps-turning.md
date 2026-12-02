@@ -88,9 +88,10 @@ reported and we accepted.
 A game needs keys as they go down and up, not only the keys an editor's
 table names; the next chapters need to know what was clicked; and a viewer
 that draws every frame needs frames. The page now sends all three. A viewer
-made with `:raw-keys t` says so on its record, and the page sends it every
-key, `(:key-down ...)` and `(:key-up ...)`, unless an editor inside it has
-the focus. A press or release over a record is `(:pointer :target id
+made with `:raw-keys t` said so on its record, and the page sent it every
+key, `(:key-down ...)` and `(:key-up ...)`, unless an editor inside it had
+the focus; since phase 6 a method for `key-down` is what asks for them
+(chapter 119). A press or release over a record is `(:pointer :target id
 :action :down :x x :y y :button b)`, the coordinates in the drawing's own
 units inside a picture. And while a viewer whose display time is
 `:every-frame` is on the page, the page sends `(:frame :seconds s)` at

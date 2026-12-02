@@ -134,17 +134,19 @@ choose the right code for whatever scene is current.
 Commands are right for buttons and menus, where a key means "do this once".
 A game also needs to know which keys are *held*: the quokka runs for as long
 as you hold the right arrow. A viewer sees every key that goes down or up
-while it has the focus, through `viewer-input`:
+while it has the focus, through `viewer-input`, one method for each kind of
+event; having the methods is what asks the page to send them:
 
 ```lisp
-(defmethod viewer-input ((game hop-game) event)
-  (let ((key (event-position event)))
-    (case (event-kind event)
-      (:key-down (unless (event-repeat-p event)
-                   (pushnew key (held-keys game))
-                   (scene-key (scene game) key)))
-      (:key-up   (setf (held-keys game) (remove key (held-keys game)))))
-    t))
+(defmethod viewer-input ((game hop-game) (event key-down))
+  (unless (event-repeat-p event)
+    (pushnew (event-position event) (held-keys game))
+    (scene-key (scene game) (event-position event)))
+  t)
+
+(defmethod viewer-input ((game hop-game) (event key-up))
+  (setf (held-keys game) (remove (event-position event) (held-keys game)))
+  t)
 ```
 
 Four things about keys are worth knowing.

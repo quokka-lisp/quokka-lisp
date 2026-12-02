@@ -650,40 +650,44 @@
 ;;; ------------------------------------------------------------------------
 ;;; Events
 ;;;
-;;; The command loop asks here before the viewer (`%dispatch-event`): an open
-;;; list takes its keys first, and Tab, Alt-. and a Cmd-click are the same
-;;; in every Lisp editor, whichever viewer it is in.
+;;; An open list takes its keys before the viewer (`%dispatch-event`), the
+;;; one exception to the rule that the viewer is asked first (#242). Tab,
+;;; Alt-. and a Cmd-click are the platform's in every Lisp editor, when the
+;;; viewer does not use them.
 
-;;; A key or a point in an editor. Whether it was used.
+;;; A key-press in EDITOR while its completion list is open. Whether the
+;;; list used it; any key it does not use closes it.
+(defun %completion-key (editor event)
+  (let ((state %open-completion))
+    (when (and state (eq (completion-state-editor state) editor))
+      (let ((key (event-key event)))
+        (cond ((equal key "ArrowDown") (%move-completion state 1) t)
+              ((equal key "ArrowUp") (%move-completion state -1) t)
+              ((and (or (equal key "Enter") (equal key "Tab")) (null (event-modifiers event)))
+               (%accept-completion state) t)
+              ((equal key "Escape") (%close-completion) t)
+              (t (%close-completion) nil))))))
+
+;;; A key-press or a point in an editor. Whether it was used.
 (defun %editing-event (editor event)
-  (let ((state %open-completion)
-        (kind (event-kind event)))
-    (cond ((and state (eq kind :key) (eq (completion-state-editor state) editor))
-           (let ((key (event-key event)))
-             (cond ((equal key "ArrowDown") (%move-completion state 1) t)
-                   ((equal key "ArrowUp") (%move-completion state -1) t)
-                   ((and (or (equal key "Enter") (equal key "Tab")) (null (event-modifiers event)))
-                    (%accept-completion state) t)
-                   ((equal key "Escape") (%close-completion) t)
-                   (t (%close-completion) (%editing-event editor event)))))
-          ((null (editor-package editor)) nil)
-          ((eq kind :point) (%open-name-at editor (or (event-start event) 0)) t)
-          ((not (eq kind :key)) nil)
-          ((and (equal (event-key event) "Tab") (null (event-modifiers event)))
-           (%complete-name editor)
-           t)
-          ;; By its place on the keyboard (Option-. on a Mac is `≥`), or
-          ;; by the key, when the page could not say the place.
-          ((and (equal (event-modifiers event) '(:alt))
-                (or (eq (event-position event) :period) (equal (event-key event) ".")))
-           (%open-name-at editor (editor-start editor))
-           t)
-          (t nil))))
+  (cond ((null (editor-package editor)) nil)
+        ((typep event 'editor-point) (%open-name-at editor (or (event-start event) 0)) t)
+        ((not (typep event 'key-press)) nil)
+        ((and (equal (event-key event) "Tab") (null (event-modifiers event)))
+         (%complete-name editor)
+         t)
+        ;; By its place on the keyboard (Option-. on a Mac is `≥`), or by
+        ;; the key, when the page could not say the place.
+        ((and (equal (event-modifiers event) '(:alt))
+              (or (eq (event-position event) :period) (equal (event-key event) ".")))
+         (%open-name-at editor (editor-start editor))
+         t)
+        (t nil)))
 
 ;;; A press on a row of the open list accepts it. Whether it was one.
 (defun %completion-pointer (event)
   (let ((state %open-completion))
-    (when (and state (eq (event-action event) :down) (eql (event-button event) 0))
+    (when (and state (eql (event-button event) 0))
       (let ((row (do ((r (event-target event) (record-parent r)))
                      ((null r) nil)
                    (when (typep r 'presentation-record) (return r))

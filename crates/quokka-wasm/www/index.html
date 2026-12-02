@@ -146,7 +146,7 @@
       <span id="status"></span>
       <span class="space"></span>
       <button type="button" id="worlds" title="Your worlds">Worlds</button>
-      <button type="button" id="stop" disabled title="Stop the running form (Cmd-.)">Stop</button>
+      <button type="button" id="stop" disabled title="Stop the running form (Cmd-. or Ctrl-.)">Stop</button>
       <button type="button" id="save" title="Download this world as a file">Download</button>
     </div>
     <div id="surface"></div>
@@ -542,8 +542,10 @@
         pump();
       };
       stop.addEventListener("click", interrupt);
+      // Cmd-. on a Mac, as in its own programs, and Ctrl-. beside it, so a
+      // keyboard without Cmd has a key for Stop too (#241).
       document.addEventListener("keydown", (event) => {
-        if (event.metaKey && event.key === ".") {
+        if ((event.metaKey || event.ctrlKey) && event.key === ".") {
           event.preventDefault();
           interrupt();
         }

@@ -447,10 +447,7 @@
 ;;; opens the menu of what can be done with its object, and elsewhere in a
 ;;; viewer the menu of the viewer's commands. Whether it did.
 (defun %platform-pointer (event viewer)
-  (when (and (eq (event-action event) :down) (eql (event-button event) 0)
-             (%supply-pending-argument event))
-    (return-from %platform-pointer t))
-  (when (and viewer (eq (event-action event) :down) (eql (event-button event) 2))
+  (when (and viewer (eql (event-button event) 2))
     (let ((presentation (event-presentation event)))
       (if presentation
           (%open-command-menu viewer
@@ -468,7 +465,8 @@
 ;;; ------------------------------------------------------------------------
 ;;; Sizes
 
-;;; The page says how big a tile is now; nothing is drawn again for it.
+;;; The page says how big a tile is now; nothing is drawn again for it
+;;; unless its viewer has a method for `resize` that says it used it.
 (defun %note-size (target event)
   (when (typep target 'tile-record)
     (setf (%tile-width target) (event-width event)
@@ -494,7 +492,6 @@
            (push `(defmethod viewer-minimum-size ((,v ,name)) (values ,@(cdr option))) methods))
           (:title (push `(defmethod viewer-title ((,v ,name)) ,value) methods))
           (:display-time (push `(defmethod viewer-display-time ((,v ,name)) ,value) methods))
-          (:raw-keys (push `(defmethod viewer-raw-keys ((,v ,name)) ,value) methods))
           ((:documentation :default-initargs) (push option class-options))
           (t (error "~S is not an option of define-viewer" (car option))))))
     `(progn (defclass ,name (viewer ,@superclasses) ,slots ,@(nreverse class-options))
@@ -581,6 +578,26 @@
   "Close this tile; the last one stays."
   (close-viewer v))
 
+;;; The keyboard alone reaches every tile (#241): F6 and Shift-F6, the keys
+;;; browsers and desktops use to move between the panes of a window
+;;; (Ctrl-Tab is the browser's own).
+(define-command (next-tile :applies-to viewer :keys (:f6)) (v)
+  "Give the focus to the next tile."
+  (%focus-tile-after v 1))
+
+(define-command (previous-tile :applies-to viewer :keys ((:shift :f6))) (v)
+  "Give the focus to the tile before this one."
+  (%focus-tile-after v -1))
+
+(defun %focus-tile-after (viewer step)
+  (let* ((tiles (%tile-viewers))
+         (at (or (position viewer tiles) 0))
+         (next (nth (mod (+ at step) (length tiles)) tiles)))
+    (when next
+      (setq %focused-viewer next
+            %command-target next)
+      (focus-record (viewer-focus-record next)))))
+
 ;;; ------------------------------------------------------------------------
 ;;; The command line (#206, decision 8)
 ;;;
@@ -645,12 +662,12 @@
                         %commands)))
           (and matches (null (cdr matches)) (car matches))))))
 
-(defmethod viewer-input ((line command-line) event)
-  (when (and (eq (event-kind event) :key) (equal (event-key event) "Escape"))
+(defmethod viewer-input ((line command-line) (event key-press))
+  (when (equal (event-key event) "Escape")
     (setf (%command-line-pending line) nil)
     (%command-line-say line "")
     (return-from viewer-input t))
-  (when (and (eq (event-kind event) :key) (equal (event-key event) "Enter"))
+  (when (equal (event-key event) "Enter")
     (let ((editor (%command-line-editor line)))
       (let ((text (editor-text editor)))
         (set-editor-text editor "")

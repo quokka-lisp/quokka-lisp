@@ -225,8 +225,14 @@ The listener's editors help while you type (phase 5 step H):
   at the caret is drawn green.
 - **Cmd-click** a name (Ctrl-click elsewhere), or press **Alt-.** with the
   caret on it, to open its definition in the inspector.
+- **Escape** and then **Tab** leaves the editor, since Tab alone completes.
 
-**Stop** (or Cmd-period) abandons a
+The keyboard reaches everything (#241). **F6** and **Shift-F6** move the
+focus to the next and the previous tile (*Next Tile*, *Previous Tile*). Tab
+reaches the presentations in a tile, and the **menu key** or **Shift-F10**
+opens the menu of the one with the focus, or of the tile.
+
+**Stop** (Cmd-period, or Ctrl-period) abandons a
 form that will not end, and **Save world** downloads the world as an image
 — serve it as `world.qi` to carry on from it.
 
@@ -372,7 +378,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3109 :REPLACED 2226)`, and the numbers
+- Every rebuild reports `(:FORMS 3140 :REPLACED 2231)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its

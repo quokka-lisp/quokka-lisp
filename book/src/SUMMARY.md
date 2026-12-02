@@ -161,6 +161,10 @@
 - [The second look](part-13-presentations/117-the-second-look.md)
 - [The tutorial as a test](part-13-presentations/118-the-tutorial-as-a-test.md)
 
+# Part XIV · Tables, fields and stores
+
+- [Events are objects](part-14-tables/119-events-are-objects.md)
+
 # Looking ahead
 
 - [The environment, on paper](looking-ahead/the-environment-on-paper.md)

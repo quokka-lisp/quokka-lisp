@@ -1248,6 +1248,12 @@ simple copying collector here does not.
 <a id="write-ahead-logging"></a>
 **Write-ahead logging.** Writing a record of a change to a log before making it, so that after a crash the log can be replayed. Quokka's journalled stores log commands, such as *add this card*, rather than every write. ([113](part-13-presentations/113-a-store-that-remembers.md))
 
+<a id="live-region"></a>
+**Live region.** A part of a web page that a screen reader reads out when it changes, marked with the attribute `aria-live`. In Quokka, what a listener form prints and its values. ([119](part-14-tables/119-events-are-objects.md))
+
+<a id="wai-aria"></a>
+**WAI-ARIA.** The web's vocabulary for telling assistive technology, such as a screen reader, what each part of a page is: a *role* (region, menu, list box) and a name. Quokka's page gives tiles, menus and completion lists their roles. ([119](part-14-tables/119-events-are-objects.md))
+
 <a id="record-and-replay"></a>
 **Record and replay.** Making a computation repeatable by recording everything it received from outside, and on replay giving it the recorded answers instead of asking again. Deterministic replay debuggers such as rr work this way; a Quokka world can, because a host request is its only way out, and it records the clock, lines read and files loaded for each listener form. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))
 

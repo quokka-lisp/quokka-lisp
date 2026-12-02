@@ -40,7 +40,7 @@ vector-push-extend 10446
 extend-text-40 2832
 record-accessor 27
 draw-rectangle 3403
-redisplay-picture 101253
-redisplay-frame 4451
-redisplay-100-rows 3241739
-redisplay-100-button-rows 4662735
+redisplay-picture 101612
+redisplay-frame 5184
+redisplay-100-rows 3242082
+redisplay-100-button-rows 4690678

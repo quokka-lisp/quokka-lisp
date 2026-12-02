@@ -151,14 +151,21 @@
 ;;; ------------------------------------------------------------------------
 ;;; Keys
 
-(defmethod viewer-input ((listener listener) event)
+;;; Moved to by the keyboard (F6), the listener gives the focus to the line
+;;; a running form reads, or else to the form at the bottom (#241).
+(defmethod viewer-focus-record ((listener listener))
+  (let ((input (%input-entry listener)))
+    (cond ((%reading-editor listener))
+          (input (listener-entry-editor input))
+          (t (call-next-method)))))
+
+(defmethod viewer-input ((listener listener) (event key-press))
   (let ((target (event-target event)))
-    (cond ((not (eq (event-kind event) :key)) nil)
-          ;; A line a running form is reading.
+    (cond ;; A line a running form is reading.
           ((and target (eq target (%reading-editor listener)))
            (when (equal (event-key event) "Enter")
-             (%enter-line listener target))
-           t)
+             (%enter-line listener target)
+             t))
           ((not (typep target 'editor-record)) nil)
           (t (let ((entry (%entry-of listener target))
                    (run (or (event-modifier-p event :meta) (event-modifier-p event :control))))
@@ -332,8 +339,10 @@
 (defun %run-entry (listener entry then)
   (let* ((editor (listener-entry-editor entry))
          (text (copy-seq (editor-text editor)))
-         (output (make-block-record :bar t :style (make-text-style :fixed nil nil)))
-         (values-block (make-block-record :style (make-text-style :fixed nil nil)))
+         ;; What a form prints and its values are read out as they come by
+         ;; a screen reader: the page makes them live regions (#241).
+         (output (make-block-record :bar t :live t :style (make-text-style :fixed nil nil)))
+         (values-block (make-block-record :live t :style (make-text-style :fixed nil nil)))
          (stream (%listener-stream listener))
          (package (listener-package listener)))
     (setf (listener-entry-ran entry) text)

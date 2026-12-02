@@ -13,9 +13,12 @@
 ;;; A theme: its inks, `(name light dark)` with colours as `"#rrggbb"`, and
 ;;; its roles, `(name . plist)`, the looks of a property such as the
 ;;; listener's `:note`: an `:ink`, a `:size` and a `:face` as text styles
-;;; name them, and a `:decoration`, `:strike` or `:bar`.
+;;; name them, and a `:decoration`, `:strike` or `:bar`. Its scheme says
+;;; which of each ink's two colours the page uses: `:light`, `:dark`, or
+;;; `:auto`, what the person's system prefers (#242). Until phase 6 the
+;;; browser's preference alone decided, and a world could not choose.
 (defstruct (theme (:constructor make-theme))
-  name inks roles)
+  name inks roles (scheme :auto))
 
 ;;; Quokka's own colours: the brand palette (`assets/README.md`), cream and
 ;;; brown in a light page, dark teal and cream in a dark one. The first
@@ -53,7 +56,10 @@
 (defun %theme-message (theme)
   (list :theme (list :name (theme-name theme)
                      :inks (theme-inks theme)
-                     :roles (theme-roles theme))))
+                     :roles (theme-roles theme)
+                     :scheme (if (member (theme-scheme theme) '(:light :dark))
+                                 (theme-scheme theme)
+                                 :auto))))
 
 ;;; Show THEME from now on: the page is told, and draws everything in it.
 (defun use-theme (theme)
