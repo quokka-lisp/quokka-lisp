@@ -319,7 +319,9 @@ and in pixels from the record's corner elsewhere; and `(:frame :seconds s)`
 at every animation frame while a viewer whose display time is
 `:every-frame` is on the page, which its record also says. A frame calls
 `viewer-tick` on each such viewer and draws it again. Two frames the world
-has not taken become one, their seconds added. Pointer motion, and the
+has not taken become one, their seconds added. A fraction is written as
+JavaScript writes it, `0.0167` or `1e-7` (#229); an event the world cannot
+read is dropped with a line on the error console. Pointer motion, and the
 fall-through of an unused raw key to the viewer's command keys, are not
 built.
 

@@ -1,5 +1,7 @@
 # One benchmark a line: a name, a colon, and a form. `i` is the loop's
-# counter, 0 to 999. See setup.lisp for what the forms refer to.
+# counter, 0 to 999; a name followed by `(10 times)` runs its form that
+# many times instead, for a form that costs millions of steps. See
+# setup.lisp for what the forms refer to.
 call: (plain *a*)
 generic-0: (g0)
 generic-1: (g1 *a*)
@@ -38,3 +40,5 @@ record-accessor: (quokka-ui:record-id *text*)
 draw-rectangle: (let ((quokka-ui:*drawing* *drawing*)) (quokka-ui:draw-rectangle* 0 0 i 5 :ink quokka-ui:+coral+) (setf (fill-pointer (quokka::%record-children *drawing*)) 0))
 redisplay-picture: (quokka::%redisplay-contents *pegs*)
 redisplay-frame: (quokka::%redisplay-frame *pegs*)
+redisplay-100-rows (10 times): (progn (setf (marked *rows*) (rem i 100)) (quokka::%redisplay-contents *rows*))
+redisplay-100-button-rows (10 times): (progn (setf (marked *button-rows*) (rem i 100)) (quokka::%redisplay-contents *button-rows*))

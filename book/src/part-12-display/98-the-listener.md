@@ -77,6 +77,24 @@ record which function drew it, which is the method (chapter 96):
 (:METHOD QUOKKA-ENV:LISTENER-PROMPT (QUOKKA-ENV:LISTENER T))
 ```
 
+Because the prompt is a person's code, it is drawn under a handler: a
+method that signals gives a plain `> `, with the error's text in a line
+under the entry, and the entry is made all the same. The package a form
+leaves is checked too. A form that sets `*package*` to something that is
+not a package, `(setq *package* 5)`, has it put back to the package the
+form was read in, with a line saying so. SBCL resets `*package*` to
+`CL-USER` when it finds it unusable; we put back the one the person was
+working in, since that is where they were.
+
+Neither was there at first, and the review after phase 5 found that one
+form could take the listener away (#230). `(setq *package* 5)` made the
+next prompt fail inside `%new-entry`, so no new entry was made and the
+listener had no input editor. Stop then restarted the command loop, which
+asked for a new entry again, failed again, and after three tries the host
+stopped the program; and since the page reopens the last snapshot on load,
+every reload came up blank. A prompt method that signals, the very hook
+this section invites you to write, did the same.
+
 ## Running a form
 
 A form runs in the command loop's process, inside the command that handles

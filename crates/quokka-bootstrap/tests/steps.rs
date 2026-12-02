@@ -32,7 +32,9 @@ const SETUP: &str = include_str!("../../../tests/steps/setup.lisp");
 const FORMS: &str = include_str!("../../../tests/steps/forms.txt");
 const BASELINE: &str = "tests/steps/baseline.txt";
 
-/// How many times each form is evaluated; its cost is the mean.
+/// How many times each form is evaluated; its cost is the mean. A form
+/// that costs millions of steps, such as redisplaying a list of a hundred
+/// rows, says how many times it is run instead: `name (10 times): form`.
 const TIMES: u64 = 1000;
 
 /// A slice long enough to be rare and short enough that the heap is
@@ -81,15 +83,21 @@ fn steps_of(heap: &mut Heap, source: &str) -> u64 {
     }
 }
 
-/// The benchmarks, as (name, form).
-fn forms() -> Vec<(&'static str, &'static str)> {
+/// The benchmarks, as (name, how many times, form).
+fn forms() -> Vec<(&'static str, u64, &'static str)> {
     FORMS
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(|line| {
             let (name, form) = line.split_once(": ").expect("a name, a colon, a form");
-            (name, form)
+            match name
+                .strip_suffix(" times)")
+                .and_then(|n| n.split_once(" ("))
+            {
+                Some((name, times)) => (name, times.parse().expect("a count of times"), form),
+                None => (name, TIMES, form),
+            }
         })
         .collect()
 }
@@ -115,9 +123,9 @@ fn no_form_costs_more_steps_than_its_baseline() {
     // measured is the form and not the reading and compiling of it.
     let forms = forms();
     let mut definitions = String::from("(defun bench-empty () (dotimes (i 1000) nil))\n");
-    for (index, (_, form)) in forms.iter().enumerate() {
+    for (index, (_, times, form)) in forms.iter().enumerate() {
         definitions.push_str(&format!(
-            "(defun bench-{index} () (dotimes (i {TIMES}) {form}))\n"
+            "(defun bench-{index} () (dotimes (i {times}) {form}))\n"
         ));
     }
     steps_of(&mut heap, &definitions);
@@ -129,9 +137,12 @@ fn no_form_costs_more_steps_than_its_baseline() {
     let measured: Vec<(&str, u64)> = forms
         .iter()
         .enumerate()
-        .map(|(index, (name, _))| {
+        .map(|(index, (name, times, _))| {
             let steps = steps_of(&mut heap, &format!("(bench-{index})"));
-            (*name, (steps.saturating_sub(empty) + TIMES / 2) / TIMES)
+            // The empty loop ran a thousand times; a form run fewer times
+            // is charged for that many turns of it.
+            let looping = empty * times / TIMES;
+            (*name, (steps.saturating_sub(looping) + times / 2) / times)
         })
         .collect();
 

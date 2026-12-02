@@ -63,3 +63,20 @@
                                      :ink quokka-ui:+coral+ :corner-radius 3))))))
 (defvar *pegs* (make-instance 'pegs))
 (defvar *drawing* (make-instance 'quokka-ui:drawing-record))
+
+;;; A list of a hundred rows, each a presentation of its number, with a
+;;; marker on one; and the same with a button on every row, as the
+;;; Rolodex's rows have Edit and Delete. Phase 6's speed target is an event
+;;; at such a list in under 50 ms (#231); an event at a viewer is a
+;;; redisplay of its contents.
+(defclass rows (quokka-ui:viewer) ((marked :initform 0 :accessor marked)
+                                   (buttons :initarg :buttons :initform nil :reader buttons)))
+(quokka-ui:define-command (bench-row :applies-to rows :label "Row") (v) v)
+(defmethod quokka-ui:display-viewer ((v rows) stream)
+  (dotimes (row 100)
+    (quokka-ui:present row 'integer :stream stream)
+    (write-string (if (eql row (marked v)) " <" "  ") stream)
+    (when (buttons v) (quokka-ui:command-button stream 'bench-row))
+    (terpri stream)))
+(defvar *rows* (make-instance 'rows))
+(defvar *button-rows* (make-instance 'rows :buttons t))

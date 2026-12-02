@@ -424,6 +424,29 @@ fn frames_raw_keys_and_pointers_reach_a_viewer() {
     );
 }
 
+/// An event the world cannot read is dropped with a line on the console,
+/// not in silence (#229): `3.5d0` is how the page once wrote a fraction,
+/// and for a phase every such event vanished without a word.
+#[test]
+fn an_event_the_world_cannot_read_is_reported() {
+    let mut q = world();
+    pump(
+        &mut q,
+        "(setf *surface* (make-instance 'quokka-ui:viewer :title \"Empty\"))",
+        1_000_000,
+    );
+    q.start("%RUN-ENVIRONMENT").expect("starts");
+    settle(&mut q);
+    q.take_output();
+    q.post_event("(:pointer :target 1 :action :down :x 3.5d0 :y 1 :button 0)");
+    settle(&mut q);
+    assert_eq!(
+        q.take_output(),
+        "; an event the world cannot read was dropped: \
+         (:pointer :target 1 :action :down :x 3.5d0 :y 1 :button 0)\n"
+    );
+}
+
 /// Redisplay keeps the fresh record and gives it the old one's number
 /// (#157): a record `display-viewer` keeps a pointer to is, after the next
 /// redisplay, the one the page's number finds. When the old record stayed
@@ -494,6 +517,94 @@ fn an_error_in_a_viewer_does_not_end_the_loop() {
     q.post_event("(:key :key \"ArrowUp\" :code \"ArrowUp\")");
     assert!(settle(&mut q).contains("count 1"));
     assert!(q.busy());
+}
+
+/// A viewer whose `display-viewer` signals stops no other from being drawn,
+/// and the error is shown in it, not in the viewer with the focus (#232).
+/// A command that signals is told in its own viewer once, and the next
+/// drawing takes the line away.
+#[test]
+fn one_failing_viewer_stops_no_other() {
+    let mut q = world();
+    pump(
+        &mut q,
+        "(defpackage :failing (:use :common-lisp :quokka-ui)) (in-package :failing) \
+         (defclass bad (viewer) ()) \
+         (defmethod display-viewer ((v bad) stream) (error \"bad draws nothing\")) \
+         (defclass good (viewer) ((n :initform 0 :accessor n))) \
+         (defmethod display-viewer ((v good) stream) (format stream \"good ~D\" (n v))) \
+         (defmethod viewer-input ((v good) event) \
+           (cond ((equal (event-key event) \"ArrowUp\") (incf (n v)) t) \
+                 ((equal (event-key event) \"x\") (error \"no x here\")) \
+                 (t nil))) \
+         (defvar *good* (make-instance 'good :title \"Good\")) \
+         (setf *surface* (list :split :horizontal (list 1 (make-instance 'bad :title \"Bad\")) \
+                               (list 1 *good*))) \
+         (setq quokka::%focused-viewer *good*)",
+        1_000_000,
+    );
+    q.start("%RUN-ENVIRONMENT").expect("starts");
+    let first = settle(&mut q);
+    assert_eq!(first.matches("bad draws nothing").count(), 1, "{first}");
+    assert!(first.contains("\"good 0\""), "{first}");
+    let mut after = String::new();
+    for _ in 0..3 {
+        q.post_event("(:key :key \"ArrowUp\" :code \"ArrowUp\")");
+        after.push_str(&settle(&mut q));
+    }
+    assert!(
+        after.contains("\"good 3\""),
+        "Good is drawn after Bad fails: {after}"
+    );
+    assert!(
+        !after.contains("bad draws nothing"),
+        "Bad says it once: {after}"
+    );
+    q.post_event("(:key :key \"x\" :code \"KeyX\")");
+    let failed = settle(&mut q);
+    assert_eq!(failed.matches("no x here").count(), 1, "{failed}");
+    q.post_event("(:key :key \"ArrowUp\" :code \"ArrowUp\")");
+    let next = settle(&mut q);
+    assert!(next.contains("\"good 4\""), "{next}");
+    assert!(next.contains("(:REMOVE "), "the line is taken away: {next}");
+    assert!(!next.contains("no x here"), "{next}");
+}
+
+/// A viewer drawn every frame whose tick signals is told once and not
+/// ticked again until an event draws it (#232): an error every frame added
+/// a line every frame.
+#[test]
+fn a_failing_tick_is_told_once_and_stops() {
+    let mut q = world();
+    pump(
+        &mut q,
+        "(defpackage :failing (:use :common-lisp :quokka-ui)) (in-package :failing) \
+         (defclass ticker (viewer) ((n :initform 0 :accessor n))) \
+         (defmethod viewer-tick ((v ticker) seconds) \
+           (when (>= (incf (n v)) 3) (error \"tick fails\"))) \
+         (defmethod display-viewer ((v ticker) stream) (format stream \"ticks ~D\" (n v))) \
+         (setf *surface* (make-instance 'ticker :title \"Ticker\" :display-time :every-frame))",
+        1_000_000,
+    );
+    q.start("%RUN-ENVIRONMENT").expect("starts");
+    settle(&mut q);
+    let mut frames = String::new();
+    for _ in 0..50 {
+        q.post_event("(:frame :seconds 0.0167)");
+        frames.push_str(&settle(&mut q));
+    }
+    assert_eq!(frames.matches("tick fails").count(), 1, "{frames}");
+    assert!(frames.contains("\"ticks 3\""), "{frames}");
+    assert!(
+        !frames.contains("\"ticks 4\""),
+        "no tick after the error: {frames}"
+    );
+    // An event draws it again, and it is ticked again.
+    q.post_event("(:key :key \"a\" :code \"KeyA\")");
+    settle(&mut q);
+    q.post_event("(:frame :seconds 0.0167)");
+    let again = settle(&mut q);
+    assert!(again.contains("\"ticks 4\""), "{again}");
 }
 
 /// What the page sends is read as data and never evaluated; what cannot be
@@ -830,6 +941,65 @@ fn the_listener_works_after_a_stop() {
     let after = settle(&mut q);
     let next = type_in(&mut q, focused(&after), "(+ 40 2)", "Enter");
     assert!(next.contains("NIL \"42\")"), "{next}");
+}
+
+/// No form typed at the listener can take the listener away (#230), nor
+/// can a Stop or a reload afterwards. `*package*` left as something that is
+/// not a package goes back to the package before, with a line saying so; a
+/// `listener-prompt` method that signals gives a plain `> ` and the error's
+/// text, and the entry is made all the same.
+#[test]
+fn a_form_cannot_take_the_listener_away() {
+    let (mut q, first) = listener();
+    let after = type_in(&mut q, focused(&first), "(setq *package* 5)", "Enter");
+    assert!(
+        after.contains("*PACKAGE* was 5, not a package: it is COMMON-LISP-USER again."),
+        "{after}"
+    );
+    assert!(after.contains("\"CL-USER> \""), "{after}");
+    let next = type_in(&mut q, focused(&after), "(+ 40 2)", "Enter");
+    assert!(next.contains("NIL \"42\")"), "{next}");
+    let broken = type_in(
+        &mut q,
+        focused(&next),
+        "(defmethod quokka-env:listener-prompt ((l quokka-env:listener) s) (error \"prompt fails\"))",
+        "Enter",
+    );
+    assert!(broken.contains("NIL \"> \")"), "{broken}");
+    assert!(
+        broken.contains("listener-prompt failed: prompt fails"),
+        "{broken}"
+    );
+    let still = type_in(&mut q, focused(&broken), "(+ 40 2)", "Enter");
+    assert!(still.contains("NIL \"42\")"), "{still}");
+    // Stop, while a form runs: the command loop is abandoned and shown again.
+    q.post_event(&format!(
+        "(:edit :target {} :text \"(tagbody top (go top))\" :start 22 :end 22)",
+        focused(&still)
+    ));
+    q.post_event(&format!(
+        "(:key :target {} :key \"Enter\" :code \"Enter\" :modifiers ())",
+        focused(&still)
+    ));
+    // Long enough that the form's thread is running when Stop comes.
+    for _ in 0..400 {
+        assert!(q.run(1_000), "spinning");
+    }
+    q.interrupt();
+    let shown = settle(&mut q);
+    assert!(!q.take_output().contains("stopped"), "the program runs on");
+    let again = type_in(&mut q, focused(&shown), "(+ 40 2)", "Enter");
+    assert!(again.contains("NIL \"42\")"), "{again}");
+    // A reload: the snapshot, with the journals written since replayed.
+    let image = q.save();
+    let mut reloaded = Quokka::new(&image).expect("the snapshot loads");
+    for kind in ["definitions", "data", "listener"] {
+        reloaded.set_journal(kind, &q.take_journal(kind));
+    }
+    reloaded.start("%RUN-ENVIRONMENT").expect("starts");
+    let back = settle(&mut reloaded);
+    let last = type_in(&mut reloaded, focused(&back), "(+ 40 2)", "Enter");
+    assert!(last.contains("NIL \"42\")"), "{last}");
 }
 
 /// After a failure of the machine, out of heap, likewise.
@@ -1585,6 +1755,57 @@ fn profile_hanoi_keys() {
     eprintln!("400 keys: {:?}", start.elapsed());
     #[cfg(feature = "step-profile")]
     eprintln!("{}", quokka_vm::vm::profile::report(120));
+}
+
+/// A key at a list of a hundred rows, each a presentation, a text and a
+/// button, as the Rolodex draws its cards (#231): phase 6's target is
+/// under 50 ms an event.
+#[test]
+#[ignore]
+fn profile_hundred_rows() {
+    let (mut q, first) = listener();
+    let made = type_in(
+        &mut q,
+        focused(&first),
+        "(defpackage :rows (:use :common-lisp :quokka-ui))",
+        "Enter",
+    );
+    let entered = type_in(&mut q, focused(&made), "(in-package :rows)", "Enter");
+    let opened = type_in(
+        &mut q,
+        focused(&entered),
+        "(progn (define-viewer rows () ((marked :initform 0 :accessor marked))) \
+           (define-command (down :applies-to rows :keys (:arrow-down)) (v) \
+             (setf (marked v) (rem (+ (marked v) 1) 100))) \
+           (define-command (row :applies-to rows :label \"Row\") (v) v) \
+           (defmethod display-viewer ((v rows) stream) \
+             (dotimes (row 100) \
+               (present row 'integer :stream stream) \
+               (format stream \" ~A ~A\" (if (eql row (marked v)) \"<\" \" \") \"text\") \
+               (command-button stream 'row) \
+               (terpri stream))) \
+           (open-viewer 'rows))",
+        "Enter",
+    );
+    let tile = node_id(&opened, "TILE", " (:KEYS").unwrap_or_else(|| panic!("{opened}"));
+    let press = |q: &mut Quokka| {
+        q.post_event(&format!(
+            "(:key :target {tile} :key \"ArrowDown\" :code \"ArrowDown\" :modifiers ())"
+        ));
+        settle(q)
+    };
+    for _ in 0..5 {
+        press(&mut q);
+    }
+    #[cfg(feature = "step-profile")]
+    quokka_vm::vm::profile::reset();
+    let start = std::time::Instant::now();
+    for _ in 0..20 {
+        press(&mut q);
+    }
+    eprintln!("20 keys at a hundred rows: {:?}", start.elapsed());
+    #[cfg(feature = "step-profile")]
+    eprintln!("{}", quokka_vm::vm::profile::report(200));
 }
 
 /// The journals (#209 G3): what a person installs at the listener goes to

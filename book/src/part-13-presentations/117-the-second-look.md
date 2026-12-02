@@ -194,7 +194,8 @@ things would cut that. One is CLIM's `updating-output`, which lets a
 program say that a part of its output depends only on some values and need
 not be drawn again while they are the same; `docs/design.md` names it. The
 other is reconciliation that matches records by what they show and not only
-by their place: when a disk moves from one peg to another, the records after
-it shift, and today they are removed and sent again rather than kept. The
+by their place: when a disk moved from one peg to another, the records after
+it shifted, and at the end of this round they were removed and sent again
+rather than kept. Chapter 118 matches them by what they show. The
 generic call (133 steps, target 100) and `make-instance` (626, target 500)
 were not worked on in this round.

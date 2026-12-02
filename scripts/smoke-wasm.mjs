@@ -162,6 +162,36 @@ if (!listed.includes(wantList)) {
 }
 console.log(wantList);
 
+// Events built by the page's own functions, with fractions, as a real
+// browser makes them (#229): a pointer's place is rarely a whole number,
+// and a frame's seconds never is. The page once wrote a fraction as
+// `3.5d0`, which the world's event reader refused, so every such event was
+// dropped without a word while hand-written whole numbers passed.
+const { pointerEvent, frameEvent } = await import("../crates/quokka-wasm/www/renderer.js");
+const value63 = [...model.nodes.values()].find((n) => n.kind === "presentation" && n.children.some((c) => c.text?.startsWith("63")));
+env.post_event(pointerEvent(value63.id, "down", 3.5, 1.25, { button: 2 }));
+settle();
+if (!model.dump().includes("{Inspect}")) {
+  console.error(`${model.dump()}\na right press at x = 3.5 should open the presentation's menu`);
+  process.exit(1);
+}
+env.post_event(print([kw("key"), kw("target"), model.focus.id, kw("key"), "Escape", kw("code"), "Escape",
+                      kw("modifiers"), []]));
+settle();
+enter(input, `(progn
+  (defclass ticker (quokka-ui:viewer) ((ticks :initform 0 :accessor ticks)))
+  (defmethod quokka-ui:viewer-tick ((v ticker) seconds) (incf (ticks v)))
+  (defmethod quokka-ui:display-viewer ((v ticker) stream) (format stream "ticks ~D" (ticks v)))
+  (quokka-ui:open-viewer 'ticker :title "Ticker" :display-time :every-frame))`);
+// Fifty frames the world has not yet taken are one, their seconds added.
+for (let i = 0; i < 50; i++) env.post_event(frameEvent(0.0167));
+settle();
+if (!model.dump().includes("ticks 1")) {
+  console.error(`${model.dump()}\nfifty frames of 0.0167 s posted at once should tick the viewer once`);
+  process.exit(1);
+}
+console.log("a right press at x = 3.5 opened a menu, and fifty frames ticked a viewer once");
+
 // The Tower of Hanoi tutorial, phase 5's gate (#210): its code typed into
 // the listener form by form, as a person follows it, and each thing the
 // tutorial says the screen does, checked on the screen as text. Systems,

@@ -33,7 +33,13 @@
    ;; editors' tables name (#148).
    (raw-keys :initform nil :initarg :raw-keys :reader viewer-raw-keys)
    ;; The tile it is shown in: its frame and its own record (#206).
-   (tile :reader viewer-tile)))
+   (tile :reader viewer-tile)
+   ;; What went wrong for it, as text, to be drawn once at the end of its
+   ;; next drawing, which the drawing after reconciles away; and, for a
+   ;; viewer drawn every frame, whether it has stopped being ticked after
+   ;; an error, until an event draws it again (#232).
+   (complaint :initform nil :accessor %viewer-complaint)
+   (ticking-stopped :initform nil :accessor %viewer-ticking-stopped)))
 
 ;;; A viewer's own record, the root of its tree, knows the viewer.
 (defclass viewer-root (viewer-record)
@@ -469,8 +475,13 @@
       t)))
 
 ;;; The next event from the host, or nil when the host will never have one.
-;;; Anything it cannot read is skipped. What other processes posted is run
-;;; first, and whenever they wake the loop with `(:posted)`.
+;;; Anything it cannot read is skipped, with a line on the host's error
+;;; console (not `*error-output*`, which a form waiting for a line inside
+;;; the listener has bound to the listener):
+;;; an event the page and the world disagree about is the page's mistake or
+;;; the world's, and dropping it in silence once hid that no event with a
+;;; fraction ever arrived (#229). What other processes posted is run first,
+;;; and whenever they wake the loop with `(:posted)`.
 (defun %next-event ()
   (do () (nil)
     (%run-posted)
@@ -478,7 +489,10 @@
       (cond ((null text) (return nil))
             ((equal text "(:posted)"))
             (t (let ((event (%parse-event text)))
-                 (when event (return event))))))))
+                 (if event
+                     (return event)
+                     (format %error-console "~&; an event the world cannot read was dropped: ~A~%"
+                             (if (> (length text) 200) (subseq text 0 200) text)))))))))
 
 ;;; ------------------------------------------------------------------------
 ;;; The surface and its layout (decision 8)
@@ -562,11 +576,11 @@
     (%mark-shown (viewer-tile viewer) nil)
     (setf (%tile-frame-value (viewer-tile viewer)) nil))
   (dolist (viewer (visible-viewers))
-    (viewer-restarted viewer)
-    ;; As a command: an error in `display-viewer` is reported in the viewer
-    ;; and the surface is shown all the same. Outside any handler, it ended
-    ;; the program, which was started again and failed again, and was
-    ;; stopped after three tries (#157).
+    ;; Each as a command: an error in `viewer-restarted` or `display-viewer`
+    ;; is reported in the viewer and the surface is shown all the same.
+    ;; Outside any handler, it ended the program, which was started again
+    ;; and failed again, and was stopped after three tries (#157, #230).
+    (%run-command (lambda () (viewer-restarted viewer)))
     (%run-command (lambda () (%redisplay-frame viewer)))
     (when (viewer-display-time viewer)
       (%run-command (lambda () (%redisplay-contents viewer)))))
@@ -639,18 +653,81 @@
   (flush-display)
   viewer)
 
+;;; ------------------------------------------------------------------------
+;;; When something done for a viewer fails (#232)
+;;;
+;;; A command run on a viewer, its drawing, or its tick may signal an error
+;;; nobody handles. The command loop gives it to the viewer it happened in,
+;;; never to whichever viewer has the focus, and goes on: each viewer is
+;;; drawn as a command of its own, so one whose `display-viewer` signals
+;;; stops no other from being drawn. A typo in `display-viewer` is the first
+;;; mistake of anyone following a tutorial; until #232 it left every viewer
+;;; after it undrawn, and the message went to the focused one and stayed.
+;;;
+;;; What is done with the error is a generic function, so that an
+;;; application decides: show it, log it, offer to send it somewhere.
+
+;;; True in a form the listener runs, whose errors are its own (below,
+;;; *The command loop*); and the viewer an error in a command is for,
+;;; while one runs on it (`%run-command`).
+(defvar %listener-evaluating nil)
+(defvar %erring-viewer nil)
+
+(defgeneric viewer-error (viewer condition))
+
+;;; The default shows the condition's text in red at the end of the
+;;; viewer's next drawing, once: the drawing after it does not have it, and
+;;; reconciliation takes it away. A drawing that itself failed shows only
+;;; the text, in place of the half-drawn contents. A viewer that is never
+;;; drawn again by itself (display time nil, as the listener's) has the
+;;; line written at its end, as there is no next drawing to put it in.
+(defmethod viewer-error ((viewer viewer) condition)
+  (let ((text (%condition-text condition)))
+    (if (viewer-display-time viewer)
+        (setf (%viewer-complaint viewer) text)
+        (let ((stream (make-record-stream (viewer-record viewer))))
+          (with-ink (stream +error+)
+            (format stream "~&; ~A~%" text))))))
+
+;;; Draw VIEWER's contents into a fresh root and answer it, with its
+;;; complaint, if it has one, at the end. If `display-viewer` signals, the
+;;; error goes to `viewer-error`, and the contents become the complaint
+;;; alone; if that made none, the answer is nil and the viewer keeps what it
+;;; showed. A drawing that fails stops a viewer drawn every frame from being
+;;; ticked (`%tick-viewers`). In a form the listener runs, the error is the
+;;; form's, for its debugger.
+(defun %draw-contents (viewer)
+  (let* ((fresh (make-instance 'viewer-root :viewer viewer))
+         (drawn (block drawing
+                  (handler-bind ((error (lambda (condition)
+                                          (unless %listener-evaluating
+                                            (viewer-error viewer condition)
+                                            (return-from drawing nil)))))
+                    (let ((*standard-output* (make-record-stream fresh))
+                          (%drawing-viewer viewer))
+                      (display-viewer viewer *standard-output*))
+                    t))))
+    (unless drawn
+      (setf (%viewer-ticking-stopped viewer) t)
+      (setq fresh (and (%viewer-complaint viewer)
+                       (make-instance 'viewer-root :viewer viewer))))
+    (when (and fresh (%viewer-complaint viewer))
+      (let ((stream (make-record-stream fresh)))
+        (with-ink (stream +error+)
+          (format stream "~&; ~A~%" (%viewer-complaint viewer))))
+      (setf (%viewer-complaint viewer) nil))
+    (values fresh drawn)))
+
 ;;; The viewer whose contents are being drawn, for `command-button`.
 (defvar %drawing-viewer nil)
 
+;;; Draw VIEWER's contents again and reconcile them with what the page
+;;; has; true if `display-viewer` finished (`%draw-contents`).
 (defun %redisplay-contents (viewer)
-  (let* ((root (viewer-record viewer))
-         (fresh (make-instance 'viewer-root :viewer viewer))
-         (stream (make-record-stream fresh)))
-    (let ((*standard-output* stream)
-          (%drawing-viewer viewer))
-      (display-viewer viewer stream))
-    (%reconcile-children root root fresh)
-    root))
+  (let ((root (viewer-record viewer)))
+    (multiple-value-bind (fresh drawn) (%draw-contents viewer)
+      (when fresh (%reconcile-children root root fresh))
+      drawn)))
 
 ;;; FRESH stands for OLD from now on, which is of the same kind: it takes
 ;;; OLD's identity and what the page has of it, and the page is told what
@@ -784,20 +861,43 @@
 ;;; their place among all the children, as this did first, shifted every
 ;;; one after the disk onto a record of another kind, and they were all
 ;;; taken away and sent again.
+;;;
+;;; Both searches begin where the last match of their sort left off, since
+;;; nearly every redisplay draws its children in the order it drew them
+;;; last: then each child is found at the first place tried, and the whole
+;;; is linear in the number of children. An old child once matched is
+;;; marked in TAKEN, a vector by place, so asking whether it is taken
+;;; costs one step. Until #231 an identified child searched from the front
+;;; every time, and asked of each old child whether a list of those
+;;; already matched held it: a hundred presented rows cost 7.2 M steps an
+;;; event, a hundred rows with a button 28 M, against 50 ms for phase 6.
+;;; A table from object to old child was the other way to find a moved
+;;; one, but an object with identity hashes by its type alone in Quokka
+;;; (never by its address, which a collection changes), so a hundred cards
+;;; would all fall in one bucket: the table would be the same search.
 (defun %reconcile-children (target old fresh)
   (let* ((olds (record-children old))
          (freshes (record-children fresh))
-         (used nil)
+         (taken (%make-vector (length olds) nil))
          ;; Where the next unidentified child begins looking, and its place.
          (cursor olds)
          (cursor-place 0)
+         ;; And where the next identified one does.
+         (found olds)
+         (found-place 0)
          (pairs
            ;; For each fresh child, `(match place . child)`: the old one it
            ;; will stand for, if any, and that one's place among OLD's.
            (mapcar (lambda (child)
                      (multiple-value-bind (match place)
                          (if (%identified-p child)
-                             (%find-identified child olds used 0)
+                             (multiple-value-bind (tail place)
+                                 (%find-identified child olds found found-place taken)
+                               (if tail
+                                   (progn (setq found (cdr tail)
+                                                found-place (+ place 1))
+                                          (values (car tail) place))
+                                   (values nil nil)))
                              (multiple-value-bind (tail skipped)
                                  (%find-in-order child cursor 0)
                                (if tail
@@ -806,7 +906,7 @@
                                            cursor-place (+ place 1))
                                      (values (car tail) place))
                                    (values nil nil))))
-                       (when match (push match used))
+                       (when match (setf (svref taken place) t))
                        (list* match place child)))
                    freshes)))
     ;; TARGET begins as the page has it: OLD's children.
@@ -822,8 +922,10 @@
                                    child)))
                            pairs)))
       ;; Old children no fresh one matched go.
-      (dolist (o olds)
-        (unless (%member-eq o used) (remove-record o)))
+      (let ((place 0))
+        (dolist (o olds)
+          (unless (svref taken place) (remove-record o))
+          (setq place (+ place 1))))
       ;; Survivors out of order are taken out, to go back in their places.
       (let ((staying (%staying places)))
         (do ((tail wanted (cdr tail))
@@ -844,15 +946,28 @@
                     (%detach child)))
               (insert-record target child i)))
           (setq i (+ i 1)))))
+    ;; Every fresh child now belongs to TARGET; the fresh tree they were
+    ;; drawn in, when it is not TARGET itself, is thrown away.
+    (unless (eq target fresh)
+      (setf (fill-pointer (%record-children fresh)) 0))
     target))
 
-;;; The first of OLDS not yet USED that CHILD can stand for, and its place,
-;;; counting from PLACE.
-(defun %find-identified (child olds used place)
-  (cond ((endp olds) (values nil nil))
-        ((and (%same-record-p (car olds) child) (not (%member-eq (car olds) used)))
-         (values (car olds) place))
-        (t (%find-identified child (cdr olds) used (+ place 1)))))
+;;; The tail of OLDS whose head is the first old child not yet TAKEN that
+;;; CHILD can stand for, and its place: looking from FROM, at place AT, to
+;;; the end, and then from the front up to FROM.
+(defun %find-identified (child olds from at taken)
+  (multiple-value-bind (tail place) (%find-untaken child from at taken nil)
+    (if tail
+        (values tail place)
+        (%find-untaken child olds 0 taken from))))
+
+;;; The first tail from TAIL, at place PLACE, and before STOP, whose head is
+;;; not TAKEN and can stand for CHILD; and its place.
+(defun %find-untaken (child tail place taken stop)
+  (cond ((or (endp tail) (eq tail stop)) (values nil nil))
+        ((and (not (svref taken place)) (%same-record-p (car tail) child))
+         (values tail place))
+        (t (%find-untaken child (cdr tail) (+ place 1) taken stop))))
 
 ;;; The first tail of OLDS whose head CHILD can stand for, and how many it
 ;;; passed over, counting from SKIPPED.
@@ -946,17 +1061,13 @@
           (record-parent old) nil)))
 
 ;;; Take a fresh record out of the fresh tree it was drawn in, which is
-;;; thrown away, without telling the page about a tree it never saw.
+;;; thrown away, without telling the page about a tree it never saw. Only
+;;; the record's parent is cleared: the fresh parent's vector of children
+;;; is emptied once, when the reconciliation is done with it. Taking each
+;;; child out of that vector as it went, shifting the rest down, made a
+;;; redisplay of a hundred rows quadratic a second time (#231).
 (defun %detach (record)
-  (let* ((parent (record-parent record))
-         (children (%record-children parent))
-         (at (position record children)))
-    (when at
-      (do ((i at (+ i 1)))
-          ((>= i (- (length children) 1)))
-        (setf (aref children i) (aref children (+ i 1))))
-      (decf (fill-pointer children)))
-    (setf (record-parent record) nil)))
+  (setf (record-parent record) nil))
 
 ;;; ------------------------------------------------------------------------
 ;;; The command loop (decision 6)
@@ -972,6 +1083,8 @@
   (let* ((target (event-target event))
          (viewer (if target (record-viewer-of target) %focused-viewer))
          (kind (event-kind event)))
+    ;; An error in what the event does is the viewer's it was for.
+    (setq %erring-viewer viewer)
     (when (member kind '(:click :pointer :key :key-down :point))
       (%close-menu-unless-in target)
       (%close-completion-unless-in target))
@@ -1015,27 +1128,45 @@
 ;;; After an event: every visible viewer that redraws after commands does,
 ;;; every frame is drawn again (a title, or whether a command applies, may
 ;;; have changed), and the page is told what changed.
+;;; Each viewer, and each frame, is drawn as a command of its own, so that
+;;; one that signals stops no other (#232). A viewer drawn well by an event
+;;; is ticked again if an error had stopped it.
 (defun %after-event ()
   (dolist (viewer (visible-viewers))
     (when (member (viewer-display-time viewer) '(:command-loop :every-frame))
-      (%redisplay-contents viewer))
-    (%redisplay-frame viewer))
+      (%run-command (lambda ()
+                      (when (%redisplay-contents viewer)
+                        (setf (%viewer-ticking-stopped viewer) nil)))
+                    viewer))
+    (%run-command (lambda () (%redisplay-frame viewer)) viewer))
   (flush-display))
 
 ;;; A frame: every visible viewer that draws every frame moves on and is
-;;; drawn again; nothing else is (#148).
+;;; drawn again; nothing else is (#148). One whose tick or drawing signals
+;;; is told once, drawn with the complaint, and not ticked again until an
+;;; event draws it: an error every frame added a line every frame, without
+;;; bound (#232).
 (defun %tick-viewers (seconds)
   (dolist (viewer (visible-viewers))
-    (when (eq (viewer-display-time viewer) :every-frame)
-      (viewer-tick viewer seconds)
-      (%redisplay-contents viewer)))
+    (when (and (eq (viewer-display-time viewer) :every-frame)
+               (not (%viewer-ticking-stopped viewer)))
+      (multiple-value-bind (result failed)
+          (%run-command (lambda ()
+                          (viewer-tick viewer seconds)
+                          (%redisplay-contents viewer))
+                        viewer)
+        (declare (ignore result))
+        (when failed
+          (%run-command (lambda () (%redisplay-contents viewer)) viewer)
+          (setf (%viewer-ticking-stopped viewer) t)))))
   (flush-display))
 
 ;;; One event, with an `abort` restart that returns to the loop: an error a
 ;;; viewer does not handle is reported in the viewer and forgotten, and the
 ;;; loop goes on. Not an error in a form the listener is running, which is
-;;; the listener's to show, or its debugger's (`%listener-evaluating`).
-(defvar %listener-evaluating nil)
+;;; the listener's to show, or its debugger's (`%listener-evaluating`,
+;;; proclaimed with `viewer-error`, before the first function that reads
+;;; it).
 
 (defun %handle-event (event)
   ;; A key, or anything else that may be a command, is followed by
@@ -1044,35 +1175,42 @@
   ;; again only if the one it was for says it used it (`viewer-input`
   ;; answering true). Redrawing every viewer for every character cost a
   ;; list of a hundred rows two seconds a keystroke (#167).
-  (%run-command (lambda ()
-                  (cond ((eq (event-kind event) :frame)
-                         (%tick-viewers (or (event-seconds event) 0)))
-                        ((or (%dispatch-event event)
-                             (not (member (event-kind event) '(:edit :resize))))
-                         (%after-event))
-                        (t (flush-display))))))
+  ;; The event is a command of its own and the drawing after it others
+  ;; (#232): a command that fails is still followed by a drawing, which
+  ;; shows its complaint and what it changed before it failed.
+  (if (eq (event-kind event) :frame)
+      (%tick-viewers (or (event-seconds event) 0))
+      (multiple-value-bind (used failed) (%run-command (lambda () (%dispatch-event event)))
+        (if (or used failed (not (member (event-kind event) '(:edit :resize))))
+            (%after-event)
+            (flush-display)))))
 
-;;; Run THUNK as a command: an error it does not handle is reported in the
-;;; focused viewer, and the loop goes on.
-(defun %run-command (thunk)
-  (restart-case
-      (handler-bind ((error (lambda (condition)
-                              (unless %listener-evaluating
-                                (%report-command-error condition)
-                                (invoke-restart 'abort)))))
-        (funcall thunk))
-    (abort ()
-      :report "Return to the command loop."
-      (flush-display)
-      nil)))
+;;; Run THUNK as a command for VIEWER: an error it does not handle goes to
+;;; `viewer-error` for the viewer it happened in (a command run on a viewer
+;;; binds `%erring-viewer`), else VIEWER, else the focused one; and the loop
+;;; goes on. Answers THUNK's value, or nil and true when it failed.
+(defun %run-command (thunk &optional viewer)
+  (let ((%erring-viewer viewer))
+    (restart-case
+        (handler-bind ((error (lambda (condition)
+                                (unless %listener-evaluating
+                                  (%report-command-error condition)
+                                  (invoke-restart 'abort)))))
+          (values (funcall thunk) nil))
+      (abort ()
+        :report "Return to the command loop."
+        (values nil t)))))
 
-;;; Where a command's error is shown: at the end of the focused viewer.
+;;; Give CONDITION to the viewer it happened in. An error in an application's
+;;; own `viewer-error` is not given to it again: it is written on the error
+;;; console, which is always there.
 (defun %report-command-error (condition)
-  (let ((viewer %focused-viewer))
+  (let ((viewer (or %erring-viewer %focused-viewer)))
     (when viewer
-      (let ((stream (make-record-stream (viewer-record viewer))))
-        (with-ink (stream +error+)
-          (format stream "~&; ~A~%" (%condition-text condition)))))))
+      (handler-case (viewer-error viewer condition)
+        (error (failure)
+          (format %error-console "~&; viewer-error failed on ~A: ~A~%"
+                  (%condition-text condition) (%condition-text failure)))))))
 
 ;;; Run events until DONE returns true or the host has no more; whether DONE
 ;;; did. The command loop runs one with a DONE that never does; a stream

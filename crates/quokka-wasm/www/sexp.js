@@ -108,10 +108,14 @@ export function print(value) {
   if (value === true) return "t";
   if (Array.isArray(value)) return "(" + value.map(print).join(" ") + ")";
   if (value instanceof Sym) return ":" + value.name;
-  if (typeof value === "number") {
-    return Number.isInteger(value) ? String(value) : String(value).replace(/e/, "d") +
-      (String(value).includes("e") ? "" : "d0");
-  }
+  // A fraction as JavaScript writes it, `0.0167` or `1e-7`: the world's
+  // event reader (`%read-event-text`) and the host's frame merging
+  // (`frame_seconds`) read exactly that, as a double. This once wrote
+  // `0.0167d0`, Common Lisp's way of saying "a double" to the full reader,
+  // which neither of the two takes, and every event with a fraction was
+  // dropped (#229). Infinity and NaN have no printed form the world reads:
+  // they go as nil, which an event's field takes as absent.
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "nil";
   return '"' + String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
 }
 

@@ -169,22 +169,53 @@ comes from outside; anything it cannot read is skipped, and a test sends it
 
 ```lisp
 (defun %handle-event (event)
-  (restart-case
-      (handler-bind ((error (lambda (condition)
-                              (unless %listener-evaluating
-                                (%report-command-error condition)
-                                (invoke-restart 'abort)))))
-        (%dispatch-event event)
-        (%after-event))
-    (abort ()
-      :report "Return to the command loop."
-      (flush-display)
-      nil)))
+  (if (eq (event-kind event) :frame)
+      (%tick-viewers (or (event-seconds event) 0))
+      (multiple-value-bind (used failed) (%run-command (lambda () (%dispatch-event event)))
+        (if (or used failed (not (member (event-kind event) '(:edit :resize))))
+            (%after-event)
+            (flush-display)))))
+
+(defun %run-command (thunk &optional viewer)
+  (let ((%erring-viewer viewer))
+    (restart-case
+        (handler-bind ((error (lambda (condition)
+                                (unless %listener-evaluating
+                                  (%report-command-error condition)
+                                  (invoke-restart 'abort)))))
+          (values (funcall thunk) nil))
+      (abort ()
+        :report "Return to the command loop."
+        (values nil t)))))
 ```
 
-An error in a viewer's method is written into the viewer, in the error ink,
-and the loop goes on. The exception is an error in a form the listener is
-running, which belongs to the listener and its debugger (chapter 98).
+`%run-command` runs one piece of work as a *command*: an error that nothing
+handles is given to the viewer it happened in, the work is abandoned through
+the `abort` restart, and the loop goes on. The event is one command, and
+`%after-event` draws each visible viewer as a command of its own, so a
+viewer whose `display-viewer` signals stops no other from being drawn. The
+exception is an error in a form the listener is running, which belongs to
+the listener and its debugger (chapter 98).
+
+What is done with the error is a generic function, `viewer-error`, so that
+an application can decide. The default keeps the condition's text and draws
+it in the error ink at the end of the viewer's next drawing, once; the
+drawing after that does not have it, and reconciliation takes the line
+away. A drawing that fails is replaced by the message alone, and a viewer
+drawn every frame whose tick fails is told once and not ticked again until
+an event draws it.
+
+We did not build it this way first. The first command loop ran the event
+and every redraw under one handler, and wrote the message at the end of
+whichever viewer had the focus. The review after phase 5 (#232) put three
+viewers side by side, Bad, Good and the listener, with Bad's
+`display-viewer` signalling. Three presses of a key that counted up in
+Good left Good at 0: the first error abandoned the whole redraw, and Good
+came after Bad. The messages went to the listener, which had the focus, and
+stayed under its input for good, seven lines after three keys; a ticking
+viewer that failed added a line every frame. A typo in `display-viewer` is
+the first mistake of anyone following a tutorial, so this was the first
+thing such a person would have met.
 
 The same loop runs *inside* a form that wants input. When `read-line`, or
 the debugger's prompt, finds nothing typed yet, the stream it reads from

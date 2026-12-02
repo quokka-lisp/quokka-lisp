@@ -87,6 +87,30 @@ records that do not say who they are are matched in order with old records
 of their own class, skipping the rest, so that `peg1` passes over `d1` and
 finds the old `peg1`.
 
+Both searches start where the last match of their own kind left off, since
+nearly every drawing puts its records in the order it put them last time:
+each is then found at the first place tried, and matching a hundred
+children costs about a hundred comparisons. An old record once matched is
+marked in a vector indexed by its place, so asking whether it is taken is
+one step. Only a record that really moved, or a new one, searches further,
+to the end and then round from the front.
+
+We did not start that way. The first version searched for every identified
+record from the front of the old children, and asked of each candidate
+whether a list of the records already matched held it. With four disks
+nobody noticed; with a hundred rows, each a presentation, it was quadratic,
+and the review after phase 5 measured a key at such a list at 487 ms in the
+browser, and 1,590 ms when each row also had a button, against phase 6's
+target of 50 ms for exactly that (#231). The same fix found a second square
+hiding behind the first: every survivor was taken out of the fresh tree it
+was drawn in by shifting the rest of that tree's children down, although
+the fresh tree is thrown away. Now only its parent is cleared, and the
+fresh tree's children are emptied once at the end. A hundred presented rows
+went from 7.2 million steps a redisplay to 3.2 million, and with a button
+on each from 27.9 million to 4.6 million (`redisplay-100-rows` and
+`redisplay-100-button-rows` in the step benchmark). The rest is the cost of
+making each row's records, which is linear, and is still above the target.
+
 The second part is the order. After matching, the fresh records are in the
 order the drawing wants, and each knows the place its old record had:
 

@@ -88,6 +88,21 @@
 ;;; The entry at the bottom, waiting for a form.
 (defun %input-entry (listener) (car (%listener-entries listener)))
 
+;;; Draw LISTENER's prompt into the record PROMPT, in PACKAGE. A prompt
+;;; method is a person's code, and the file invites them to write one: one
+;;; that signals must never stop the entry being made, or the listener has
+;;; no input and cannot be mended from inside (#230). So it is drawn under
+;;; a handler, and a failure draws a plain `> ` and answers the error's
+;;; text, which the caller shows under the entry.
+(defun %draw-prompt (listener prompt package)
+  (handler-case (let ((*package* package))
+                  (listener-prompt listener (make-record-stream prompt))
+                  nil)
+    (error (condition)
+      (clear-records prompt)
+      (write-string "> " (make-record-stream prompt))
+      (format nil "listener-prompt failed: ~A" (%condition-text condition)))))
+
 ;;; A new entry at the bottom, its prompt drawn in the listener's package,
 ;;; and the caret in its editor.
 (defun %new-entry (listener)
@@ -102,10 +117,10 @@
     ;; (docs/display.md), which the renderer draws as it likes.
     (let ((line (make-block-record :layout :row)))
       (add-record line prompt)
-      (let ((*package* (listener-package listener)))
-        (listener-prompt listener (make-record-stream prompt)))
-      (add-record line editor)
-      (add-record block line))
+      (let ((failed (%draw-prompt listener prompt (listener-package listener))))
+        (add-record line editor)
+        (add-record block line)
+        (when failed (%note-entry entry failed))))
     (add-record (%listener-transcript listener) block)
     ;; The entry that was at the bottom recalls no more.
     (let ((old (%input-entry listener)))
@@ -345,11 +360,35 @@
            (when (eq (%listener-thread listener) me)
              (%entry-finished listener entry package then))))))))
 
+;;; A package a form may be left in: a package, and not a deleted one.
+(defun %usable-package-p (package)
+  (and (packagep package) (package-name package) t))
+
+;;; In the form's thread: if the form left `*package*` as something no
+;;; form could be read in, put back BEFORE, the package it was read in, and
+;;; say so on STREAM. SBCL resets `*package*` to CL-USER when it finds it
+;;; unusable (`sane-package`) and says so in an error; the listener puts
+;;; back the one the person was working in, which is what they were in, and
+;;; says so in a line, since nothing went wrong in the form itself (#230).
+;;; Then the other variables a reader needs, as the host loop puts them
+;;; right before each read (`%repair-syntax`).
+(defun %listener-sane-package (stream before)
+  (let ((left *package*))
+    (unless (%usable-package-p left)
+      (setq *package* before)
+      (format stream "~&; *PACKAGE* was ~S, not a package: it is ~A again.~%"
+              left (package-name before))))
+  (%repair-syntax))
+
 ;;; In the command loop, once the form's thread is done.
 (defun %entry-finished (listener entry package then)
   (let ((stream (%listener-stream listener))
         (output (listener-entry-output entry))
         (before (listener-package listener)))
+    ;; The thread puts an unusable package right after each form; one left
+    ;; by a form abandoned half-way is put right here.
+    (unless (%usable-package-p package)
+      (setq package (if (%usable-package-p before) before (find-package "COMMON-LISP-USER"))))
     (setf (listener-package listener) package)
     ;; The form at the bottom is read in the package this one left.
     (let ((input (%input-entry listener)))
@@ -368,6 +407,17 @@
         (format *error-output* "~&; the listener journal did not keep this entry: ~A~%"
                 (%condition-text condition))))
     (funcall then)))
+
+;;; An error in a command run on the listener, such as a key in its
+;;; history (#232): a line under the entry waiting at the bottom, which
+;;; moves up the transcript with it. Written at the listener's end, as a
+;;; viewer never drawn again is told by default, it stayed under the input
+;;; for good, and every later entry came above it.
+(defmethod viewer-error ((listener listener) condition)
+  (let ((entry (%input-entry listener)))
+    (if entry
+        (%note-entry entry (format nil "; ~A" (%condition-text condition)))
+        (call-next-method))))
 
 ;;; ------------------------------------------------------------------------
 ;;; The transcript journal (#210)
@@ -439,8 +489,8 @@
       (setf (editor-package (listener-entry-editor input)) package)
       (let ((prompt (listener-entry-prompt input)))
         (clear-records prompt)
-        (let ((*package* package))
-          (listener-prompt listener (make-record-stream prompt)))))
+        (let ((failed (%draw-prompt listener prompt package)))
+          (when failed (%note-entry input failed)))))
     (focus-record (listener-entry-editor input))
     listener))
 
@@ -459,7 +509,10 @@
          (*error-output* stream)
          (in (make-string-input-stream text))
          (end (list :end)))
-    (do () (nil)
+    (do ((before *package*)) (nil)
+      ;; A form abandoned half-way may have left `*package*` unusable too.
+      (%listener-sane-package stream before)
+      (setq before *package*)
       (let ((form nil) (start (%stream-position in)))
         (restart-case
             (handler-bind ((serious-condition #'%listener-error))
@@ -468,6 +521,7 @@
               (setq - form)
               (let* ((package *package*)
                      (values (multiple-value-list (%eval-read-form form in start nil))))
+                (%listener-sane-package stream package)
                 ;; Installed without an error: into the definitions journal,
                 ;; with the package it was read in.
                 (%journal-definition form (subseq text start (%stream-position in)) package)

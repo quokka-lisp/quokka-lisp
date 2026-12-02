@@ -99,6 +99,19 @@ viewer and draws it again. A world slower than the page would fall ever
 further behind a queue of frames, so two frames it has not taken become
 one, their seconds added.
 
+A fraction goes as JavaScript writes it, `0.0167` or `1e-7`, which is what
+the world's event reader and the host's merging of frames both read. At
+first the page wrote it as Common Lisp writes a double, `0.0167d0`, so
+that the full reader would read it as one. But the world reads events with
+a small reader of its own since the speed work of chapter 117, and that
+reader did not take the `d`, so every event with a fraction was dropped
+without a word: no frame ever ticked, and a click on a presentation worked
+only where both coordinates happened to be whole. Every test passed,
+because the tests wrote their events by hand with whole numbers. The review
+after phase 5 found it (#229); now the smoke test builds its events with
+the page's own functions and fractional numbers, and the command loop says
+on the error console when it drops an event it cannot read.
+
 ## What did it cost?
 
 In Rust, one primitive and one check in `%await-event`. In Lisp, the

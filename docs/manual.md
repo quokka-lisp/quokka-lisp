@@ -364,7 +364,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3065 :REPLACED 2201)`, and the numbers
+- Every rebuild reports `(:FORMS 3074 :REPLACED 2206)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its
@@ -505,12 +505,15 @@ live*):
 cargo test -p quokka-bootstrap --test steps
 ```
 
-This counts what 36 common forms cost in steps of the machine (a function
+This counts what 40 common forms cost in steps of the machine (a function
 call, a generic function call, `slot-value`, `make-instance`, a caught error
 and so on) and fails if one costs more than `tests/steps/baseline.txt` allows.
 The forms are in `tests/steps/forms.txt` and what they refer to in
-`tests/steps/setup.lisp`. Steps are the same on every computer, so the test
-needs no quiet machine, and it runs with the rest in `check.sh`.
+`tests/steps/setup.lisp`. A form that costs millions of steps, such as
+redisplaying a list of a hundred rows, is run fewer times than a thousand:
+its line names the count, `redisplay-100-rows (10 times): ...`. Steps are
+the same on every computer, so the test needs no quiet machine, and it runs
+with the rest in `check.sh`.
 
 After a change that makes forms cheaper, or that adds a form, write the
 baseline again and commit it with the change:

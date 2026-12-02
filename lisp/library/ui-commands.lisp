@@ -160,9 +160,12 @@
 ;;; Run COMMAND on OBJECT, if it makes sense; whether it ran.
 (defun %run-command-on (command object)
   (when (%command-enabled-p command object)
-    (if (command-arguments command)
-        (funcall (command-name command) object)
-        (funcall (command-name command)))
+    ;; An error in a command run on a viewer is that viewer's, wherever the
+    ;; command was asked for: the command line, a menu, a key (#232).
+    (let ((%erring-viewer (if (typep object 'viewer) object %erring-viewer)))
+      (if (command-arguments command)
+          (funcall (command-name command) object)
+          (funcall (command-name command))))
     t))
 
 ;;; ------------------------------------------------------------------------
