@@ -737,6 +737,11 @@ struct Storage {
     /// so what it cost. For a host to report (#154); never shown to Lisp,
     /// which must not see when collections happen (rule 4).
     live_after: usize,
+    /// True while a host winds down a computation it stopped (#249): the
+    /// scheduler runs only the main process, and the host is shown only
+    /// its requests (`crate::process::main_only`). Not saved in an image,
+    /// since a world is only saved when it is idle, and not a `Value`.
+    main_only: bool,
     /// Which point in this image's history the heap is at.
     ///
     /// Saved in the image header and incremented by each save, so two images
@@ -1621,6 +1626,17 @@ impl<'h> Mutation<'h> {
         self.storage.exhausted
     }
 
+    /// Is a stopped computation being wound down, so that only the main
+    /// process runs (#249)? See [`crate::process::main_only`].
+    pub fn main_only(&self) -> bool {
+        self.storage.main_only
+    }
+
+    /// Begin or end winding down (#249).
+    pub fn set_main_only(&mut self, on: bool) {
+        self.storage.main_only = on;
+    }
+
     /// Give a heap that has just filled an eighth more room, once, so that
     /// the program can be told and something can be done about it (#159):
     /// signalling a condition, running a handler and opening a debugger
@@ -1754,6 +1770,7 @@ impl Heap {
                 reserve_base: 0,
                 collections: 0,
                 live_after: 0,
+                main_only: false,
                 sequence: 0,
                 gensym_counter: 0,
                 cell_count: 0,

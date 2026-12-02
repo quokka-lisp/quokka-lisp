@@ -202,6 +202,7 @@ impl Heap {
                 reserve_base: 0,
                 collections: 0,
                 live_after: 0,
+                main_only: false,
                 sequence: s.sequence,
                 gensym_counter: s.gensym_counter,
                 cell_count: s.cell_count,

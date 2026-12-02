@@ -250,13 +250,20 @@ with the old `with-mutex`, 29 of them left the mutex held. Image format 11
 **Winding down.** A form that runs out of its step budget, and one the
 browser's Stop gives up, is ended the same way (#173): the main process is
 told to end, and gets `WIND_DOWN`, a million steps, to run its cleanups
-before its stack is dropped (`vm::wind_down`, `vm::stop`).
+before its stack is dropped (`vm::wind_down` for the budget,
+`vm::begin_winding_down` and the host's own loop for Stop).
 
-Three rules for it were decided on 2 Dec 2026 (#249; not built yet), after
-the review of phase 5 (#211) read what the first version did:
+Three rules for it were decided on 2 Dec 2026 (#249), after the review of
+phase 5 (#211) read what the first version did, and built on 3 Dec 2026.
+The heap keeps a flag, `main_only`, set by `vm::begin_winding_down` and
+cleared by `vm::end_winding_down`. It is not saved in an image, since a
+world is saved only when idle, and Lisp never sees it. While it is set,
+`process::next_runnable`, `can_run` and the lists of waiting requests leave
+out every process but the main one:
 
-- **Stop only asks.** `vm::stop` sets the request to end and returns, and
-  the page's ordinary loop of slices does the winding down. The first
+- **Stop only asks.** `vm::begin_winding_down` sets the request to end and
+  returns, and the page's ordinary loop of slices does the winding down
+  (`Quokka::wind_down` in the browser host). The first
   version ran up to fifty slices inside the one call from the page's Stop
   handler, which froze the page and broke rule 4.
 - **Only the main process runs while winding down.** The first version went
@@ -265,6 +272,13 @@ the review of phase 5 (#211) read what the first version did:
 - **Only the main process's requests are answered then.** The first version
   answered every waiting request, so a background thread's console read
   could take a line typed for the next prompt.
+
+The budget is counted in the steps the main process runs, not the slices
+it is offered. The page gives a process being stopped no event, and a wait
+for one ends the winding down, since an event is the person's and is for
+what runs after the Stop. `a_stopped_form_winds_down_alone` stops a form
+whose cleanup takes 400,000 steps beside five threads that never end; run
+round robin it got a sixth of the million steps and was dropped half done.
 
 Each makes winding down do one thing, let the abandoned form clean up. What
 it costs: a cleanup that waits for another thread, a `join-thread` inside an

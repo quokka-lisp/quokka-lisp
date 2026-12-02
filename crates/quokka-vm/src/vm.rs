@@ -2927,9 +2927,10 @@ pub fn end_background_processes(heap: &mut crate::heap::Heap) {
     });
 }
 
-/// How many steps a computation that ran out of budget gets to run its
-/// cleanups in (`wind_down`).
-const WIND_DOWN: u64 = 1_000_000;
+/// How many steps a computation that was stopped, or ran out of its budget,
+/// gets to run its cleanups in (`wind_down`, and a host's own loop after
+/// [`begin_winding_down`]).
+pub const WIND_DOWN: u64 = 1_000_000;
 
 /// Let a computation that has run out of its budget run its cleanups
 /// before it is given up (#173).
@@ -2940,9 +2941,10 @@ const WIND_DOWN: u64 = 1_000_000;
 /// of the world, and a `with-mutex` its mutex. So the main process is told
 /// to end, exactly as `terminate-thread` tells a thread: at its next safe
 /// step it unwinds to its base, cleanups and all, and halts. It gets
-/// `WIND_DOWN` steps for that. A computation that uses those up as well —
-/// a cleanup that loops, or a loop inside a region that defers its end — is
-/// dropped as before.
+/// `WIND_DOWN` steps for that, counted as the steps it runs and not the
+/// slices it is offered, and it runs alone (#249). A computation that uses
+/// those up as well — a cleanup that loops, or a loop inside a region that
+/// defers its end — is dropped as before.
 ///
 /// With no processes there are no locks to leave held and nothing to tell;
 /// the stack is dropped.
@@ -2951,23 +2953,16 @@ fn wind_down(
     slice: u64,
     mut host: Option<&mut dyn crate::host::Host>,
 ) {
-    let told = heap.mutate(|mc| match crate::process::main(mc) {
-        Some(main) => {
-            mc.set_slot(main, crate::process::TERMINATE, Value::T);
-            // Parked, it would never run to end (#147).
-            crate::process::give_wake_up(mc, main, Value::T);
-            true
-        }
-        None => false,
-    });
-    if !told {
+    if !begin_winding_down(heap) {
         return;
     }
     let mut left = WIND_DOWN;
     let mut unused = 0u64;
     while left > 0 {
-        match one_slice(heap, slice.min(left)) {
+        let offered = slice.min(left).max(1);
+        match one_slice(heap, offered) {
             Ok(crate::slice::Status::Yielded) => {
+                left -= offered;
                 if let Some(host) = host.as_deref_mut() {
                     if crate::host::pending(heap).is_some() {
                         answer(heap, host, &mut unused);
@@ -2976,7 +2971,8 @@ fn wind_down(
             }
             // A cleanup that asks the host something gets its answer where
             // there is a host to ask, and is given up where there is not.
-            Ok(crate::slice::Status::Blocked { .. }) => {
+            Ok(crate::slice::Status::Blocked { steps }) => {
+                left = left.saturating_sub(steps.max(1));
                 let answered = match host.as_deref_mut() {
                     Some(host) => answer(heap, host, &mut unused),
                     None => false,
@@ -2987,14 +2983,46 @@ fn wind_down(
             }
             Ok(crate::slice::Status::Done { .. }) | Err(_) => break,
         }
-        left = left.saturating_sub(slice.max(1));
     }
-    // Still set if it was never safe to end: the next computation in this
-    // process must not be ended by it.
+    end_winding_down(heap);
+}
+
+/// Begin winding down what the main process is doing (#173, #249): tell it
+/// to end, as `terminate-thread` tells a thread, and from now on run only
+/// it, and show the host only its requests (`process::main_only`), until
+/// [`end_winding_down`]. False, and nothing done, when there are no
+/// processes: there is nothing to tell, and the host drops the stack.
+///
+/// This only asks. A host's Stop calls it and returns, and the host's own
+/// loop of slices runs the cleanups, at most [`WIND_DOWN`] steps of them.
+/// The first version ran them all inside the call from the page's Stop
+/// button, up to fifty slices in one JavaScript call, which froze the page
+/// while they ran and broke rule 4.
+pub fn begin_winding_down(heap: &mut crate::heap::Heap) -> bool {
+    heap.mutate(|mc| {
+        let Some(main) = crate::process::main(mc) else {
+            return false;
+        };
+        crate::process::focus_main(mc);
+        mc.set_slot(main, crate::process::TERMINATE, Value::T);
+        // Parked, it would never run to end (#147).
+        crate::process::give_wake_up(mc, main, Value::T);
+        mc.set_main_only(true);
+        true
+    })
+}
+
+/// The winding down is over, finished or given up: every process runs
+/// again, and the request to end the main process, still set if it was
+/// never safe to end, is taken back, so that the next computation in that
+/// process is not ended by it. The host then lets go of the computation
+/// ([`recover`]) if it did not halt.
+pub fn end_winding_down(heap: &mut crate::heap::Heap) {
     heap.mutate(|mc| {
         if let Some(main) = crate::process::main(mc) {
             mc.set_slot(main, crate::process::TERMINATE, Value::NIL);
         }
+        mc.set_main_only(false);
     });
 }
 
@@ -3330,15 +3358,6 @@ pub fn begin_global(heap: &mut crate::heap::Heap, name: &str) -> Result<(), Eval
         mc.set_register(Register::Value, trampoline);
     });
     begin(heap)
-}
-
-/// Stop what is running, for a host whose person pressed Stop (#173): the
-/// computation runs its cleanups, as one that ran out of budget does
-/// (`wind_down`), and is then let go of. With no host to answer it, a
-/// cleanup that asks the host something is where the winding down ends.
-pub fn stop(heap: &mut crate::heap::Heap) {
-    wind_down(heap, 20_000, None);
-    recover(heap);
 }
 
 /// After a failure no handler caught: let go of the dead computation and,

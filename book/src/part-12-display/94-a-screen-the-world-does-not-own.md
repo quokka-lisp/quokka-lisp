@@ -163,31 +163,53 @@ it again, with an event that says so:
 
 ```rust
     pub fn interrupt(&mut self) {
-        if self.doing != Doing::Nothing {
-            vm::stop(&mut self.heap);
-            vm::end_background_processes(&mut self.heap);
-            self.doing = Doing::Nothing;
-            if self.program.is_some() {
-                self.events.retain(|event| !is_input(event));
-                self.events.push_front("(:interrupted)".to_string());
-                self.restart();
-            } else {
-                self.output.push_str("; interrupted\n");
-            }
+        if self.doing == Doing::Nothing || self.stopping.is_some() {
+            return;
+        }
+        vm::end_background_processes(&mut self.heap);
+        if self.program.is_some() {
+            self.events.retain(|event| !is_input(event));
+        }
+        if vm::begin_winding_down(&mut self.heap) {
+            self.stopping = Some(vm::WIND_DOWN);
+        } else {
+            self.stopped();
         }
     }
 ```
 
-The first version had three lines fewer, and each was added when a Stop
-turned out to leave something behind. It dropped the running computation
-where it stood, `vm::recover`, so an `unwind-protect` cleanup never ran,
-and a runaway loop inside a lock left the lock held for the life of the
-world (#173). `vm::stop` now tells the main process to end, as
+`stopped`, which runs once what was running has been let go of, puts
+`(:interrupted)` at the front of the events and starts the program again,
+or, for a line, prints `; interrupted`.
+
+The first version was four lines long, and each line since was added when
+a Stop turned out to leave something behind. It dropped the running
+computation where it stood, `vm::recover`, so an `unwind-protect` cleanup
+never ran, and a runaway loop inside a lock left the lock held for the life
+of the world (#173). So Stop tells the main process to end, as
 `terminate-thread` tells a thread, so that it unwinds with its cleanups,
 and drops it only if that takes more than a million steps. Then a thread
 that a form had started and that ran for ever kept the page busy after the
 Stop, with no way left to end it (#195), so every other process is told to
 end as well.
+
+That million steps was first run inside the call from the Stop button, by
+a function called `vm::stop`, and the review after phase 5 (#211) read
+three things wrong with it (#249). Fifty slices in one JavaScript call
+froze the page while they ran, which is what rule 4 is there to prevent.
+The background threads went on taking their turns, so with five busy
+threads the form's cleanups got a sixth of the million steps. And every
+request was answered, so a background thread reading the console could
+take a line typed for the next prompt. Now Stop only asks.
+`begin_winding_down` tells the main process to end and sets a flag in the
+heap, and the page's next calls of `run` do the winding down in their
+ordinary slices. While the flag is set the scheduler runs only the main
+process and the host sees only its requests, and the page gives it no
+event, since an event is the person's and belongs to what runs after the
+Stop. The winding down ends when the main process halts, when the million
+steps are spent, or when it waits for something only the person can give.
+A test stops a form whose cleanup takes 400,000 steps beside five threads
+that never end: the cleanup finishes, and the threads end after it.
 
 The third came in phase 6 (#298). A test pressed Stop at moments swept
 across the first fifty thousand steps after an Enter, and between about

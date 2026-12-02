@@ -152,6 +152,13 @@ up at the same point on every machine. A process has a slot more for it, so
 the image format is 13
 ([#223](https://github.com/quokka-lisp/quokka-lisp/issues/223)).
 
+Stop in the browser only asks. The page's next calls of `run` wind the
+stopped form down in their ordinary slices, where the Stop button used to
+run up to a million steps in one call and freeze the page. While it winds
+down only the main process runs and only its requests are answered, so its
+cleanups get the whole million steps however many threads are busy
+([#249](https://github.com/quokka-lisp/quokka-lisp/issues/249)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

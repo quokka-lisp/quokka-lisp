@@ -237,9 +237,33 @@ pub fn parked<'h>(mc: &Mutation<'h>, p: Value<'h>) -> bool {
 }
 
 /// The first process after the running one, round the ring, that can run;
-/// `None` if no other can.
+/// `None` if no other can. While a stopped computation winds down, only the
+/// main process is a candidate ([`main_only`]).
 pub fn next_runnable<'h>(mc: &Mutation<'h>) -> Option<Value<'h>> {
-    ring(mc).into_iter().skip(1).find(|p| runnable(mc, *p))
+    ring(mc)
+        .into_iter()
+        .skip(1)
+        .find(|p| runnable(mc, *p) && counts(mc, *p))
+}
+
+/// Whether P takes part in scheduling and is shown to the host now: every
+/// process does, except while a stopped computation winds down, when only
+/// the main process does (#249). The main process is the one a host's Stop
+/// ends, and its cleanups get the whole of `vm::WIND_DOWN`: run round robin
+/// with N busy threads, they got one part in N+1 of it. And a background
+/// thread's console read, answered while the main process wound down, took
+/// a line typed for the next prompt. The other processes have been told to
+/// end as well, and run their cleanups once the winding down is over.
+fn counts<'h>(mc: &Mutation<'h>, p: Value<'h>) -> bool {
+    !mc.main_only() || mc.slot(p, MAIN) != Value::NIL
+}
+
+/// Is a stopped computation being wound down, so that only the main
+/// process runs and only its requests are answered (#249)? A flag in the
+/// heap, set by `vm::begin_winding_down` and cleared by
+/// `vm::end_winding_down`, never seen by Lisp.
+pub fn main_only(mc: &Mutation<'_>) -> bool {
+    mc.main_only()
 }
 
 /// Switch to P because the scheduler chose it: it can run, and if it was
@@ -329,7 +353,10 @@ pub fn waiting_request<'h>(mc: &Mutation<'h>) -> Option<Value<'h>> {
         let running = mc.register(Register::Request);
         return waits(mc, running).then_some(running);
     }
-    ring(mc).into_iter().find_map(|p| waiting(mc, p))
+    ring(mc)
+        .into_iter()
+        .filter(|p| counts(mc, *p))
+        .find_map(|p| waiting(mc, p))
 }
 
 /// Every request a process is waiting on, the running process's first, then
@@ -346,6 +373,7 @@ pub fn waiting_requests_in_ring_order<'h>(mc: &Mutation<'h>) -> Vec<Value<'h>> {
     }
     ring(mc)
         .into_iter()
+        .filter(|p| counts(mc, *p))
         .filter_map(|p| waiting(mc, p))
         .collect()
 }
@@ -361,7 +389,9 @@ pub fn can_run(mc: &Mutation<'_>) -> bool {
     if !is(mc, mc.register(Register::Process)) {
         return !waits(mc, mc.register(Register::Request));
     }
-    ring(mc).into_iter().any(|p| runnable(mc, p))
+    ring(mc)
+        .into_iter()
+        .any(|p| runnable(mc, p) && counts(mc, p))
 }
 
 /// Every request a process is waiting on: the main process's first, then
@@ -387,6 +417,7 @@ pub fn waiting_requests<'h>(mc: &Mutation<'h>) -> Vec<Value<'h>> {
     }
     processes
         .into_iter()
+        .filter(|p| counts(mc, *p))
         .filter_map(|p| waiting(mc, p))
         .collect()
 }

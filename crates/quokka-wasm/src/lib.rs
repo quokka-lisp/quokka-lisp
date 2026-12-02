@@ -105,6 +105,10 @@ pub struct Quokka {
     /// since the page last took them, by kind, for the page to keep.
     journals: Vec<(String, Vec<String>)>,
     written: Vec<(String, Vec<String>)>,
+    /// While a Stop winds down what was running (#249): how many of
+    /// `vm::WIND_DOWN`'s steps are left for its cleanups. `run` spends them,
+    /// in its ordinary slices, before anything else runs.
+    stopping: Option<u64>,
 }
 
 /// Send a panic's message to the browser's console before the trap.
@@ -159,6 +163,7 @@ impl Quokka {
             failures: 0,
             journals: Vec::new(),
             written: Vec::new(),
+            stopping: None,
         })
     }
 
@@ -250,6 +255,10 @@ impl Quokka {
     pub fn run(&mut self, steps: u32) -> bool {
         let mut left = u64::from(steps);
         while self.doing != Doing::Nothing && left > 0 {
+            if let Some(budget) = self.stopping {
+                left -= self.wind_down(left.min(budget), budget);
+                continue;
+            }
             // Answer whatever can be answered — a process may have parked
             // on the page while others ran (#34) — and stop if nothing can
             // go on without the person.
@@ -285,39 +294,89 @@ impl Quokka {
                 }
             }
         }
-        self.doing != Doing::Nothing && self.answer_all()
+        // Winding down goes on in the next call, whatever it waits for:
+        // it ends itself when nothing more can run (`wind_down`).
+        self.doing != Doing::Nothing && (self.stopping.is_some() || self.answer_all())
     }
 
     /// Give up the line that is running. What it has changed stays changed.
     /// A program the page started is started again, and told so with the
     /// event `(:interrupted)` (#137): the environment's command loop keeps
     /// its state in the heap, and redraws from it.
+    ///
+    /// Stop only asks (#249). What was running is told to end, and the
+    /// page's next calls of `run` wind it down, in their ordinary slices,
+    /// before the program starts again: the form runs its cleanups (#173),
+    /// since dropped where it stood it left locks held and the listener's
+    /// own state half changed. The first version wound down inside this
+    /// call, up to a million steps in one call from the page's Stop button,
+    /// which froze the page while it ran. A world with no processes has
+    /// nothing to wind down, and stops at once.
     pub fn interrupt(&mut self) {
-        if self.doing != Doing::Nothing {
-            // The form runs its cleanups before it is let go of (#173):
-            // dropped where it stood, it left locks held and the
-            // listener's own state half changed.
-            vm::stop(&mut self.heap);
-            // Stop means stop: a thread that runs for ever kept the page
-            // working at full speed with no way to end it but to have kept
-            // the thread (#195). Each is told to end and runs its cleanups
-            // when the world next runs.
-            vm::end_background_processes(&mut self.heap);
-            self.doing = Doing::Nothing;
-            if self.program.is_some() {
-                // What the person typed or clicked that the world has not
-                // read yet is thrown away, as a terminal's interrupt key
-                // flushes its input queue (POSIX termios, unless NOFLSH):
-                // kept, an Enter typed before the Stop started its form
-                // after it, and nothing was left to end that form (#298).
-                // The environment redraws everything after the Stop, so
-                // the page shows the world's text again.
-                self.events.retain(|event| !is_input(event));
-                self.events.push_front("(:interrupted)".to_string());
-                self.restart();
-            } else {
-                self.output.push_str("; interrupted\n");
+        if self.doing == Doing::Nothing || self.stopping.is_some() {
+            return;
+        }
+        // Stop means stop: a thread that runs for ever kept the page
+        // working at full speed with no way to end it but to have kept the
+        // thread (#195). Each is told to end, and runs its cleanups once
+        // the main process has wound down.
+        vm::end_background_processes(&mut self.heap);
+        if self.program.is_some() {
+            // What the person typed or clicked before the Stop and the
+            // world has not read is thrown away, as a terminal's interrupt
+            // key flushes its input queue (POSIX termios, unless NOFLSH):
+            // kept, an Enter typed before the Stop started its form after
+            // it, and nothing was left to end that form (#298). What they
+            // type while the form winds down is kept. The environment
+            // redraws everything after the Stop, so the page shows the
+            // world's text again.
+            self.events.retain(|event| !is_input(event));
+        }
+        if vm::begin_winding_down(&mut self.heap) {
+            self.stopping = Some(vm::WIND_DOWN);
+        } else {
+            self.stopped();
+        }
+    }
+
+    /// Wind down for at most OFFERED steps, of the BUDGET left for it, and
+    /// answer how many were spent (#249). Only the main process runs, and
+    /// only its requests are answered (`process::main_only`). The winding
+    /// down ends when the main process has halted, when its budget is
+    /// spent, or when it waits for something only the person can give it,
+    /// an event or a line, which a computation being stopped is not given.
+    fn wind_down(&mut self, offered: u64, budget: u64) -> u64 {
+        let (spent, over) = if self.answer_all() {
+            match vm::one_slice(&mut self.heap, offered) {
+                Ok(Status::Yielded) => (offered, false),
+                Ok(Status::Blocked { steps }) => (steps.max(1), false),
+                Ok(Status::Done { steps }) => (steps.max(1), true),
+                Err(_) => (offered, true),
             }
+        } else {
+            (0, true)
+        };
+        let budget = budget.saturating_sub(spent);
+        if over || budget == 0 {
+            vm::end_winding_down(&mut self.heap);
+            self.stopping = None;
+            self.stopped();
+        } else {
+            self.stopping = Some(budget);
+        }
+        spent
+    }
+
+    /// What was running has been let go of: the program starts again, told
+    /// so first, or a line's end is reported.
+    fn stopped(&mut self) {
+        vm::recover(&mut self.heap);
+        self.doing = Doing::Nothing;
+        if self.program.is_some() {
+            self.events.push_front("(:interrupted)".to_string());
+            self.restart();
+        } else {
+            self.output.push_str("; interrupted\n");
         }
     }
 
@@ -514,6 +573,9 @@ impl Quokka {
                     .unwrap_or_default();
                 Ok(Some(host::encode_entries(&entries)))
             }
+            // A computation being stopped is given no event: an event is
+            // the person's, and is for what runs after the Stop (#249).
+            Request::AwaitEvent if self.stopping.is_some() => return None,
             Request::AwaitEvent => match self.events.pop_front() {
                 Some(event) => Ok(Some(event)),
                 // The environment waits for the person; the read-eval-print

@@ -29,13 +29,14 @@ issues and in the design documents. Phase 6 built #269 (layout slots),
 #257 (files on the image host), #219 and #220 (every listener form
 journalled with the host's answers and replayed), #253 (a person's
 definition of a system name refused), #242 (events as objects) and #241
-(the keyboard alone). These are **decided and not built**, so read the
-issue before working near one:
+(the keyboard alone), and after the gate #223 (a replayed form's step
+allowance) and #249 (Stop only asks; only the main process runs while
+winding down). These are **decided and not built**, so read the issue
+before working near one:
 
-- #247 the collector frees a cell index when its symbol dies; #249 Stop only
-  asks, and only the main process runs while winding down; #250 the heap's
-  reserve comes back as soon as it fits; #265 a background thread's error
-  says one line before it waits for the console.
+- #247 the collector frees a cell index when its symbol dies; #250 the
+  heap's reserve comes back as soon as it fits; #265 a background thread's
+  error says one line before it waits for the console.
 - #296 every book chapter is true of the system as it is, with its history
   told inside it.
 

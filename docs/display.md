@@ -427,9 +427,12 @@ problem. A program that wants to run beside the listener still starts a
 process of its own (`docs/processes.md`), and redisplays from it.
 
 A form that never ends is stopped from the page: its Stop button, or
-Cmd-period, makes the host abandon the computation (`vm::recover`) and start
-the command loop again, which redraws from the records, so nothing on the
-screen is lost; the program is sent the event `(:interrupted)`. Input the
+Cmd-period, asks the host to end the computation. The host's next slices
+wind it down, running its cleanups with only the main process running
+(#173, #249, `docs/processes.md`), then abandon what is left
+(`vm::recover`) and start the command loop again, which redraws from the
+records, so nothing on the screen is lost; the program is sent the event
+`(:interrupted)`. Input the
 world has not yet read (keys, edits, presses, clicks and drops, not sizes,
 frames or uploads) is thrown away, as a terminal flushes its input queue on
 an interrupt, so that an Enter typed before Stop cannot start its form after

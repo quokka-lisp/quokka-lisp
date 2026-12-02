@@ -78,8 +78,19 @@ fn the_answer_does_not_depend_on_how_it_is_sliced() {
     assert!(few <= 2 && many > 1_000, "{few} calls and {many}");
 }
 
+/// Run until the world is no longer busy: what the page's pump does after
+/// a Stop, which only asks (#249).
+fn wind_down(q: &mut Quokka) {
+    let mut calls = 0;
+    while q.run(1_000) {
+        calls += 1;
+        assert!(calls < 10_000, "never wound down");
+    }
+}
+
 /// A line that never ends does not freeze anything: `run` keeps returning,
-/// and the page can stop it. The world is still there afterwards.
+/// and the page can stop it. Stop only asks (#249): the line winds down in
+/// the page's next calls of `run`. The world is still there afterwards.
 #[test]
 fn an_endless_line_can_be_interrupted() {
     let mut q = world();
@@ -89,6 +100,8 @@ fn an_endless_line_can_be_interrupted() {
     }
     assert!(q.submit("1").is_err(), "busy");
     q.interrupt();
+    assert!(q.busy(), "Stop returns before the line has wound down");
+    wind_down(&mut q);
     assert!(!q.busy());
     assert!(q.take_output().ends_with("; interrupted\n"));
     assert_eq!(pump(&mut q, "*n*", 10_000).0, "0\n");
@@ -1775,12 +1788,42 @@ fn a_stopped_form_runs_its_cleanups() {
         assert!(q.run(20_000), "the form never ends by itself");
     }
     q.interrupt();
+    wind_down(&mut q);
     let (out, _) = pump(
         &mut q,
         "(list *log* (quokka-thread:mutex-owner *m*))",
         1_000_000,
     );
     assert!(out.contains("((:CLEANED) NIL)"), "{out}");
+}
+
+/// While a Stop winds down, only the main process runs (#249). Its cleanup
+/// here takes a few hundred thousand steps, beside five threads that never
+/// stop. The cleanup costs about 400,000 steps. Run round robin, as it was
+/// first, it got a sixth of the million steps winding down allows and was
+/// dropped half done; run alone it finishes. The threads are told to end
+/// too, and do at their next turn after it.
+#[test]
+fn a_stopped_form_winds_down_alone() {
+    let mut q = world();
+    pump(&mut q, "(defvar *done* nil)", 1_000_000);
+    q.submit(
+        "(progn (dotimes (i 5) (quokka-thread:make-thread (lambda () (loop)))) \
+                (unwind-protect (loop) (dotimes (i 20000) (setq *done* i))))",
+    )
+    .expect("idle");
+    for _ in 0..50 {
+        assert!(q.run(20_000), "the form never ends by itself");
+    }
+    q.interrupt();
+    wind_down(&mut q);
+    let (out, _) = pump(
+        &mut q,
+        "(progn (dotimes (i 20) (quokka-thread:thread-yield)) \
+                (list *done* (count-if #'quokka-thread:thread-alive-p (quokka-thread:list-all-threads))))",
+        1_000_000,
+    );
+    assert!(out.contains("(19999 1)"), "{out}");
 }
 
 // ---- presentations, commands and viewers of your own (#205-#207) --------
