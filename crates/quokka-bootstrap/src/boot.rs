@@ -219,6 +219,10 @@ pub const LIBRARY: &[(&str, &str)] = &[
         include_str!("../../../lisp/library/channels.lisp"),
     ),
     ("time.lisp", include_str!("../../../lisp/library/time.lisp")),
+    (
+        "files.lisp",
+        include_str!("../../../lisp/library/files.lisp"),
+    ),
     ("eval.lisp", include_str!("../../../lisp/library/eval.lisp")),
     (
         "ui-records.lisp",

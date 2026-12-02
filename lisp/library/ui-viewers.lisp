@@ -327,6 +327,13 @@
   ((width :initarg :width :initform nil :reader event-width)
    (height :initarg :height :initform nil :reader event-height)))
 
+;;; A file the person chose after *Upload File*: its NAME, without the
+;;; folder it came from, and its TEXT (#306). It goes on the image host
+;;; before any viewer is asked.
+(defclass upload (event)
+  ((name :initarg :name :initform nil :reader event-file-name)
+   (text :initarg :text :initform nil :reader event-text)))
+
 ;;; The page shows a frame, SECONDS after the last (#148). It goes to
 ;;; `viewer-tick`, never to `viewer-input`.
 (defclass %frame-event (event)
@@ -354,7 +361,7 @@
 (defvar %event-classes
   '((:key . key-press) (:key-down . key-down) (:key-up . key-up)
     (:pointer-move . pointer-move) (:click . click) (:edit . edit) (:point . editor-point)
-    (:drop . drop) (:resize . resize) (:frame . %frame-event)))
+    (:drop . drop) (:resize . resize) (:frame . %frame-event) (:upload . upload)))
 
 ;;; The text of an event as an event. Read with the standard syntax and no
 ;;; `#.`, since the text comes from outside; anything malformed, or of a
@@ -407,6 +414,8 @@
         (resize (make-instance 'resize :target target :width (of-type :width size)
                                        :height (of-type :height size)))
         (%frame-event (make-instance '%frame-event :seconds (or (of-type :seconds size) 0)))
+        (upload (make-instance 'upload :name (of-type :name #'stringp)
+                                       :text (of-type :text #'stringp)))
         (t (make-instance class :target target :modifiers modifiers))))))
 
 ;;; ------------------------------------------------------------------------
@@ -1256,7 +1265,8 @@
                (editor-end editor) (if (integerp (event-end event))
                                        (event-end event)
                                        (event-start event)))))
-      (resize (%note-size target event)))
+      (resize (%note-size target event))
+      (upload (%receive-upload event)))
     ;; Two states the platform is in the middle of take their events before
     ;; the viewer: an open completion list its keys and a press on a row,
     ;; and a command waiting at the command line for an argument a press.

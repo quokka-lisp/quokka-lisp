@@ -2608,3 +2608,63 @@ fn a_stopped_form_comes_back_marked_and_runs_again() {
     let answer = ask(&mut again, &ran, "*done*");
     assert!(answer.contains("NIL \":YES\")"), "{answer}");
 }
+
+// ---- files (#306) -----------------------------------------------------------
+
+/// A file a listener form wrote is there after a reload, because the form
+/// is replayed (#219). Upload File asks the page for a file, and the event
+/// the page answers with puts it on the image host; Download File sends the
+/// page a file to save.
+#[test]
+fn files_reach_the_image_host_and_the_page() {
+    let (mut q, first) = listener();
+    type_forms(
+        &mut q,
+        &first,
+        &["(with-open-file (s \"notes.txt\" :direction :output) (write-line \"kept\" s))"],
+    );
+    let (mut again, shown) = reopen(&mut q);
+    let read = ask(
+        &mut again,
+        &shown,
+        "(with-open-file (s \"notes.txt\") (read-line s))",
+    );
+    assert!(read.contains("\"\\\"kept\\\"\""), "{read}");
+
+    let button = node_id(&shown, "BUTTON", " (:LABEL \"Upload File\"").expect("Upload File");
+    let asked = click(&mut again, button);
+    assert!(asked.contains("(:UPLOAD)"), "{asked}");
+    // The page writes a newline in a string as it is, unescaped.
+    again.post_event("(:upload :name \"todo.txt\" :text \"milk\neggs\n\")");
+    let told = settle(&mut again);
+    assert!(
+        told.contains("todo.txt is on the image host, 10 characters."),
+        "{told}"
+    );
+    // The upload moved no focus: the input is the one the last form left.
+    let read = ask(
+        &mut again,
+        &read,
+        "(with-open-file (s \"todo.txt\") (list (read-line s) (read-line s)))",
+    );
+    assert!(read.contains("(\\\"milk\\\" \\\"eggs\\\")"), "{read}");
+
+    let saved = ask(
+        &mut again,
+        &read,
+        "(quokka::download-file quokka-env:*listener* \"todo.txt\")",
+    );
+    assert!(
+        saved.contains("(:DOWNLOAD \"todo.txt\" \"milk\neggs\n\")"),
+        "{saved}"
+    );
+    let missing = ask(
+        &mut again,
+        &saved,
+        "(quokka::download-file quokka-env:*listener* \"nope.txt\")",
+    );
+    assert!(
+        missing.contains("There is no file \\\"nope.txt\\\" on the image host"),
+        "{missing}"
+    );
+}

@@ -43,4 +43,4 @@ draw-rectangle 3403
 redisplay-picture 101812
 redisplay-frame 5736
 redisplay-100-rows 3260566
-redisplay-100-button-rows 4784462
+redisplay-100-button-rows 4812062

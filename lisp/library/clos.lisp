@@ -569,9 +569,10 @@
     (simple-bit-vector (bit-vector simple-array)) (string (vector))
     (simple-string (string simple-array)) (hash-table (t)) (package (t))
     (readtable (t)) (stream (t)) (string-stream (stream))
-    ;; The other standard streams. Quokka makes none of them yet (they
-    ;; wait for file hosts and tier 2's streams), but CLHS names each a
-    ;; class, and a program may write a method on one (#204).
+    ;; The other standard streams. Quokka makes only file streams, on the
+    ;; image host (`files.lisp`, #306); the rest wait for tier 2's streams,
+    ;; but CLHS names each a class, and a program may write a method on one
+    ;; (#204).
     (broadcast-stream (stream)) (concatenated-stream (stream)) (echo-stream (stream))
     (file-stream (stream)) (synonym-stream (stream)) (two-way-stream (stream))
     (pathname (t)) (logical-pathname (pathname))))
@@ -738,8 +739,9 @@
     ;; `stream` is a built-in class: a standard class may have it among its
     ;; superclasses only beside a standard class, as the Gray streams'
     ;; `fundamental-stream` has it beside `standard-object` (#136), or the
-    ;; instances could not be made.
-    (when (and (member (find-class 'stream) supers)
+    ;; instances could not be made. So may `file-stream` (#306).
+    (when (and (or (member (find-class 'stream) supers)
+                   (member (find-class 'file-stream) supers))
                (not (eq metaclass (find-class 'condition-class)))
                (notany (lambda (s) (%standard-metaclass-p (class-of s))) supers))
       (error "stream can be a superclass only beside a standard class" name))
@@ -844,9 +846,12 @@
       (or (eq super (find-class t))
           (%standard-metaclass-p (class-of super))
           ;; `stream` too, as in SBCL, so that a stream a program defines
-          ;; is a `stream` (Gray streams, `gray-streams.lisp`, #136).
+          ;; is a `stream` (Gray streams, `gray-streams.lisp`, #136); and
+          ;; `file-stream`, which SBCL allows as well, so that the image
+          ;; host's streams are file streams (`files.lisp`, #306).
           (and (not (eq metaclass (find-class 'funcallable-standard-class)))
-               (eq super (find-class 'stream)))
+               (or (eq super (find-class 'stream))
+                   (eq super (find-class 'file-stream))))
           (and (eq metaclass (find-class 'funcallable-standard-class))
                (eq super (find-class 'function))))))
 

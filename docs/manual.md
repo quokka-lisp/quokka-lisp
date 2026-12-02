@@ -147,6 +147,18 @@ quokka> (hello)
   objects, and `quokka-debug:restart-frame` runs one again, calling the
   current definition of its function, so a function redefined in the handler
   runs fixed (`docs/frames.md`).
+- **A file a program opens is kept in the world** (#306), on the *image
+  host*: `(with-open-file (s "notes.txt" :direction :output) ...)` writes
+  into the world, not to the directory you are in, in the terminal as in
+  the browser, and the world's next save keeps it. `open`, `with-open-file`,
+  `probe-file`, `delete-file`, `rename-file`, `file-length` and
+  `file-position` work on characters; a name is a string, since there are
+  no pathnames yet, and `probe-file` and `truename` answer the name.
+  `(quokka-env:image-files)` lists the files. `load` reads a file of the
+  name on the image host if there is one, and otherwise from the disk. In
+  the browser, the listener's **Upload File** copies a file from your
+  computer into the world, and **Download File** (typed at the command
+  line, which asks for the name) saves one from it.
 - **A world reads files under the directory you started it in, and nowhere
   else.** Not through `..`, not by an absolute path, and not through a
   symbolic link that leads out: a name is judged by where it leads. So a
@@ -391,7 +403,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3233 :REPLACED 2295)`, and the numbers
+- Every rebuild reports `(:FORMS 3274 :REPLACED 2315)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its
@@ -580,7 +592,7 @@ several **legs**, and every leg must match the baseline:
 | compiled, rebuilt world | `a_rebuilt_world_passes_every_differential_file` | the same | the same |
 | SBCL | `./scripts/oracle.sh` | SBCL | SBCL |
 
-**Tier 0** files (17) run in every leg. **Tier 1** files (51) use the library,
+**Tier 0** files (17) run in every leg. **Tier 1** files (56) use the library,
 which the interpreter never learns, so they skip the interpreted leg.
 `tests/lisp/README.md` lists what a test file must not contain. In short: no
 bignums in a tier-0 file, no printed functions, nothing the standard leaves unspecified, and no

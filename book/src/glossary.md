@@ -356,6 +356,9 @@ also counts down a step budget, so it can stop between instructions (rule 4).
 <a id="field"></a>
 **Field.** A box on the screen to type a value into, bound to a [place](#place): it shows what the place holds and writes what is typed, once its [presentation](#presentation) type accepts it. Text not accepted yet is kept by the field, with a complaint under it, and the place is left alone. ([121](part-14-tables/121-fields.md))
 
+<a id="file-host"></a>
+**File host.** A kind of storage a file can be on, named by the host part of a pathname: Quokka's design has the image host, files in the world's heap; the browser host; the local host, the native machine's disk; and remote hosts. Only the image host is built. ([125](part-14-tables/125-files.md))
+
 <a id="fill-pointer"></a>
 **Fill pointer.** An index into a vector saying how many of its elements are in use: `length` answers it, `vector-push` stores at it and moves it on, and the elements after it stay in the vector unseen. ([55](part-6-self-hosting/55-arrays.md))
 
@@ -514,6 +517,9 @@ algorithm (1986). Quokka does not have it; see [gensym](#gensym). ([17](part-2-r
 loadable again — not a saved document but a saved *world*, resuming exactly
 where it was. Booting means loading one rather than running a build.
 ([7](part-1-substrate/07-saving-a-world.md))
+
+<a id="image-host"></a>
+**Image host.** The [file host](#file-host) whose files are objects in the world's own heap, so that a snapshot of the world keeps them. In Quokka a plain string names a file there, in the browser and at the terminal alike. Interlisp's `{CORE}` device was the same idea. ([125](part-14-tables/125-files.md))
 
 <a id="immediate"></a>
 **Immediate.** A value stored entirely in its own word, referring to nothing:

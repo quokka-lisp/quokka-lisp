@@ -50,7 +50,7 @@
     "lisp/library/conditions.lisp" "lisp/library/loop.lisp"
     "lisp/library/definitions.lisp" "lisp/library/documentation.lisp"
     "lisp/library/frames.lisp" "lisp/library/debugger.lisp" "lisp/library/threads.lisp"
-    "lisp/library/channels.lisp" "lisp/library/time.lisp"
+    "lisp/library/channels.lisp" "lisp/library/time.lisp" "lisp/library/files.lisp"
     "lisp/library/eval.lisp" "lisp/library/ui-records.lisp"
     "lisp/library/ui-themes.lisp" "lisp/library/ui-viewers.lisp"
     "lisp/library/ui-drawing.lisp" "lisp/library/ui-presentations.lisp"

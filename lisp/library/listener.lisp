@@ -673,6 +673,26 @@
     (setf (%listener-not-run v) nil)
     (%run-again-in-turn v entries)))
 
+;;; Files between the image host and the person's own disk (#306): a world
+;;; in the browser reaches the disk only through the page, which asks the
+;;; person to choose a file and saves one where the person says. Download
+;;; File takes the file's name, so it is not in the bar: the command line
+;;; asks for the name.
+(define-command (upload-file :applies-to listener :label "Upload File" :bar t) (v)
+  "Choose a file on your computer and put a copy on the image host, where `open` finds it."
+  (declare (ignore v))
+  (%queue-message (lambda () (list :upload))))
+
+(define-command (download-file :applies-to listener :label "Download File")
+    (v (name 'string))
+  "Save a file from the image host on your computer."
+  (declare (ignore v))
+  (let ((file (gethash name %image-files)))
+    (unless file
+      (error "There is no file ~S on the image host; (quokka-env:image-files) lists them." name))
+    (let ((text (%image-file-text file)))
+      (%queue-message (lambda () (list :download name text))))))
+
 (defun %run-again-in-turn (listener entries)
   (when entries
     (let* ((old (car entries))

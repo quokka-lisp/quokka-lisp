@@ -354,8 +354,8 @@
 (defvar %end-of-input (list :end-of-input))
 
 ;;; `(load source)` — every form of SOURCE, read and evaluated in order. A
-;;; string names a file, which is fetched through the host (`%read-source`,
-;;; #35); an input stream is read directly. `*package*` and `*readtable*` are
+;;; string names a file, on the image host or else fetched through the host
+;;; (`%read-source`, #35); an input stream is read directly. `*package*` and `*readtable*` are
 ;;; rebound for the duration, as CLHS says, so an `in-package` in a file stays
 ;;; in that file. CLHS's keyword arguments — `:verbose`, `:print`,
 ;;; `:if-does-not-exist` — are not here yet.
@@ -380,7 +380,7 @@
 
 (defun load (source)
   (let ((stream (if (stringp source)
-                    (make-string-input-stream (%host-answer :source (lambda () (%read-source source))))
+                    (make-string-input-stream (%load-text source))
                     source))
         (*load-pathname* (if (stringp source) source nil))
         (*load-truename* (if (stringp source) source nil))
@@ -390,6 +390,16 @@
     ;; A file is a unit: what it named and never defined is said now.
     (%warn-undefined)
     t))
+
+
+;;; The text of the file SOURCE names: on the image host if a file of that
+;;; name is there, so that a program can load a file it wrote (#306), and
+;;; otherwise from the host, which is how the system's own sources are read.
+(defun %load-text (source)
+  (let ((file (gethash source %image-files)))
+    (if file
+        (%image-file-text file)
+        (%host-answer :source (lambda () (%read-source source))))))
 
 (defun %load-forms (stream)
   (let* ((start (%stream-position stream))

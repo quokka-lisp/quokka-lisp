@@ -139,6 +139,7 @@ macro_rules! tier1_cases {
 
 tier1_cases! {
     slot_protocol => "slot-protocol",
+    files => "files",
     loop_macro => "loop",
     random_time_documentation => "random-time-documentation",
     packed_arrays => "packed-arrays",
@@ -424,7 +425,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 3233 :REPLACED 2295)".into())],
+        [Outcome::Value("(:FORMS 3274 :REPLACED 2315)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -3273,4 +3274,55 @@ fn the_history_has_a_limit_and_every_store_keeps_one() {
     );
     assert_eq!(lines[3], "=> NIL", "{lines:#?}");
     assert_eq!(lines[4], "=> :REFUSED", "{lines:#?}");
+}
+
+/// What `files.lisp` does where SBCL is not the oracle (#306). A body that
+/// fails leaves a superseded file as it was, as CLHS's `close :abort` says
+/// (SBCL deletes it); `load` reads a file the program wrote; a rename keeps
+/// the file; and each error says what went wrong in a sentence.
+#[test]
+fn files_on_the_image_host() {
+    let out = run_compiled(
+        "(with-open-file (s \"keep.txt\" :direction :output) (write-string \"old\" s)) \
+         (handler-case (with-open-file (s \"keep.txt\" :direction :output :if-exists :supersede) \
+                         (write-string \"new\" s) (error \"failed\")) \
+           (error () :aborted)) \
+         (with-open-file (s \"keep.txt\") (read-line s)) \
+         (with-open-file (s \"init.lisp\" :direction :output) \
+           (print '(defun from-a-file () :loaded) s)) \
+         (list (load \"init.lisp\") (from-a-file)) \
+         (progn (rename-file \"keep.txt\" \"kept.txt\") (quokka::image-files)) \
+         (list (truename \"kept.txt\") (probe-file \"keep.txt\")) \
+         (handler-case (open \"missing.txt\") (error (c) (princ-to-string c))) \
+         (handler-case (open \"kept.txt\" :direction :output) (error (c) (princ-to-string c))) \
+         (handler-case (open \"kept.txt\" :element-type '(unsigned-byte 8)) \
+           (error (c) (princ-to-string c))) \
+         (let ((s (open \"kept.txt\"))) (close s) \
+           (handler-case (read-char s) (stream-error () :closed))) \
+         (with-open-file (s \"kept.txt\") (prin1-to-string s))",
+    );
+    let lines: Vec<&str> = out.lines().collect();
+    let want = [
+        "=> \"old\"",
+        "=> :ABORTED",
+        "=> \"old\"",
+        "=> (DEFUN FROM-A-FILE NIL :LOADED)",
+        "=> (T :LOADED)",
+        "=> (\"init.lisp\" \"kept.txt\")",
+    ];
+    for (i, w) in want.iter().enumerate() {
+        assert_eq!(lines[i], *w, "{lines:#?}");
+    }
+    assert_eq!(lines[6], "=> (\"kept.txt\" NIL)", "{lines:#?}");
+    assert_eq!(
+        lines[7], "=> \"There is no file \\\"missing.txt\\\".\"",
+        "{lines:#?}"
+    );
+    assert!(lines[8].contains("exists already"), "{lines:#?}");
+    assert!(lines[10].contains("only for characters"), "{lines:#?}");
+    assert_eq!(lines[12], "=> :CLOSED", "{lines:#?}");
+    assert_eq!(
+        lines[13], "=> \"#<QUOKKA::IMAGE-FILE-INPUT-STREAM \\\"kept.txt\\\">\"",
+        "{lines:#?}"
+    );
 }

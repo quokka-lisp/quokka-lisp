@@ -528,6 +528,8 @@ them, applied in order.
 | `(:focus id)` | put the caret in editor ID, or give tile ID the focus |
 | `(:theme (:name n :inks (...) :roles (...)))` | the theme: every ink's colours, light and dark, and each role's look |
 | `(:theme-inks ((ink light dark)...))` | inks added to the theme, or given new colours |
+| `(:upload)` | ask the person to choose a file, and send its text back as an `:upload` event (#306) |
+| `(:download name text)` | save TEXT on the person's computer as a file called NAME (#306) |
 
 A place in an editor's text, `:start` and `:end` in both directions, is
 counted in characters, as the world counts a string. The browser counts in
@@ -571,6 +573,7 @@ Events go from the page to the world, one per `%await-event`.
 | `(:point :target id :start n :end n)` | a Cmd-click (Ctrl-click off a Mac) in Lisp editor ID, which put the caret at N: open the name there |
 | `(:resize :target id :width w :height h)` | tile ID is now this big |
 | `(:frame :seconds s)` | an animation frame, while an `:every-frame` viewer is on the page |
+| `(:upload :name n :text t)` | the file the person chose after an `(:upload)`: its name, without its folder, and its text, which the world puts on the image host (#306) |
 | `(:interrupted)` | the page abandoned a computation and restarted the loop |
 
 `:key` is the character or name the key produces (the browser's `key`), and

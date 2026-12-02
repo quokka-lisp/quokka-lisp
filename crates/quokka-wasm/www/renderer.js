@@ -187,6 +187,18 @@ export class Model {
         this.addInks(args[0]);
         this.notify("theme");
         break;
+      case "upload":
+        // Upload File (#306): ask the person for a file, which comes back
+        // to the world as an `(:upload :name n :text t)` event.
+        this.notify("upload");
+        break;
+      case "download":
+        // Download File (#306): `(:download name text)`, saved on the
+        // person's computer under NAME.
+        if (typeof args[0] === "string" && typeof args[1] === "string") {
+          this.notify("download", args[0], args[1]);
+        }
+        break;
       default:
         // A message this page does not know: from a newer world. Skipped.
         break;
@@ -661,7 +673,35 @@ export class View {
           node.dom.scrollIntoView({ block: "nearest" });
         }
         break;
+      case "upload":
+        this.chooseFile();
+        break;
+      case "download":
+        this.saveFile(node, other);
+        break;
     }
+  }
+
+  // The browser lets a page read a file only one the person chose, and
+  // write one only as a download: these two are a browser world's only way
+  // to the person's own disk (#257, #306). The file's text is read as UTF-8.
+  chooseFile() {
+    if (typeof document === "undefined") return;
+    const input = Object.assign(document.createElement("input"), { type: "file" });
+    input.onchange = async () => {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      this.post(print([kw("upload"), kw("name"), file.name, kw("text"), await file.text()]));
+    };
+    input.click();
+  }
+
+  saveFile(name, text) {
+    if (typeof document === "undefined") return;
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    const link = Object.assign(document.createElement("a"), { href: url, download: name });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   // The theme as style rules: a variable for each ink, light and dark, and

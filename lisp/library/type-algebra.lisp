@@ -816,8 +816,11 @@
     ((compiled-function) (%kinds-ctype '(:compiled-function)))
     ((hash-table) (%kinds-ctype '(:hash-table)))
     ;; Streams Quokka does not make yet: classes with no instances.
-    ((broadcast-stream concatenated-stream echo-stream file-stream synonym-stream two-way-stream)
+    ((broadcast-stream concatenated-stream echo-stream synonym-stream two-way-stream)
      (%empty-ctype))
+    ;; A file stream is an instance of a Gray stream class with `file-stream`
+    ;; among its superclasses, as the image host's are (`files.lisp`, #306).
+    ((file-stream) (%kind-ctype :instance (list (list (list (find-class 'file-stream))))))
     ((pathname) (%kinds-ctype '(:pathname :logical-pathname)))
     ((logical-pathname) (%kinds-ctype '(:logical-pathname)))
     ((package) (%structure-names-ctype '(%package)))

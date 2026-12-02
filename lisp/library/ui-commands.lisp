@@ -819,6 +819,20 @@
     (setf (%command-line-editor line) editor
           (%command-line-answer line) answer)))
 
+;;; A file uploaded from the page goes on the image host, in place of one
+;;; of the same name, and the command line says so (#306). An upload is an
+;;; event, and events are not journalled (#219): the file is kept by the
+;;; next snapshot, which the page takes when the world has been idle a
+;;; moment.
+(defun %receive-upload (event)
+  (let ((name (event-file-name event))
+        (text (event-text event)))
+    (when (and name text (plusp (length name)))
+      (%put-image-file name text)
+      (when *command-line*
+        (%command-line-say *command-line*
+                           (format nil "~A is on the image host, ~D characters." name (length text)))))))
+
 ;;; No title and no buttons: the frame is empty, and the page hides it.
 (defmethod display-viewer-frame ((line command-line) stream)
   (declare (ignore stream))
