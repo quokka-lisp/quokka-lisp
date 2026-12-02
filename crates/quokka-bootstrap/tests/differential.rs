@@ -424,7 +424,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 3088 :REPLACED 2216)".into())],
+        [Outcome::Value("(:FORMS 3093 :REPLACED 2220)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -3064,6 +3064,64 @@ fn a_journal_entry_is_checked_whole() {
         lines[5], "=> :OK",
         "an unjournalled store takes anything: {lines:#?}"
     );
+}
+
+/// `change-class` of a stored object is a change like a `setf` (#300): made
+/// in a transaction, journalled as `(:class n class)` in its place among the
+/// others, and undone by putting back the old layout. A slot written before
+/// and after the change is journalled with the value the change saw, so a
+/// program's `update-instance-for-different-class` computes the same on
+/// replay. A change to a class with no new slots, which writes nothing, is
+/// journalled too; an object added in the same transaction is journalled in
+/// its last class; and a stored object cannot become an instance of a class
+/// the store cannot see.
+#[test]
+fn change_class_of_a_stored_object_is_journalled() {
+    let lines = after_cards(
+        "(progn (defclass vip (private-object) \
+                  ((name :initarg :name :accessor name) \
+                   (friend :initarg :friend :initform nil :accessor friend) \
+                   (level :initform 0 :accessor level)) \
+                  (:metaclass stored-class)) \
+                (defclass twin (private-object) \
+                  ((name :initarg :name :accessor name) \
+                   (friend :initarg :friend :initform nil :accessor friend)) \
+                  (:metaclass stored-class)) \
+                (defmethod update-instance-for-different-class :after ((old card) (new vip) &key) \
+                  (setf (level new) (length (name new)))) \
+                (store-add *cards* (make-instance 'card :name \"A\")) \
+                (store-add *cards* (make-instance 'card :name \"B\")) :ok) \
+         (handler-case (change-class (first (store-items *cards*)) 'vip) \
+           (changed-outside-transaction () :refused)) \
+         (with-transaction (*cards*) \
+           (let ((a (first (store-items *cards*)))) \
+             (setf (name a) \"Ada\") (change-class a 'vip) (setf (name a) \"Ada Lovelace\") \
+             (list (level a) (name a)))) \
+         (with-transaction (*cards*) (change-class (second (store-items *cards*)) 'twin) :ok) \
+         (with-transaction (*cards*) \
+           (let ((c (make-instance 'card :name \"Cy\"))) (store-add *cards* c) (change-class c 'vip) :ok)) \
+         (progn (replay) \
+                (mapcar (lambda (c) (list (class-name (class-of c)) (name c) \
+                                          (if (typep c 'vip) (level c) :none))) \
+                        (store-items *cards*))) \
+         (handler-case (with-transaction (*cards*) \
+                         (let ((b (second (store-items *cards*)))) \
+                           (setf (name b) \"Bo\") (change-class b 'vip) (setf (level b) 9) \
+                           (error \"boom\"))) \
+           (error () (let ((b (second (store-items *cards*)))) \
+                       (list (class-name (class-of b)) (name b))))) \
+         (progn (defclass plain-card () ((name :initarg :name))) :ok) \
+         (handler-case (with-transaction (*cards*) (change-class (first (store-items *cards*)) 'plain-card)) \
+           (error () (class-name (class-of (first (store-items *cards*))))))",
+    );
+    assert_eq!(lines[1], "=> :REFUSED", "{lines:#?}");
+    assert_eq!(lines[2], "=> (3 \"Ada Lovelace\")", "{lines:#?}");
+    assert_eq!(
+        lines[5], "=> ((VIP \"Ada Lovelace\" 3) (TWIN \"B\" :NONE) (VIP \"Cy\" 2))",
+        "replayed: {lines:#?}"
+    );
+    assert_eq!(lines[6], "=> (TWIN \"B\")", "undone: {lines:#?}");
+    assert_eq!(lines[8], "=> VIP", "refused, unchanged: {lines:#?}");
 }
 
 /// The Rolodex tutorial's section 10 (#212): a stored class redefined with

@@ -1317,11 +1317,15 @@
               (old-cell (setf (aref new-slots i) (cdr (cdr old-cell)))))))
     (%set-instance-slots instance new-slots)
     (%set-instance-wrapper instance new-wrapper)
-    ;; A change whose update does not finish is undone, as in SBCL.
+    ;; A change whose update does not finish is undone, as in SBCL. The
+    ;; update's writes are the system's, as a redefined class's are
+    ;; (`%updating-instance`): whatever watches writes records the change
+    ;; itself, which makes them again (#300).
     (let ((done nil))
       (unwind-protect
-           (progn (apply #'update-instance-for-different-class previous instance initargs)
-                  (setq done t))
+           (let ((%updating-instance instance))
+             (apply #'update-instance-for-different-class previous instance initargs)
+             (setq done t))
         (unless done
           (%set-instance-slots instance old-slots)
           (%set-instance-wrapper instance old-wrapper))))

@@ -7,8 +7,9 @@
 > journal in the browser's storage, so that a reload brings everything back.
 
 *Status: done, the second sub-step of step G of phase 5 (#209); the
-transaction log, the checked replay and the redefinition of a stored class
-came with step B of phase 6 (#212, #214, #216, #217, #218).*
+transaction log, the checked replay, the redefinition of a stored class
+and `change-class` came with step B of phase 6 (#212, #214, #216, #217,
+#218, #300).*
 
 ## Commands, not mutations
 
@@ -60,6 +61,7 @@ unbound is a change too. The log holds three kinds of line, newest first:
 (:add object number)               ; put in the store
 (:remove object number position)   ; taken out, from this place in it
 (:slot object name old)            ; a slot first changed; OLD it held before
+(:class object wrapper slots ...)  ; change-class; the layout and slots before
 ```
 
 A slot gets a line only the first time the transaction changes it, so a
@@ -110,6 +112,33 @@ through unjournalled. Replay does the matching thing from the other side. An
 `:add` names every slot the object had, an unbound one as `(slot)` with no
 value, so a slot that the entry does not name at all is one the class has
 gained since, and replay gives it its initform.
+
+`change-class` looks like the same thing and is the opposite case. CLOS lets
+one object become an instance of another class, keeping its identity, so a
+plain card can become a `vip` card and every reference to it still finds it.
+A redefinition is kept by the definitions journal and comes back with it;
+a `change-class` is something a program did to one object, a command like a
+`setf`, and nothing brings it back unless the data journal holds it. So it
+is made in a transaction, and logged as a line of its own that keeps the
+object's layout and slot vector from before. The journal writes it as
+`(:class n vip)` in its place among the other changes, and replay calls
+`change-class` again. The writes the change makes itself, the new slots'
+initforms and whatever a program's `update-instance-for-different-class`
+computes, are the system's again (`%updating-instance`), since replay makes
+them by changing the class.
+
+That a slot's value is read when the transaction ends needed one
+correction here. A program may compute the new slots from the old ones: a
+`vip`'s `level` from the length of its `name`, say. If the transaction sets
+the name to `"Ada"`, changes the class, and sets the name to `"Ada
+Lovelace"`, replay must change the class while the name is `"Ada"`, or it
+computes a different level. So the log counts a slot's first write again
+after a `change-class`, and the journal writes a slot changed before it
+with the value from the slot vector the `:class` line kept. The undo puts
+that layout and vector back, and does not call `change-class` back, which
+would lose the slots the change dropped and run initforms again. A stored
+object may become an instance only of another stored class, the one kind the
+store can go on watching.
 
 ## The journal's entries
 
@@ -182,12 +211,10 @@ variable in `clos.lisp`. The tests in `differential.rs` are each a fault
 from the review, reproduced before it was fixed: a store that writes ahead
 and replays, a class that gains a slot, two cards that refer to each other,
 a transaction that adds and removes and unbinds, an undo that a program's
-method does not see and that says when it was cut short, and entries that
-are refused whole. A store is named in messages by the `:name` it is given;
+method does not see and that says when it was cut short, entries that are
+refused whole, and a card that becomes a `vip` card. A store is named in messages by the `:name` it is given;
 finding the variable that holds it would need the package iterator, which
 the library defines only in its last file.
 
-Some things are still missing. `change-class` of a stored object has no
-change in the journal yet, so its transaction cannot be replayed (#300). Undo, which
-a journalled store could offer from the old values its log keeps, is not
-built either.
+Undo, which a journalled store could offer from the old values its log
+keeps, is not built yet.

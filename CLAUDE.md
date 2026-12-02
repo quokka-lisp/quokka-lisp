@@ -43,7 +43,7 @@ read the issue before working near one:
   told inside it.
 
 Two numbers that are asserted in tests and change with the library: a warm
-rebuild reports `(:FORMS 3088 :REPLACED 2216)` (`differential.rs`), and the
+rebuild reports `(:FORMS 3093 :REPLACED 2220)` (`differential.rs`), and the
 image format is 12.
 
 **Where the history is.** This file holds what is standing. How each step

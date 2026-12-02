@@ -93,11 +93,16 @@
 ;;;   (:slot object name old)           a slot was written or unbound for
 ;;;                                     the first time in this transaction;
 ;;;                                     OLD is what it held before
+;;;   (:class object wrapper slots initargs)
+;;;                                     `change-class`; WRAPPER and SLOTS are
+;;;                                     the object's layout and slot vector
+;;;                                     before it (#300)
 ;;;
 ;;; A slot is logged only at its first write, so the log holds each slot's
 ;;; oldest value once however often the transaction writes it, which is
 ;;; all an undo needs, and the journal reads the slot's value when the
-;;; transaction ends. Two logs, one of writes and one of additions and
+;;; transaction ends. A `change-class` starts the count again: a slot
+;;; written before it and after it is logged once on each side. Two logs, one of writes and one of additions and
 ;;; removals, were what this replaced: the order between the two was lost,
 ;;; and an object added and removed in one transaction was journalled with
 ;;; no number and undone into the store (#216).
@@ -151,6 +156,10 @@
     (dolist (entry (transaction-log transaction))
       (case (car entry)
         (:slot (%restore-slot (second entry) (third entry) (fourth entry)))
+        ;; The old layout and slot vector, exactly: `change-class` back
+        ;; would lose the slots the change dropped and run initforms again.
+        (:class (%set-instance-slots (second entry) (fourth entry))
+                (%set-instance-wrapper (second entry) (third entry)))
         (:add (%forget-object store (second entry)))
         (:remove (%remember-object store (second entry) (third entry) (fourth entry)))))))
 
@@ -191,37 +200,78 @@
 (defun %watch-write (class object slot write)
   (let ((store (and (not %replaying) (not (eq object %updating-instance))
                     (object-store object))))
-    (cond ((or (null store) (not (store-journalled store)))
-           (funcall write))
-          ((null (store-transaction store))
+    (if (or (null store) (not (store-journalled store)))
+        (funcall write)
+        (%journalled-change
+         store object
+         (lambda (transaction)
+           (when transaction
+             (let ((name (slot-definition-name slot)))
+               (unless (%slot-logged-p (transaction-log transaction) object name)
+                 (push (list :slot object name
+                             (if (slot-boundp-using-class class object slot)
+                                 (slot-value-using-class class object slot)
+                                 %slot-unbound-marker))
+                       (transaction-log transaction)))))
+           (funcall write))))))
+
+;;; Make a change to OBJECT, in journalled STORE, by calling CHANGE with the
+;;; open transaction, which CHANGE logs itself in; outside a transaction,
+;;; signal, with a restart that makes the change a transaction of its own
+;;; and one that calls CHANGE with nil, to change it unjournalled.
+(defun %journalled-change (store object change)
+  (let ((transaction (store-transaction store)))
+    (cond ((null transaction)
            (restart-case (error 'changed-outside-transaction :store store :object object)
              (journal-change ()
                :report "Make this change through the store"
                (with-transaction (store)
-                 (%watch-write class object slot write)))
+                 (%journalled-change store object change)))
              (change-unjournalled ()
                :report "Change it anyway, unjournalled"
-               (funcall write))))
-          ((not (eq (transaction-state (store-transaction store)) :open))
+               (funcall change nil))))
+          ((not (eq (transaction-state transaction) :open))
            (%store-damaged store))
-          (t
-           (let ((transaction (store-transaction store))
-                 (name (slot-definition-name slot)))
-             (unless (%slot-logged-p (transaction-log transaction) object name)
-               (push (list :slot object name
-                           (if (slot-boundp-using-class class object slot)
-                               (slot-value-using-class class object slot)
-                               %slot-unbound-marker))
-                     (transaction-log transaction))))
-           (funcall write)))))
+          (t (funcall change transaction)))))
 
-;;; Has the transaction whose log is LOG written OBJECT's slot NAME already?
+;;; Has the transaction whose log is LOG written OBJECT's slot NAME already,
+;;; since OBJECT last changed class?
 (defun %slot-logged-p (log object name)
   (cond ((null log) nil)
         ((let ((entry (car log)))
-           (and (eq (car entry) :slot) (eq (second entry) object) (eq (third entry) name)))
-         t)
+           (and (eq (second entry) object)
+                (or (eq (car entry) :class)
+                    (and (eq (car entry) :slot) (eq (third entry) name)))))
+         (eq (car (car log)) :slot))
         (t (%slot-logged-p (cdr log) object name))))
+
+;;; `change-class` of an object in a journalled store is a change like a
+;;; `setf` (#300), and a stored object may become an instance only of
+;;; another stored class, the one kind of object the store can go on
+;;; watching (#218). The writes the change itself makes, the new slots'
+;;; initforms and a program's `update-instance-for-different-class`, are
+;;; let through (`%updating-instance`): replay makes them again by changing
+;;; the class again.
+(defmethod change-class :around ((instance standard-object) (new-class standard-class)
+                                 &rest initargs)
+  (let ((store (and (not %replaying) (object-store instance))))
+    (if (or (null store) (not (store-journalled store)))
+        (call-next-method)
+        (progn
+          (unless (typep new-class 'stored-class)
+            (error "~A is in ~A, so it can become an instance only of a class whose~%metaclass is stored-class, which ~S is not."
+                   instance (%store-label store) (class-name new-class)))
+          (%ensure-current-instance instance)
+          (%journalled-change
+           store instance
+           (lambda (transaction)
+             (if transaction
+                 (let ((wrapper (%instance-wrapper instance))
+                       (slots (%instance-slots instance)))
+                   (multiple-value-prog1 (call-next-method)
+                     (push (list :class instance wrapper slots initargs)
+                           (transaction-log transaction))))
+                 (call-next-method))))))))
 
 ;;; ------------------------------------------------------------------------
 ;;; Adding, removing, updating
@@ -307,6 +357,7 @@
 ;;;   (:remove number)
 ;;;   (:set number slot value)
 ;;;   (:unset number slot)
+;;;   (:class number class initarg...)       `change-class` (#300)
 ;;;
 ;;; in the order the transaction made them. A value is written readably: a
 ;;; number, character, string, symbol, or a list or vector of those, and a
@@ -328,24 +379,60 @@
                    (%journal-text (list* :transaction (store-id store) changes))))))))
 
 ;;; The journal's changes for LOG, oldest first. A slot's change is written
-;;; where it was first written, with the value it has now; an object added
-;;; in the transaction has its slots in its `:add`, and one no longer in the
-;;; store needs none.
+;;; where it was first written, with the value it has now, or, when the
+;;; object changed class after it, the value the change saw (#300), so that
+;;; replay changes the class of the same object. An object added in the
+;;; transaction has its class and slots in its `:add`, as they are now, and
+;;; one no longer in the store needs neither slots nor class.
 (defun %transaction-changes (store log)
   (let ((added (mapcan (lambda (entry) (if (eq (car entry) :add) (list (second entry)) nil)) log))
         (changes nil))
-    (dolist (entry log (nreverse changes))
-      (case (car entry)
-        (:add (push (%add-change (second entry) (third entry)) changes))
-        (:remove (push (list :remove (third entry)) changes))
-        (:slot (let ((object (second entry))
-                     (name (third entry)))
-                 (let ((number (gethash object (store-numbers store))))
-                   (when (and number (not (member object added)))
-                     (push (if (slot-boundp object name)
-                               (list :set number name (%journal-value (slot-value object name)))
-                               (list :unset number name))
-                           changes)))))))))
+    (do ((rest log (cdr rest)))
+        ((null rest) (nreverse changes))
+      (let* ((entry (car rest))
+             (object (second entry))
+             (number (gethash object (store-numbers store))))
+        (case (car entry)
+          (:add (push (%add-change object (third entry)) changes))
+          (:remove (push (list :remove (third entry)) changes))
+          (:class (when (and number (not (member object added)))
+                    (push (list* :class number (class-name (%class-of-change rest))
+                                 (%journal-value (fifth entry)))
+                          changes)))
+          (:slot (when (and number (not (member object added)))
+                   (let ((change (%slot-change number object (third entry) (cdr rest))))
+                     (when change (push change changes))))))))))
+
+;;; The class OBJECT changed to by the `:class` entry at the head of REST:
+;;; the layout the next `:class` of the same object started from, or the
+;;; object's class now.
+(defun %class-of-change (rest)
+  (let* ((object (second (car rest)))
+         (next (%next-class-change object (cdr rest))))
+    (if next
+        (%wrapper-class (third next))
+        (class-of object))))
+
+(defun %next-class-change (object log)
+  (cond ((null log) nil)
+        ((and (eq (car (car log)) :class) (eq (second (car log)) object)) (car log))
+        (t (%next-class-change object (cdr log)))))
+
+;;; The `:set` or `:unset` for OBJECT's slot NAME, as it is at the next
+;;; `:class` of OBJECT in LATER, or now; nil for a slot the object does not
+;;; have there.
+(defun %slot-change (number object name later)
+  (let ((next (%next-class-change object later)))
+    (if next
+        (let* ((names (%wrapper-slot-names (third next)))
+               (at (position name names)))
+          (cond ((null at) nil)
+                ((eq (aref (fourth next) at) %slot-unbound-marker) (list :unset number name))
+                (t (list :set number name (%journal-value (aref (fourth next) at))))))
+        (cond ((not (slot-exists-p object name)) nil)
+              ((slot-boundp object name)
+               (list :set number name (%journal-value (slot-value object name))))
+              (t (list :unset number name))))))
 
 (defun %add-change (object number)
   (list* :add number (class-name (class-of object))
@@ -402,7 +489,9 @@
           (:add (%fill-added (cdr (assoc (second change) made)) (cdddr change)))
           (:remove (%forget-object store object))
           (:set (setf (slot-value object (third change)) (%journal-object (fourth change))))
-          (:unset (slot-makunbound object (third change))))))))
+          (:unset (slot-makunbound object (third change)))
+          (:class (apply #'change-class object (find-class (third change))
+                         (%journal-object (cdddr change)))))))))
 
 ;;; Fill the slots of OBJECT, made by replay, from SLOTS, an `:add`'s list.
 ;;; A slot the entry does not name is one the class gained after the object
@@ -453,11 +542,11 @@
                     (assoc (second change) added))
             (error "the journal adds object ~D twice" (second change)))
           (push (cons (second change) (%ensure-finalized class)) added))))
+    ;; Each object's class as the entry goes, since a `:class` changes it.
     (dolist (change (cddr entry) store)
       (let ((class (let ((object (gethash (second change) (store-objects store))))
-                     (if object
-                         (class-of object)
-                         (cdr (assoc (second change) added))))))
+                     (cond ((assoc (second change) added) (cdr (assoc (second change) added)))
+                           (object (class-of object))))))
         (unless class
           (error "the journal changes object ~D, which the store does not have" (second change)))
         (flet ((check-slot (name)
@@ -473,6 +562,12 @@
             (:set (check-slot (third change))
                   (%check-journal-value (fourth change) store added))
             (:unset (check-slot (third change)))
+            (:class (let ((new (and (symbolp (third change)) (find-class (third change) nil))))
+                      (unless (typep new 'stored-class)
+                        (error "the journal changes an object to ~S, which is not a stored class here"
+                               (third change)))
+                      (%check-journal-value (cdddr change) store added)
+                      (push (cons (second change) (%ensure-finalized new)) added)))
             (t (error "not a change: ~S" change))))))))
 
 (defun %check-journal-value (value store added)
