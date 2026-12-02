@@ -1,17 +1,18 @@
 # Tutorial: a Rolodex
 
-> *Phase 6's gate, not yet met.* This tutorial was written before the
+> *Phase 6's gate* (#270). This tutorial was written before the
 > environment existed, to find out what writing a small application with
-> lists and forms should feel like. Sections 1 to 4 run today as written.
-> Phase 6 builds what the rest stands on: tables, fields and their
-> validation, `accepting-values`, layout templates with named slots,
-> `:confirm`, and commands of more than one argument (#269); until then
-> those names are proposals. Three things in it belong to phase 8, the
-> environment proper: systems (*New System*, `define-system`, *Start
-> Application*), commits, and export. The decisions the tutorial led to are
-> in `docs/design.md`, *Platform, libraries and applications*, and the
-> Tower of Hanoi tutorial (`docs/tutorials/tower-of-hanoi.md`) introduces
-> viewers, drawing and commands more gently.
+> lists and forms should feel like, and it is now a test:
+> `scripts/smoke-wasm.mjs` types its code into the listener form by form
+> and checks each screen it describes, and a test of the browser's world
+> reloads it and finds the cards and the layout again. Three things in it
+> belong to phase 8, the environment proper: systems (*New System*,
+> `define-system`, *Start Application*), commits, and export. Until then,
+> type the program into the listener, and open the Rolodex with the two
+> forms at the end of section 8. The decisions the tutorial led to are in
+> `docs/design.md`, *Platform, libraries and applications*, and the Tower of
+> Hanoi tutorial (`docs/tutorials/tower-of-hanoi.md`) introduces viewers,
+> drawing and commands more gently.
 
 In this tutorial you will write a Rolodex, a card index of the people you
 know. It has a list of cards with a search bar, an *Edit* and a *Delete*
@@ -19,23 +20,25 @@ button on every row, a *New card* button above the list, and an editor with
 *Cancel* and *Save*. It takes about an hour. Along the way you will meet
 private data that is saved as you work, commands that take an object as
 their argument, forms whose fields check what you type, and a layout that
-gives an application a desktop of its own.
+gives an application a place of its own on the screen.
 
-## 1. A system and a package
+## 1. A package
 
-Start as for any program, from the command line:
-
-```
-New System rolodex
-```
-
-and give the new package its definition:
+A program of more than a few lines gets a system of its own to hold its
+packages, which you will be able to make with *New System rolodex* once
+systems arrive in phase 8. For now, type the package's definition into the
+listener, and then go into it:
 
 ```lisp
 (defpackage :rolodex
   (:use :common-lisp :quokka-ui :quokka-stores)
-  (:export #:card #:card-list))
+  (:export #:card #:card-list #:rolodex-layout))
+
+(in-package :rolodex)
 ```
+
+The listener's prompt changes to `ROLODEX>`, and every name you type from
+now on is read in the new package.
 
 `quokka-ui` is the platform: viewers, drawing, commands. `quokka-stores` is
 a library built on it, for keeping data safe. The two never call each
@@ -65,25 +68,31 @@ The cards themselves live in a **store**, a collection that knows how to
 keep its contents safe:
 
 ```lisp
-(defvar *cards* (make-store :private t :journalled t)
+(defvar *cards* (make-store :private t :journalled t :name '*cards*)
   "Every card in the Rolodex.")
 ```
 
 `:private t` makes it a private store, which an export writes as an empty
 one. `:journalled t` means that every change to it is written to the
 world's journal the moment it happens, so a card you add survives a crash a
-second later, long before the next snapshot. Try it in the listener:
+second later, long before the next snapshot. `:name` is only for people: the
+store's messages call it by that name, and since the variable is the name
+you will look for, it is the natural one to give. Try it in the listener:
 
 ```
 ROLODEX> (store-add *cards* (make-instance 'card :name "Ada Lovelace"
-                                                   :phone "020 7946 0018"))
+                                                 :phone "020 7946 0018"))
 #<CARD Ada Lovelace>
 ROLODEX> (store-add *cards* (make-instance 'card :name "John McCarthy"
-                                                   :phone "650 723 2273"))
+                                                 :phone "650 723 2273"))
 #<CARD John McCarthy>
 ROLODEX> (store-items *cards*)
 (#<CARD Ada Lovelace> #<CARD John McCarthy>)
 ```
+
+Each card is printed by the `print-object` method you wrote. (Once you have
+done section 5, the listener shows a card it returns as just its name, the
+way the Rolodex itself draws one; inside a list it is still printed.)
 
 ## 3. Change cards in a transaction
 
@@ -110,15 +119,27 @@ changing a card outside a transaction, as anyone would on their first day:
 
 ```
 ROLODEX> (setf (email (first (store-items *cards*))) "ada@lovelace.org")
-The card Ada Lovelace is in the journalled store *CARDS*,
+
+debugger invoked on a CHANGED-OUTSIDE-TRANSACTION in thread "listener form 33":
+#<CARD Ada Lovelace> is in the journalled store *CARDS*,
 and was changed outside a transaction.
-  1 · Make this change through the store
-  2 · Change it anyway, unjournalled
-  3 · Give up on this form
+
+Type HELP for debugger help.
+
+restarts (invokable by number or by name):
+  0: [JOURNAL-CHANGE     ] Make this change through the store
+  1: [CHANGE-UNJOURNALLED] Change it anyway, unjournalled
+  2: [ABORT              ] Return to the listener.
+  3: [ABORT              ] Terminate this thread.
+0] 0
+"ada@lovelace.org"
 ```
 
-Choosing 1 journals the change as a transaction of its own. The store
-library offers these restarts; the rule it enforces is its own, not the
+This is the debugger, which you met in the Tower of Hanoi tutorial; the
+thread's number and the frame it shows under the restarts will be different
+on your screen. Answering 0 journals the change as a transaction of its
+own, and the form finishes as if nothing had happened. The store library
+offers the first two restarts; the rule it enforces is its own, not the
 platform's, and a program using a different kind of store would meet
 different rules.
 
@@ -140,6 +161,11 @@ Searching is ordinary Lisp. `search` finds one sequence inside another, and
 its argument apart, cannot damage the store. An empty search text is found
 in every name, so `(matching-cards "")` is every card.
 
+```
+ROLODEX> (matching-cards "mc")
+(#<CARD John McCarthy>)
+```
+
 ## 5. The list
 
 The list is a viewer. Its only state of its own is the search text:
@@ -149,6 +175,9 @@ The list is a viewer. Its only state of its own is the search text:
   ((search-text :initform "" :accessor search-text))
   (:title "Rolodex")
   (:minimum-size 360 240))
+
+(define-presentation-method present (card (type card) stream view)
+  (write-string (name card) stream))
 
 (defmethod display-viewer ((v card-list) stream)
   (text-field stream (search-text v) :placeholder "Search names")
@@ -180,28 +209,45 @@ Three things in it are new.
    content; that is what `command-button` is for. Commands that belong to
    the whole tile go in its command bar.
 
-`present` draws the card's name as a presentation of the card, so you can
-right-click any name to inspect it.
+`present` draws a card as a **presentation**: what you see on the screen
+remembers the object it stands for, so you can right-click any name to
+inspect the card. How a card looks is up to the presentation method above
+it, which writes its name; without one, `present` would print the card with
+`print-object`, `#<CARD Ada Lovelace>` and all. The listener presents the
+values it shows the same way, which is why a card it returns from now on
+appears as just its name.
 
 ## 6. The commands of the list
 
 ```lisp
 (define-command (new-card :applies-to card-list
-                                 :label "New card" :bar t :keys (#\n)
-                                 :when (not (editing-p)))
+                          :label "New card" :bar t :keys (#\n)
+                          :when (not (editing-p)))
     (v)
   (open-editor nil))
 
 (define-command (edit-card :applies-to card-list :label "Edit"
-                                  :when (not (editing-p)))
+                           :when (not (editing-p)))
     (v (card 'card))
   (open-editor card))
 
 (define-command (delete-card :applies-to card-list :label "Delete"
-                                    :confirm (format nil "Delete ~A?" (name card)))
+                             :confirm (format nil "Delete ~A?" (name card)))
     (v (card 'card))
   (store-remove *cards* card))
 ```
+
+The first two answer with a warning:
+
+```
+WARNING: undefined function: OPEN-EDITOR
+NEW-CARD
+```
+
+`open-editor` is in section 8, and the listener tells you that you used a
+function it does not know yet, in case you mistyped its name. The command is
+defined all the same, and once `open-editor` exists the call finds it. SBCL
+says the same thing in the same situation, as a style warning.
 
 `new-card` has `:bar t`, so it sits in the tile's command bar above the
 list, beside the zoom and close decorations, and the key `n` runs it while
@@ -251,7 +297,7 @@ the draft away, and the card is as it was.
 (defmethod display-viewer ((e card-editor) stream)
   (accepting-values (stream)
     (text-field stream (getf (draft e) :name)  :label "Name"  :type 'name-text
-                :check #'name-free-p)
+                :check (lambda (name) (name-free-p name (edited-card e))))
     (text-field stream (getf (draft e) :phone) :label "Phone" :type 'phone-number)
     (text-field stream (getf (draft e) :email) :label "Email" :type 'email-address)
     (text-field stream (getf (draft e) :notes) :label "Notes" :type 'paragraph)))
@@ -272,6 +318,7 @@ a condition saying why:
 
 ```lisp
 (define-presentation-type name-text () :inherit-from 'string)
+
 (define-presentation-method parse-input ((type name-text) text)
   (let ((name (string-trim " " text)))
     (if (plusp (length name))
@@ -280,6 +327,7 @@ a condition saying why:
                :format-control "A card needs a name."))))
 
 (define-presentation-type email-address () :inherit-from 'string)
+
 (define-presentation-method parse-input ((type email-address) text)
   (if (or (string= text "") (find #\@ text))
       text
@@ -287,6 +335,7 @@ a condition saying why:
              :format-control "An email address has an @ in it.")))
 
 (define-presentation-type phone-number () :inherit-from 'string)
+
 (define-presentation-method parse-input ((type phone-number) text)
   (if (every (lambda (c) (or (digit-char-p c) (find c " +-()"))) text)
       text
@@ -301,18 +350,22 @@ are one step on purpose: a `date` field would return a date, not a string
 that looks like one.
 
 A rule that belongs to this program and not to the type goes in `:check`,
-a function of the parsed value. The Rolodex wants names to be unique, which
-only it can know:
+a function of the parsed value that answers true, or a string saying what
+is wrong. The Rolodex wants names to be unique, which only it can know:
 
 ```lisp
-(defun name-free-p (name)
-  (or (notany (lambda (card) (string-equal (name card) name))
+(defun name-free-p (name editing)
+  (or (notany (lambda (card)
+                (and (not (eq card editing)) (string-equal (name card) name)))
               (store-items *cards*))
       "There is already a card with that name."))
 ```
 
-(Editing Ada and leaving her name alone must not count as a clash; the
-full version skips the card being edited.)
+Editing Ada and leaving her name alone must not count as a clash, so
+`name-free-p` skips the card being edited, and the editor's `:check` is a
+small function that passes it along. The `display-viewer` you typed before
+it answered with `WARNING: undefined function: NAME-FREE-P`, for the same
+reason as `open-editor` did.
 
 Save and Cancel are the editor's commands, in its own command bar:
 
@@ -340,7 +393,7 @@ draft's keys are the card's initargs, which is why one `apply` serves both
 a new card and a changed one, and `store-update` makes the change one
 transaction.
 
-## 8. A desktop of its own
+## 8. A layout of its own
 
 Where does the editor open? Not on top of the list, and not in some tile
 Quokka picks: the Rolodex gets a layout of its own, with a slot for the list
@@ -355,10 +408,19 @@ and a slot for the editor.
   (open-viewer 'card-editor :card card :slot :detail))
 ```
 
-`:slot :detail` puts the editor in the slot of that name on the current
-desktop. Now tell the system which viewer it starts with and which layout
-it uses. The system's own definition is in the browser, at the top of the
-systems column; add two lines to it:
+`:slot :detail` puts the editor in the slot of that name on the surface.
+This is the last of the program, and `open-editor` is no longer undefined.
+Now open the layout, and the list in its main slot:
+
+```
+ROLODEX> (open-layout 'rolodex-layout)
+ROLODEX-LAYOUT
+ROLODEX> (open-viewer 'card-list :slot :main)
+#<CARD-LIST Rolodex>
+```
+
+In phase 8 a system will say which viewer it starts with and which layout
+it uses, in two lines of its definition,
 
 ```lisp
 (define-system :rolodex
@@ -367,18 +429,15 @@ systems column; add two lines to it:
   (:layout rolodex:rolodex-layout))
 ```
 
+and *Start Application rolodex* will give it a desktop of its own and do
+what the two forms do. Until there are desktops, the layout opens beside
+the tile that has the focus, the listener's.
+
 ## 9. Using it
 
-```
-Start Application rolodex
-```
-
-Quokka opens a new desktop called *rolodex*, with the list on the left and
-an empty slot on the right that says *Nothing open*.
-
-![The Rolodex on its own desktop: the list on the left, an empty slot on the right](../../book/src/mockups/png/12-rolodex-tutorial-1.png)
-
-*The two slots of rolodex-layout. New card is in the command bar; Edit and Delete are on each row.*
+The list is on the left of the layout, with both cards, *New card* in its
+command bar and *Edit* and *Delete* on each row. The slot on the right is
+titled *Detail* and says *Nothing open*.
 
 Type `mc` in the search bar and only John McCarthy is left. Click *Edit* on
 his row and the editor opens on the right. While it is open, New card and
@@ -395,32 +454,73 @@ Save stop applying.
 
 *The field shows the report of the condition that parse-input signalled.*
 
-Fix it and press Return. Click *New card* above the list, or press `n`, and
-the editor opens empty. Click *Delete* on a row, and the Rolodex asks first.
+Fix it, say to `650 723 2274`, and press Return: the card is saved, the
+list shows the new number, and the slot is empty again. Click *New card*
+above the list, or press `n`, and the editor opens empty; *Cancel*, or
+Escape, closes it. Clear the search bar, click *Delete* on Ada's row, and
+the Rolodex asks *Delete Ada Lovelace?*
+over the list, with *Delete* and *Cancel*; the question is delete-card's
+`:confirm`. Answer *Delete*, and she is gone.
 
-![A question over the list: Delete Niklaus Wirth?](../../book/src/mockups/png/12-rolodex-tutorial-4.png)
-
-*The text comes from delete-card's :confirm.*
-
-The desktop is one of your desktops now. Switch back to the one with the
-listener, and the Rolodex is still there, with its search text and its open
-editor, when you come back. Close the tab and open the world tomorrow, and
-it is still there too, with every card you added.
+Reload the page, or close the tab and open the world tomorrow, and the
+Rolodex is there again beside the listener, with every card you added and
+without the one you deleted.
 
 ## 10. Changing it while it runs
 
-Add a birthday. Add a slot to `card`:
+Add a birthday. First keep hold of a card, to see what happens to it:
 
-```lisp
-(birthday :initarg :birthday :initform "" :accessor birthday)
+```
+ROLODEX> (defvar *john* (first (store-items *cards*)))
+*JOHN*
 ```
 
-press Cmd-Enter, and add one line to the editor's form and one to its
-draft. Every card you already have is the same object as before, with a new
-slot; CLOS updates instances when their class changes. The list and the
-open editor redraw, and no card was lost.
+Then define `card` again with one more slot, and give the editor's draft
+and its form a line each for it:
+
+```lisp
+(defclass card (private-object)
+  ((name  :initarg :name  :accessor name)
+   (phone :initarg :phone :initform "" :accessor phone)
+   (email :initarg :email :initform "" :accessor email)
+   (notes :initarg :notes :initform "" :accessor notes)
+   (birthday :initarg :birthday :initform "" :accessor birthday))
+  (:metaclass stored-class))
+
+(defmethod initialize-instance :after ((e card-editor) &key)
+  (let ((card (edited-card e)))
+    (setf (draft e)
+          (if card
+              (list :name (name card) :phone (phone card)
+                    :email (email card) :notes (notes card)
+                    :birthday (birthday card))
+              (list :name "" :phone "" :email "" :notes "" :birthday "")))))
+
+(defmethod display-viewer ((e card-editor) stream)
+  (accepting-values (stream)
+    (text-field stream (getf (draft e) :name)  :label "Name"  :type 'name-text
+                :check (lambda (name) (name-free-p name (edited-card e))))
+    (text-field stream (getf (draft e) :phone) :label "Phone" :type 'phone-number)
+    (text-field stream (getf (draft e) :email) :label "Email" :type 'email-address)
+    (text-field stream (getf (draft e) :birthday) :label "Birthday")
+    (text-field stream (getf (draft e) :notes) :label "Notes" :type 'paragraph)))
+```
+
+Every card you already have is the same object as before, with a new slot;
+CLOS updates an instance when its class changes, the first time the
+instance is touched:
+
+```
+ROLODEX> (list (eq *john* (first (store-items *cards*))) (birthday *john*) (phone *john*))
+(T "" "650 723 2274")
+```
+
+Click *Edit* on John's row, and the editor has a *Birthday* field between
+Email and Notes. No card was lost, and nothing was restarted.
 
 ## 11. Keeping it, and giving it away
+
+*This section is phase 8's: there are no commits and no export yet.*
 
 Commit when you are happy, with a message such as *Rolodex, first version*.
 To give the Rolodex to someone, export it:

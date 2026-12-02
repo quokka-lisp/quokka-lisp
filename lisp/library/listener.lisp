@@ -644,11 +644,30 @@
 ;;; in a thread, as the listener ran it. True if it ran as it did the first
 ;;; time; nil if it asked the host for something the journal does not hold
 ;;; next, and was given up there.
+;;;
+;;; The process replaying is the main process, which is the command loop,
+;;; and a form may call into the command loop and wait (`open-viewer`,
+;;; `open-layout`, `call-in-command-loop`). Waiting in `join-thread` while
+;;; the form waited for it was a deadlock, which ended the replay of the
+;;; first such form and left the next to run before the first had done its
+;;; work. So the main process runs what the form posts, as the command loop
+;;; does, until the form has finished; it reads no events, which are not
+;;; replayed (#219), and draws nothing, since the surface is shown after
+;;; replay.
 (defun %replay-listener-form (text before answers)
   (let* ((package (or (and before (find-package before)) (find-package "COMMON-LISP-USER")))
          (result (list :given-up))
-         (thread (make-thread (lambda () (setf (car result) (%replay-form text package answers)))
+         (finished (vector nil))
+         (thread (make-thread (lambda ()
+                                (unwind-protect
+                                     (setf (car result) (%replay-form text package answers))
+                                  (setf (svref finished 0) t)
+                                  (%process-wake %posted-thunks)))
                               :name "replaying a listener form")))
+    (do () ((svref finished 0))
+      (%wait-until (lambda () (or (svref finished 0) (svref %posted-thunks 0)))
+                   :on %posted-thunks)
+      (dolist (thunk (%take-posted)) (%run-command thunk)))
     (join-thread thread :default nil)
     (eq (car result) :done)))
 

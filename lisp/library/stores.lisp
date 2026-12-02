@@ -86,8 +86,14 @@
 
 ;;; A store's name for a message: the name it was given (`make-store
 ;;; :name`), or a description.
+;;; The store as a sentence names it: "the journalled store *CARDS*" when
+;;; it was given a name, "a journalled store" when not (#270: the second
+;;; once read "in the journalled store a journalled store").
 (defun %store-label (store)
-  (or (store-name store) "a journalled store"))
+  (let ((kind (if (store-journalled store) "journalled store" "store")))
+    (if (store-name store)
+        (format nil "the ~A ~A" kind (store-name store))
+        (format nil "a ~A" kind))))
 
 ;;; ------------------------------------------------------------------------
 ;;; Transactions
@@ -252,7 +258,7 @@
   ((store :initarg :store :reader changed-store)
    (object :initarg :object :reader changed-object))
   (:report (lambda (condition stream)
-             (format stream "~A is in the journalled store ~A,~%and was changed outside a transaction."
+             (format stream "~A is in ~A,~%and was changed outside a transaction."
                      (changed-object condition) (%store-label (changed-store condition))))))
 
 ;;; A write to a slot, and unbinding one, are the two changes a slot sees,

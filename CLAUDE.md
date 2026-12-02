@@ -286,8 +286,13 @@ find out why** (dumps in `target/fixpoint/`).
   never by sending the whole text.
 - Help while you type finds a name with `find-symbol`, **never `intern`**.
 - **A new readtable mutator must set `%readtable-changes`.**
-- `scripts/smoke-wasm.mjs` types `tests/tutorials/tower-of-hanoi.lisp` split
-  at blank lines: one blank line between forms there, none inside one.
+- `scripts/smoke-wasm.mjs` types `tests/tutorials/tower-of-hanoi.lisp` and
+  `tests/tutorials/rolodex.lisp` split at blank lines: one blank line
+  between forms there, none inside one.
+- **A replayed listener form runs while the main process waits for it and
+  runs only what the form posts** (`%replay-listener-form`): a form that
+  waits for the command loop (`open-layout`, `call-in-command-loop`) was a
+  deadlock under `join-thread` (#270).
 
 ### Tests and baselines
 

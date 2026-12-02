@@ -238,7 +238,7 @@ it was in. ([6](part-1-substrate/06-cheneys-algorithm.md))
 **Declaration.** Information about a program written at the start of a body, `(declare ...)`: that a variable is unused, holds a fixnum, or should be fast. An implementation may ignore every kind except `special`, which makes a variable dynamic for one binding or one region of code. ([50](part-6-self-hosting/50-first-gaps.md))
 
 <a id="deadlock"></a>
-**Deadlock.** Every process waiting for another, so that none will ever go on. Quokka's scheduler finds one when the last process that could run parks and nobody waits on the host, and signals `thread-deadlock` in the main thread. ([101](part-13-presentations/101-waiting-that-parks.md))
+**Deadlock.** Every process waiting for another, so that none will ever go on. Quokka's scheduler finds one when the last process that could run parks and nobody waits on the host, and signals `thread-deadlock` in the main thread. ([101](part-13-presentations/101-waiting-that-parks.md), [126](part-14-tables/126-the-rolodex-as-a-test.md))
 
 <a id="debugger"></a>
 **Debugger.** The program that takes over when an error is not handled: it shows the condition, the restarts and the stack, and lets the person evaluate forms where the error happened, choose a restart, return from a frame, or redefine a function and [retry its frame](#retrying-a-frame). Quokka's terminal debugger answers like SBCL's, with a `0]` prompt. ([89](part-10-frames/89-the-debugger.md))

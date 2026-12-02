@@ -2668,3 +2668,49 @@ fn files_reach_the_image_host_and_the_page() {
         "{missing}"
     );
 }
+
+// ---- the Rolodex tutorial, phase 6's gate (#297) -----------------------------
+
+/// The Rolodex survives a reload: its program, its cards and its layout come
+/// back by replaying the listener's forms, and a card deleted with the list's
+/// button stays deleted, since the command's transaction is in the data
+/// journal. `scripts/smoke-wasm.mjs` types the tutorial and checks each
+/// screen; this is the reload the browser does.
+#[test]
+fn the_rolodex_survives_a_reload() {
+    let (mut q, first) = listener();
+    let program = include_str!("../../../../tests/tutorials/rolodex.lisp");
+    let forms: Vec<&str> = program
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|f| !f.is_empty() && !f.starts_with(';'))
+        .collect();
+    let shown = type_forms(&mut q, &first, &forms);
+    let shown = type_forms(
+        &mut q,
+        &shown,
+        &[
+            "(store-add *cards* (make-instance 'card :name \"Ada Lovelace\" :phone \"020 7946 0018\"))",
+            "(store-add *cards* (make-instance 'card :name \"John McCarthy\" :phone \"650 723 2273\"))",
+            "(open-layout 'rolodex-layout)",
+        ],
+    );
+    // The layout took the focus; the listener's input is found by its shape.
+    let opened = at_listener(&mut q, &shown, "(open-viewer 'card-list :slot :main)");
+    let delete = node_id(&opened, "BUTTON", " (:LABEL \"Delete\" :ENABLED T").expect("Delete");
+    let asked = click(&mut q, delete);
+    assert!(asked.contains("\"Delete Ada Lovelace?\""), "{asked}");
+    let yes = node_id(&asked, "BUTTON", " (:LABEL \"Delete\" :ENABLED T").expect("yes");
+    let deleted = click(&mut q, yes);
+    assert!(!deleted.contains("\"Ada Lovelace\""), "{deleted}");
+
+    let (_, again) = reopen(&mut q);
+    assert!(again.contains("(:TITLE T) \"Rolodex\")"), "{again}");
+    assert!(again.contains("(:TITLE T) \"Detail\")"), "{again}");
+    assert!(again.contains("\"John McCarthy\""), "{again}");
+    assert!(again.contains("\"650 723 2273\""), "{again}");
+    assert!(
+        !again.contains("\"020 7946 0018\""),
+        "Ada stays deleted: {again}"
+    );
+}

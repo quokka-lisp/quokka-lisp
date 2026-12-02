@@ -70,7 +70,8 @@ SBCL: seventeen on Quokka interpreted, compiled and under WebAssembly,
 fifty-five more of tier 1 compiled only, and all seventy-two again in a world
 that has rebuilt itself. Phase 3's gate is a test that types a session at the
 real `quokka` program, phase 4's drives the page in Node and in a headless
-Chrome, and phase 5's types the Hanoi tutorial into the listener. Everything
+Chrome, phase 5's types the Hanoi tutorial into the listener, and phase 6's
+the Rolodex tutorial. Everything
 above the primitive table is Lisp.
 
 ## What does not exist yet
@@ -88,13 +89,44 @@ No single-floats or complex numbers, no pretty printer and no pathnames:
 files are on the image host only, named by strings, and only of
 characters.
 
-Tables, fields and forms over stores are phase 6, with the Rolodex as its
-gate. Images, sound and a frame clock for games are phase 7, and systems,
+Images, sound and a frame clock for games are phase 7, and systems,
 the system browser, history, export and file sync, the environment you would
 do daily work in, are phase 8 ([`docs/design.md`](docs/design.md),
 *Roadmap*). Speed is measured but not yet where we want it: a key at the
 Tower of Hanoi puzzle takes about 14 ms in the browser against a target of 4
 ([#169](https://github.com/quokka-lisp/quokka-lisp/issues/169)).
+
+## Phase 6: a Rolodex, with tables, fields and stores
+
+Phase 6, *tables, fields and stores*
+([#297](https://github.com/quokka-lisp/quokka-lisp/issues/297)), ends at the
+gate the roadmap set it: the Rolodex tutorial in
+[`docs/tutorials/rolodex.md`](docs/tutorials/rolodex.md) runs as written,
+minus systems and export, and survives a reload. You type a card class, a
+store and two viewers into the listener, open a layout beside it, and use
+the Rolodex: a search bar that narrows a table of cards as you type, *Edit*
+and *Delete* on every row, an editor whose fields refuse a phone number with
+a letter in it and whose *Save* does not apply until they are right, and a
+question before a card is deleted. Redefine the card class with a birthday,
+and every card is the same object with a new slot. Reload the tab, and the
+cards and the layout are there again.
+
+That needed, in this order:
+- stores that can be trusted across a reload, and every listener form
+  journalled with the host's answers to it and replayed;
+- events as objects, handled by methods on their class, and every part of
+  the screen reached from the keyboard;
+- tables whose columns the page sizes, fields bound to places and checked
+  by their presentation types, and forms of them;
+- commands that take an object after their viewer, and ask first;
+- layouts of named slots, `store-undo`, and files kept in the world.
+
+The gate is a test: `scripts/smoke-wasm.mjs` types the tutorial into the
+listener and checks every screen it describes, and a test of the browser's
+world reloads it ([#270](https://github.com/quokka-lisp/quokka-lisp/issues/270)).
+The reload test found that a replayed form which opened a layout waited for
+the command loop while the command loop waited for it; the main process now
+runs what a replayed form posts.
 
 ## Phase 5: a tutorial that runs as written
 

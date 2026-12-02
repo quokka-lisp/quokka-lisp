@@ -170,6 +170,7 @@
 - [Slots](part-14-tables/123-slots.md)
 - [Undo](part-14-tables/124-undo.md)
 - [Files](part-14-tables/125-files.md)
+- [The Rolodex as a test](part-14-tables/126-the-rolodex-as-a-test.md)
 
 # Looking ahead
 

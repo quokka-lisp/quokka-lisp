@@ -577,6 +577,8 @@
   (do () ((let ((old (svref %posted-thunks 0)))
             (eq old (%compare-and-swap-svref %posted-thunks 0 old (cons thunk old))))))
   (%post-event)
+  ;; Replay waits on the queue itself (`%replay-listener-form`).
+  (%process-wake %posted-thunks)
   nil)
 
 ;;; Run THUNK in the command loop and answer its values: at once in the

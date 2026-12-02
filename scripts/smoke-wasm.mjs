@@ -335,3 +335,212 @@ if (!screen5.dump(tileNode()).startsWith("== Tower of Hanoi · move 8 of 15 ==")
 }
 console.log(screen5.dump());
 console.log("the Tower of Hanoi tutorial ran as written, sections 1 to 8");
+
+// The Rolodex tutorial, phase 6's gate (#297): its code typed into the
+// listener form by form, and each thing section 9 says the screen does,
+// checked on the screen as text. Systems and export are phase 8's; the
+// package is made at the listener, and the layout and the list are opened
+// by the two forms section 8 ends with.
+const rolodex = new Quokka(new Uint8Array(readFileSync(new URL("world.qi", www))));
+const screen6 = new Model();
+const settle6 = () => {
+  let slices = 0;
+  while (rolodex.run(20000)) {
+    if (++slices > 100000) throw new Error("the environment did not settle");
+  }
+  screen6.applyText(rolodex.take_messages());
+};
+const failRolodex = (what, shown) => {
+  console.error(`the Rolodex tutorial: ${what}\n${shown}`);
+  process.exit(1);
+};
+const editors6 = () => [...screen6.nodes.values()].filter((n) => n.kind === "editor");
+// The listener's input: the last editor in the listener's tile, which is
+// the debugger's prompt while it is open. The Rolodex's fields are editors
+// too, in tiles of their own.
+const inside6 = (outer, node) => { for (let n = node; n; n = n.parent) if (n === outer) return true; return false; };
+const input6 = () => editors6().filter((n) => inside6(tile6("Listener"), n)).at(-1);
+const commandLine6 = () => editors6().find((n) => same(n.props.keys, ["Enter", "Escape"]));
+const type6 = (id, text, key = "Enter") => {
+  screen6.nodes.get(id).props.text = text;
+  rolodex.post_event(editEvent(id, text, text.length, text.length));
+  if (key) {
+    rolodex.post_event(print([kw("key"), kw("target"), id, kw("key"), key, kw("code"), key,
+                              kw("modifiers"), [], kw("start"), text.length, kw("end"), text.length]));
+  }
+  settle6();
+};
+const enter6 = (text) => type6(input6().id, text);
+// What the listener showed for TEXT: everything after its prompt and form,
+// up to the next prompt.
+const answer6 = (text) => {
+  enter6(text);
+  const shown = screen6.dump();
+  // After whichever prompt: `ROLODEX> ` or the debugger's `0] `.
+  const form = `> [${text}]\n`.replace(/^> /, text === "0" ? "] " : "> ");
+  const at = shown.lastIndexOf(form);
+  if (at < 0) return null;
+  const rest = shown.slice(at + form.length);
+  const next = rest.search(/^(ROLODEX|\d+)\] |^ROLODEX> /m);
+  return (next < 0 ? rest : rest.slice(0, next)).trimEnd();
+};
+const tile6 = (title) => [...screen6.nodes.values()].find((n) => n.kind === "tile"
+  && screen6.dump(n).startsWith(`== ${title}`));
+const button6 = (within, label) => {
+  const find = (n) => n.kind === "button" && n.props.label === label ? n
+    : n.children.map(find).find(Boolean);
+  return find(within);
+};
+const click6 = (node) => {
+  rolodex.post_event(print([kw("click"), kw("target"), node.id]));
+  settle6();
+};
+
+rolodex.start("%RUN-ENVIRONMENT");
+settle6();
+const rolodexProgram = readFileSync(new URL("../tests/tutorials/rolodex.lisp", import.meta.url), "utf8")
+  .split(/\n\s*\n/).map((form) => form.trim()).filter((form) => form && !form.startsWith(";"));
+for (const form of rolodexProgram) enter6(form);
+// The program goes in without an error, and the only warnings are the
+// three the tutorial explains: functions used before they are defined.
+const warnings6 = screen6.dump().split("\n").filter((line) => line.startsWith("WARNING"));
+if (screen6.dump().includes("debugger invoked")
+    || !same(warnings6, ["WARNING: undefined function: OPEN-EDITOR", "WARNING: undefined function: OPEN-EDITOR",
+                         "WARNING: undefined function: NAME-FREE-P"])) {
+  failRolodex("the program should go in with only the three warnings the tutorial explains", screen6.dump());
+}
+const check6 = (text, wanted) => {
+  const got = answer6(text);
+  if (got !== wanted) failRolodex(`${text} should have answered ${wanted}, not ${got}`, screen6.dump());
+};
+const want6 = (title, wanted, what) => {
+  const got = tile6(title) ? screen6.dump(tile6(title)) : null;
+  if (got !== wanted) failRolodex(`${what}: the tile ${title} should read\n${wanted}`, got ?? screen6.dump());
+};
+// Sections 2 to 4 at the listener. A card is shown by its type's `present`
+// method as a value, and by `print-object` inside a list.
+check6(`(store-add *cards* (make-instance 'card :name "Ada Lovelace"
+                                   :phone "020 7946 0018"))`, "Ada Lovelace");
+check6(`(store-add *cards* (make-instance 'card :name "John McCarthy"
+                                   :phone "650 723 2273"))`, "John McCarthy");
+check6("(store-items *cards*)", "(#<CARD Ada Lovelace> #<CARD John McCarthy>)");
+check6(`(with-transaction (*cards*)
+  (setf (email (first (store-items *cards*))) "ada@example.org"))`, '"ada@example.org"');
+const outside6 = answer6(`(setf (email (first (store-items *cards*))) "ada@lovelace.org")`);
+if (!outside6.includes("#<CARD Ada Lovelace> is in the journalled store *CARDS*,\nand was changed outside a transaction.")
+    || !outside6.includes("0: [JOURNAL-CHANGE     ] Make this change through the store")
+    || !outside6.includes("1: [CHANGE-UNJOURNALLED] Change it anyway, unjournalled")) {
+  failRolodex("a write outside a transaction should offer the store's two restarts", outside6);
+}
+check6("0", '"ada@lovelace.org"');
+check6(`(matching-cards "mc")`, "(#<CARD John McCarthy>)");
+// Section 8 ends by opening the layout beside the listener and the list in
+// its main slot.
+check6("(open-layout 'rolodex-layout)", "ROLODEX-LAYOUT");
+check6("(open-viewer 'card-list :slot :main)", "#<CARD-LIST Rolodex>");
+const fields6 = (title) => editors6().filter((n) => inside6(tile6(title), n));
+const press6 = (id, key) => {
+  rolodex.post_event(print([kw("key"), kw("target"), id, kw("key"), key, kw("code"), key,
+                            kw("modifiers"), [], kw("start"), 0, kw("end"), 0]));
+  settle6();
+};
+// Section 9: the list on the left and an empty slot on the right.
+want6("Rolodex", `== Rolodex == {New card} {Zoom} {Split} {Close}
+[]
+| Ada Lovelace | 020 7946 0018 | {Edit}{Delete} |
+| John McCarthy | 650 723 2273 | {Edit}{Delete} |
+`, "the list should open with both cards");
+want6("Detail", "== Detail == {Zoom} {Split} {-Close-}\nNothing open", "the editor's slot should be empty");
+// Searching narrows the list as you type.
+type6(fields6("Rolodex")[0].id, "mc", null);
+want6("Rolodex", `== Rolodex == {New card} {Zoom} {Split} {Close}
+[mc]
+| John McCarthy | 650 723 2273 | {Edit}{Delete} |
+`, "mc should leave only John McCarthy");
+// Edit opens the editor on the right; New card and Edit stop applying.
+click6(button6(tile6("Rolodex"), "Edit"));
+want6("Rolodex", `== Rolodex == {-New card-} {Zoom} {Split} {Close}
+[mc]
+| John McCarthy | 650 723 2273 | {-Edit-}{Delete} |
+`, "with a card open, New card and Edit should not apply");
+want6("Edit John McCarthy", `== Edit John McCarthy == {Save} {Cancel} {Zoom} {Split} {Close}
+| Name | [John McCarthy] |
+| Phone | [650 723 2273] |
+| Email | [] |
+| Notes | [] |
+`, "the editor should open on his card");
+// A letter in the phone number: the field complains, Save stops applying.
+const phone6 = () => fields6("Edit John McCarthy")[1];
+type6(phone6().id, "650 723 227x", null);
+want6("Edit John McCarthy", `== Edit John McCarthy == {-Save-} {Cancel} {Zoom} {Split} {Close}
+| Name | [John McCarthy] |
+| Phone | [650 723 227x]!A phone number is digits, spaces and + - ( ). |
+| Email | [] |
+| Notes | [] |
+`, "a letter in the phone number should be refused");
+// Fixed, and Return saves: the list shows the new number, the slot is empty.
+type6(phone6().id, "650 723 2274", "Enter");
+want6("Rolodex", `== Rolodex == {New card} {Zoom} {Split} {Close}
+[mc]
+| John McCarthy | 650 723 2274 | {Edit}{Delete} |
+`, "Return should save the card");
+want6("Detail", "== Detail == {Zoom} {Split} {-Close-}\nNothing open", "a saved card's editor should close");
+// n opens an empty editor; Cancel closes it.
+type6(fields6("Rolodex")[0].id, "", null);
+press6(tile6("Rolodex").id, "n");
+want6("New card", `== New card == {Save} {Cancel} {Zoom} {Split} {Close}
+| Name | [] |
+| Phone | [] |
+| Email | [] |
+| Notes | [] |
+`, "n should open the editor on a new card");
+click6(button6(tile6("New card"), "Cancel"));
+// Delete asks first, with the command's :confirm text.
+click6(button6(tile6("Rolodex"), "Delete"));
+if (!screen6.dump(tile6("Rolodex")).includes("?? Delete Ada Lovelace? {Delete} {Cancel}")) {
+  failRolodex("Delete should ask first", screen6.dump(tile6("Rolodex")));
+}
+click6([...screen6.nodes.values()].find((n) => n.kind === "button" && n.props.label === "Delete"
+  && n.parent && n.parent.kind === "dialog"));
+want6("Rolodex", `== Rolodex == {New card} {Zoom} {Split} {Close}
+[]
+| John McCarthy | 650 723 2274 | {Edit}{Delete} |
+`, "the card should be gone once the question is answered");
+// Section 10: a slot added while the Rolodex runs. Every card is the same
+// object with a new slot, and the editor shows the new field.
+check6("(defvar *john* (first (store-items *cards*)))", "*JOHN*");
+enter6(`(defclass card (private-object)
+  ((name  :initarg :name  :accessor name)
+   (phone :initarg :phone :initform "" :accessor phone)
+   (email :initarg :email :initform "" :accessor email)
+   (notes :initarg :notes :initform "" :accessor notes)
+   (birthday :initarg :birthday :initform "" :accessor birthday))
+  (:metaclass stored-class))`);
+enter6(`(defmethod initialize-instance :after ((e card-editor) &key)
+  (let ((card (edited-card e)))
+    (setf (draft e)
+          (if card
+              (list :name (name card) :phone (phone card)
+                    :email (email card) :notes (notes card)
+                    :birthday (birthday card))
+              (list :name "" :phone "" :email "" :notes "" :birthday "")))))`);
+enter6(`(defmethod display-viewer ((e card-editor) stream)
+  (accepting-values (stream)
+    (text-field stream (getf (draft e) :name)  :label "Name"  :type 'name-text
+                :check (lambda (name) (name-free-p name (edited-card e))))
+    (text-field stream (getf (draft e) :phone) :label "Phone" :type 'phone-number)
+    (text-field stream (getf (draft e) :email) :label "Email" :type 'email-address)
+    (text-field stream (getf (draft e) :birthday) :label "Birthday")
+    (text-field stream (getf (draft e) :notes) :label "Notes" :type 'paragraph)))`);
+check6("(list (eq *john* (first (store-items *cards*))) (birthday *john*) (phone *john*))",
+       '(T "" "650 723 2274")');
+click6(button6(tile6("Rolodex"), "Edit"));
+want6("Edit John McCarthy", `== Edit John McCarthy == {Save} {Cancel} {Zoom} {Split} {Close}
+| Name | [John McCarthy] |
+| Phone | [650 723 2274] |
+| Email | [] |
+| Birthday | [] |
+| Notes | [] |
+`, "the editor should show the new field");
+console.log(screen6.dump());
+console.log("the Rolodex tutorial ran as written, sections 2 to 10");

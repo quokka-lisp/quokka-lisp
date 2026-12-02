@@ -41,11 +41,15 @@ removes records; another process posts it a function to run:
   (do () ((let ((old (svref %posted-thunks 0)))
             (eq old (%compare-and-swap-svref %posted-thunks 0 old (cons thunk old))))))
   (%post-event)
+  ;; Replay waits on the queue itself (`%replay-listener-form`).
+  (%process-wake %posted-thunks)
   nil)
 ```
 
 The queue is a list in a one-element vector, changed only by the atomic
-compare-and-swap, so two processes posting at once lose nothing.
+compare-and-swap, so two processes posting at once lose nothing. The last
+wake is for the one time the main process waits for posts without waiting
+for events, while a reload replays the listener's forms (chapter 126).
 `call-in-command-loop` posts and parks until the thunk has run, for a caller
 that needs its values.
 

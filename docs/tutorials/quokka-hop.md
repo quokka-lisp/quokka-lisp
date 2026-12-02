@@ -1,14 +1,18 @@
 # Tutorial: Quokka Hop, a platform game
 
-> *An imagined tutorial.* Quokka's environment is designed but not built
-> (`docs/design.md`, *Environment and UI*). This tutorial pretends it
-> exists, to find out what writing a small game would feel like. Every name
-> from `quokka-ui`, `quokka-sound` and `quokka-stores` below is a proposal;
-> the decisions it led to are in `docs/design.md`, *Games: frames, keys,
-> sound and images*, and *Sound*.
-> The Tower of Hanoi tutorial introduces viewers, drawing and commands, and
-> the Rolodex tutorial introduces stores; read them first. The Common Lisp
-> is real.
+> *Phase 7's gate, not yet met.* This tutorial was written before the
+> environment existed, to find out what writing a small game should feel
+> like. Part of what it uses is built: viewers drawn every frame
+> (`:display-time :every-frame`, `viewer-tick`), key events as objects given
+> to `viewer-input`, the drawing functions, and inks with a light and a dark
+> version (`define-ink`). Phase 7 builds the rest: `key-name`, key-up when a
+> tile loses the focus, all of `quokka-sound`, `viewer-running-changed`, and
+> images; until then those names are proposals. Systems and export belong to
+> phase 8, and editing a slot of the running game in the inspector to no
+> phase yet. The decisions the tutorial led to are in `docs/design.md`,
+> *Games: frames, keys, sound and images*, and *Sound*. The Tower of Hanoi
+> tutorial introduces viewers, drawing and commands, and the Rolodex
+> tutorial introduces stores; read them first. The Common Lisp is real.
 
 In this tutorial you will write *Quokka Hop*, a small platform game. A
 quokka runs and jumps along a sunny island, collects gum leaves, keeps away
@@ -401,6 +405,19 @@ score is drawn after it, where it stays put:
     (draw-quokka (quokka s)))
   (draw-text* (format nil "Leaves ~D   ~,1F s" (leaves s) (float (clock s)))
               8 14 :ink +ink+))
+```
+
+The ground is the level's solid tiles, one rectangle each:
+
+```lisp
+(defun draw-ground (s)
+  (let ((solid (solid s)))
+    (dotimes (ty (array-dimension solid 0))
+      (dotimes (tx (array-dimension solid 1))
+        (when (aref solid ty tx)
+          (draw-rectangle* (* tx +tile+) (* ty +tile+)
+                           (* (1+ tx) +tile+) (* (1+ ty) +tile+)
+                           :ink +ground+))))))
 ```
 
 A different `draw-thing` method for each kind, chosen by an `eql`

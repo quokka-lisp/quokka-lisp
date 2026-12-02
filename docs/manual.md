@@ -313,7 +313,9 @@ bundle in Node, has a world answer, and drives the environment through the
 renderer's model, comparing its text dump of the screen; it walks the Tower
 of Hanoi tutorial in order (phase 5's gate, #210), typing
 `tests/tutorials/tower-of-hanoi.lisp` form by form (keep a blank line
-between forms there) and checking each screen the tutorial describes; and
+between forms there) and checking each screen the tutorial describes, and
+then the Rolodex tutorial the same way (phase 6's gate, #270), from
+`tests/tutorials/rolodex.lisp`; and
 `scripts/smoke-browser.sh` opens both pages in a headless Chrome and looks
 for the answer in each. A browser keeps old copies of the page's scripts;
 `python3 -m http.server` sends no caching headers, so reload without the

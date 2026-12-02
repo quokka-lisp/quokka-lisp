@@ -385,6 +385,7 @@ Each chapter answers one question.
 | 123 | [Slots](part-14-tables/123-slots.md) | How does a program name the places on the screen its viewers open into, without teaching the tree of tiles anything new? |
 | 124 | [Undo](part-14-tables/124-undo.md) | How does a store take back its last change, and keep that ability across a reload without writing old values into its journal? |
 | 125 | [Files](part-14-tables/125-files.md) | Where does a file go in a world that may live in a browser tab, and what does closing a stream that failed half way leave behind? |
+| 126 | [The Rolodex as a test](part-14-tables/126-the-rolodex-as-a-test.md) | What did the Rolodex tutorial claim that was not true, and why could a reload not open its viewer? |
 | — | [The environment, on paper](looking-ahead/the-environment-on-paper.md) | What will a person see and use once phases 4 to 6 are built, and what changes when a program is a live database of definitions instead of a pile of files? |
 
 Chapters 3 and 4 come before 5 and 6 because of the contracts-first rule: 3
@@ -445,7 +446,7 @@ Still to come, and deliberately so:
   and what it let the tests find, chapter 107 a screen that keeps turning
   while a form runs, chapter 108 which of two matching records survives, and
   chapter 109 presentations, commands and the inspector, chapter 110
-  themes as Lisp objects, chapter 111 the first round of speed work, chapter 112 the slot protocol, chapter 113 journalled stores, chapter 114 a world that keeps itself, chapter 115 the system's own source in the world, chapter 116 help while you type, chapter 117 the third round of speed work, and chapter 118 phase 5's gate, the Tower of Hanoi tutorial run as a test. Part XIV is phase 6, tables, fields and stores, and opens with chapter 119, events as objects that a viewer handles by methods, and the keyboard alone; chapter 120 adds tables, laid out by the page, chapter 121 fields bound to places, checked by their presentation types, and chapter 122 commands of more than one argument, a question asked before a command runs, and objects drawn by their type, chapter 123 layouts of named slots, chapter 124 undo, and chapter 125 files kept in the world.
+  themes as Lisp objects, chapter 111 the first round of speed work, chapter 112 the slot protocol, chapter 113 journalled stores, chapter 114 a world that keeps itself, chapter 115 the system's own source in the world, chapter 116 help while you type, chapter 117 the third round of speed work, and chapter 118 phase 5's gate, the Tower of Hanoi tutorial run as a test. Part XIV is phase 6, tables, fields and stores, and opens with chapter 119, events as objects that a viewer handles by methods, and the keyboard alone; chapter 120 adds tables, laid out by the page, chapter 121 fields bound to places, checked by their presentation types, and chapter 122 commands of more than one argument, a question asked before a command runs, and objects drawn by their type, chapter 123 layouts of named slots, chapter 124 undo, chapter 125 files kept in the world, and chapter 126 phase 6's gate, the Rolodex tutorial run as a test.
   Still to come are the
   rest of the condition system, `loop` and the rest, in phases 3 to 5.
 - **Bytecode**, which is two things. A **bytecode VM** in Rust that executes a

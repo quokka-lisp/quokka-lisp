@@ -114,7 +114,10 @@ next checkpoint (`docs/design.md` gives the reasoning).
 
 Replay runs each form in a thread of its own, with its output thrown away,
 since the listener shows what the journal holds and not a second copy.
-Three things can keep a form from being run again. It may not have finished
+While the form runs, the main process runs what the form posts to the
+command loop, and nothing else: a form that opens a viewer waits for the
+command loop to place it, and the main process is the command loop.
+Chapter 126 tells how we found that out. Three things can keep a form from being run again. It may not have finished
 the first time, because Stop ended it, in which case its effects were
 partial and repeating them would be a guess. Its replay may have diverged.
 Or its replay may not end. The first two are shown in the listener as they
