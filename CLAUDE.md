@@ -1614,9 +1614,15 @@ REPL flag, a file list or a test name, change the manual in the same commit.
 `./scripts/check.sh` runs everything CI runs **and the two heavy runs CI
 leaves to it**: the whole suite under GC torture and again under wasmtime.
 Use it before every commit — it is the only thing that honours rule 2 now.
-It takes about five minutes with wasmtime installed, so run it in the
+It takes about fifteen minutes with wasmtime installed, so run it in the
 background. GC torture and the tests under wasmtime run side by side, each
-into a log under `target/check/` that is shown when both are done. The tests under wasmtime go through `scripts/wasi-test-runner.sh`,
+into logs under `target/check/` shown when all are done; under torture each
+test binary runs in a cargo of its own (`torture--lib.log`,
+`torture--test-differential.log`, ...). **Under torture the cold build slices
+at 50,000 steps** (`BOOT_SLICE` in `boot.rs`, as `SLICE` in
+`differential.rs`): torture collects and verifies the heap at every slice's
+end, and at 2,000 one build took 25 minutes, the check about 100 (2 Dec 2026).
+A torture run that grows by minutes is a slice size, or a heap, that grew. The tests under wasmtime go through `scripts/wasi-test-runner.sh`,
 which deals them out to a wasmtime per core: WASI has no threads, and in one
 process that step alone was six minutes.
 

@@ -292,6 +292,23 @@ pub fn install_compiler(heap: &mut quokka_vm::heap::Heap) -> Result<(), BootErro
 /// a browser console.
 const BOOT_BUDGET: u64 = 10_000_000;
 
+/// How many steps the cold build runs before the heap may collect.
+///
+/// Two thousand, as a host would give, except under GC torture, which
+/// collects and verifies the whole heap at the end of every slice. The
+/// build has grown with the library to several hundred million steps, and
+/// since the system's definitions keep their text (#151) the heap it
+/// collects is over five megabytes; at two thousand a slice one torture
+/// build took about 25 minutes, and the check made four of them. Fifty
+/// thousand is still thousands of collections at arbitrary points, which is
+/// what torture is for; the rebuild tests chose the same for the same reason
+/// (`SLICE` in `tests/differential.rs`).
+const BOOT_SLICE: u64 = if quokka_vm::heap::TORTURE {
+    50_000
+} else {
+    2_000
+};
+
 /// Something went wrong before the system was usable.
 ///
 /// A value rather than a panic, like [`ReadError`], and for the same reason —
@@ -365,7 +382,7 @@ pub fn install(heap: &mut quokka_vm::heap::Heap) -> Result<(), BootError> {
 fn load(heap: &mut quokka_vm::heap::Heap, source: &str) -> Result<(), BootError> {
     let mut form_number = 0usize;
     let mut failure = None;
-    let read = crate::eval::eval_forms(heap, source, BOOT_BUDGET, 2_000, |_mc, result| {
+    let read = crate::eval::eval_forms(heap, source, BOOT_BUDGET, BOOT_SLICE, |_mc, result| {
         form_number += 1;
         match result {
             Ok(_) => true,
@@ -604,7 +621,7 @@ where
         // Sliced either way, so the collector runs *during* a form as well as
         // between them. Compiling allocates far more than evaluating does,
         // and #32 is what happens when it cannot — see [`crate::eval`].
-        let outcome = match crate::eval::eval_sliced(heap, BOOT_BUDGET, 2_000) {
+        let outcome = match crate::eval::eval_sliced(heap, BOOT_BUDGET, BOOT_SLICE) {
             Err(error) => Err(error),
             Ok(()) if !compiling => Ok(Handled::Evaluated),
             // The verifier is the point. "It compiled" only means the
@@ -738,7 +755,7 @@ pub fn build_image(heap: &mut quokka_vm::heap::Heap) -> Result<Built, BootError>
             mc.set_register(Register::Value, mc.car(list));
             mc.set_slot(built, symbol::VALUE, mc.cdr(list));
         });
-        quokka_vm::vm::run_sliced(heap, BOOT_BUDGET, 2_000, &mut host)
+        quokka_vm::vm::run_sliced(heap, BOOT_BUDGET, BOOT_SLICE, &mut host)
             .map_err(|error| BootError::Eval { form, error })?;
     }
 
@@ -751,7 +768,7 @@ pub fn build_image(heap: &mut quokka_vm::heap::Heap) -> Result<Built, BootError>
             heap,
             source,
             BOOT_BUDGET,
-            2_000,
+            BOOT_SLICE,
             &mut host,
             |_mc, outcome| {
                 form += 1;
@@ -827,7 +844,7 @@ pub fn build_image(heap: &mut quokka_vm::heap::Heap) -> Result<Built, BootError>
         heap,
         "(progn (%record-system-definitions %system-sources) (setq %system-sources nil))",
         BOOT_BUDGET * 20,
-        2_000,
+        BOOT_SLICE,
         &mut host,
         |_mc, outcome| match outcome {
             Ok(_) => true,

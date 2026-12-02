@@ -13,7 +13,7 @@ usage: check.sh [all|code|book]
   book   the book and prose checks only; needs no toolchain, takes a moment
 
 Prose is written and reviewed far more often than the VM changes under it,
-and the code half takes about five minutes, so the two halves can be run
+and the code half takes about fifteen minutes, so the two halves can be run
 apart. CI runs the book half and the quick part of the code half; the two
 heavy runs, GC torture and the tests under wasmtime, are this script's.
 EOF
@@ -112,8 +112,22 @@ code_checks() {
 
   logs=target/check
   mkdir -p "$logs"
-  "${torture[@]}" > "$logs/torture.log" 2>&1 &
-  torture_pid=$!
+  rm -f "$logs"/torture*.log
+  # Each test binary under torture side by side, not one after another as
+  # a single `cargo test` runs them: most of them build a world before their
+  # first test can start, and those builds do not depend on each other.
+  # Cargo lets go of the build directory once everything is built, so the
+  # runs do not wait for one another.
+  torture_parts=(--lib --doc)
+  for test_file in crates/quokka-bootstrap/tests/*.rs; do
+    torture_parts+=("--test $(basename "$test_file" .rs)")
+  done
+  torture_pids=()
+  for part in "${torture_parts[@]}"; do
+    # shellcheck disable=SC2086 # a part is a flag and maybe its argument
+    "${torture[@]}" $part > "$logs/torture${part// /-}.log" 2>&1 &
+    torture_pids+=($!)
+  done
   wasi_pid=""
   if [ "${#wasi[@]}" -gt 0 ]; then
     # Through a runner that deals the tests out to a wasmtime per core: WASI
@@ -128,9 +142,13 @@ code_checks() {
   # failure would end the script before the second was looked at — so both
   # are collected, both logs shown, and then the script fails if either did.
   failed=0
-  wait "$torture_pid" || failed=1
+  for pid in "${torture_pids[@]}"; do
+    wait "$pid" || failed=1
+  done
   say "GC torture (collect at every mutation, then verify)"
-  cat "$logs/torture.log"
+  for part in "${torture_parts[@]}"; do
+    cat "$logs/torture${part// /-}.log"
+  done
 
   say "wasm32-wasip1 (tests)"
   if [ -n "$wasi_pid" ]; then

@@ -403,10 +403,12 @@ this script on your machine, and to the "Run workflow" button on GitHub.
 ./scripts/check.sh
 ```
 
-Run this before every commit. With Rust already built it takes about five
-minutes when `wasmtime` is installed, so it is worth running in a second
-terminal. The last two steps, GC torture and the suite under WebAssembly, run
-side by side and print their output one after the other when both are done;
+Run this before every commit. With Rust already built it takes about
+fifteen minutes when `wasmtime` is installed, so it is worth running in a
+second terminal. The last two steps, GC torture and the suite under
+WebAssembly, run side by side, each test binary under torture in a process of
+its own (most of them build a world first, which no thread of theirs can
+share), and print their output one after the other when all are done;
 if either fails the script says so at the end and exits 1. It runs:
 1. the book's structure;
 2. formatting and clippy;
