@@ -4,10 +4,12 @@ Quokka is a modern Lisp-machine-style environment: a small Rust VM running a Com
 
 ## Where we are
 
-Phases 0 to 5 are complete; each gate is a standing test. **Phase 6 · Tables,
-fields and stores is next** (tracking issue #297). Its gate: *the Rolodex
-tutorial (`docs/tutorials/rolodex.md`) runs as written, minus systems and
-export, and survives a reload.*
+Phases 0 to 6 are complete; each gate is a standing test. Phase 6's gate
+was met on 3 Dec 2026: the Rolodex tutorial runs as written and survives a
+reload (`scripts/smoke-wasm.mjs`, `the_rolodex_survives_a_reload`). **Phase
+7 · Frames, keys, images and sound is next** (no tracking issue yet). Its
+gate: *Quokka Hop (`docs/tutorials/quokka-hop.md`) at 60 frames a second*;
+the tutorial's header says what of it is built.
 
 | Phase | Gate | Tracking |
 | --- | --- | --- |
@@ -17,24 +19,19 @@ export, and survives a reload.*
 | 3 · Conditions and processes | a function fixed from inside its error and its frame retried | #123 |
 | 4 · Renderer and live text | edit and evaluate a form in the browser | #134 |
 | 5 · Presentations and commands | the Tower of Hanoi tutorial runs as written; a reload keeps the listener | #199 |
-| 6 · Tables, fields and stores | the Rolodex tutorial | #297 |
+| 6 · Tables, fields and stores | the Rolodex tutorial runs as written and survives a reload | #297 |
 | 7 · Frames, keys, images and sound | Quokka Hop at 60 frames a second | |
 | 8 · The environment | daily work on the system happens inside the system | |
 
 **The review after phase 5 is #211** (2 Dec 2026; 85 issues, #212 to #296).
 Its thirteen decisions were taken the same day and are recorded on their
-issues and in the design documents; most are **decided and not built**, so
-read the issue before working near one:
+issues and in the design documents. Phase 6 built #269 (layout slots),
+#257 (files on the image host), #219 and #220 (every listener form
+journalled with the host's answers and replayed), #253 (a person's
+definition of a system name refused), #242 (events as objects) and #241
+(the keyboard alone). These are **decided and not built**, so read the
+issue before working near one:
 
-- #269 layout slots come to phase 6, for one desktop; #257 files on the image
-  host in phase 6, and a browser world reaches the real disk only by upload
-  and download commands.
-- #219, #220 every form the listener finishes is journalled with the host's
-  answers and replayed; events are not. #253 a person's defining form that
-  names a `COMMON-LISP` symbol signals with a `continue` restart.
-- #242 events become objects and `viewer-input` is specialised on the event's
-  class; the page is told what to send from the methods. #241 the keyboard
-  alone, before fields.
 - #247 the collector frees a cell index when its symbol dies; #249 Stop only
   asks, and only the main process runs while winding down; #250 the heap's
   reserve comes back as soon as it fits; #265 a background thread's error
@@ -43,7 +40,7 @@ read the issue before working near one:
   told inside it.
 
 Two numbers that are asserted in tests and change with the library: a warm
-rebuild reports `(:FORMS 3283 :REPLACED 2321)` (`differential.rs`), and the
+rebuild reports `(:FORMS 3288 :REPLACED 2323)` (`differential.rs`), and the
 image format is 12.
 
 **Where the history is.** This file holds what is standing. How each step
@@ -72,6 +69,11 @@ Each of these was learned by breaking it. They are worded as they hold now;
   build (rule 5). **Tier 1 and 2 are the library, `lisp/library/`, compiled
   only**: listed in `boot::LIBRARY`, loaded by `build_image` after pass 2,
   never seen by the interpreter.
+- **A person's defining form that names a `COMMON-LISP` symbol, or one
+  external in a `QUOKKA-` package, is refused** with a `package-error` and a
+  `continue` restart (`%check-system-name` in `eval`, #253). Only a form
+  `eval` is given is checked, and only while `%recording-definitions`: the
+  cold build compiles without `eval` and the rebuild binds it to nil.
 - **`%library-files` in `rebuild.lisp` must match `boot::LIBRARY`** (a test
   checks).
 - **Rust only where it must be.** The default for every feature is Lisp. A
@@ -302,8 +304,9 @@ find out why** (dumps in `target/fixpoint/`).
   `tests/differential.rs`; its baseline comes from SBCL: `sbcl --script
   scripts/oracle.lisp tests/lisp/NAME.lisp > tests/lisp/NAME.expected`. The
   SBCL is pinned in `scripts/sbcl.pin`.
-- **A differential test prints the condition type**, so a form that errs
-  must signal the type SBCL does. Warnings and the "thread ended" line are in
+- **A differential test prints the condition type**, the most specific of
+  the CLHS types it is of (the oracle's list, `%reported-condition-types`),
+  so a form that errs must signal the type SBCL does. Warnings and the "thread ended" line are in
   `ERRORS`, not the output. A float file binds
   `*read-default-float-format*` to `double-float` first. A file binds no
   `COMMON-LISP` symbol as a variable. A test that runs on both uses `(:use

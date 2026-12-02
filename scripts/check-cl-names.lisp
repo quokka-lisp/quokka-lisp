@@ -2,8 +2,9 @@
 ;;;;
 ;;;; Binding or redefining an external symbol of the COMMON-LISP package is
 ;;;; undefined behaviour — CLHS 11.1.2.1.2 — and SBCL enforces it with a
-;;;; package lock. Quokka has no packages and allows it, so the two disagree
-;;;; for a reason that is the test's fault.
+;;;; package lock. Quokka refuses only a top-level defining form (#253) and
+;;;; allows a binding, so the two disagree for a reason that is the test's
+;;;; fault.
 ;;;;
 ;;;; tests/lisp/README.md says so, and the rule has been broken twice: once
 ;;;; with CAR, which looks like a Common Lisp symbol, and once with LOG, which
@@ -99,9 +100,15 @@ meant to detect."
                 (first o) (second o)))
       t)))
 
+;;; The file whose subject is the lock itself: each definition of a
+;;; COMMON-LISP name in it is refused by both, and that refusal is what it
+;;; compares (#253).
+(defvar *about-the-lock* '("package-locks"))
+
 (let ((bad nil))
   (dolist (path (directory "tests/lisp/*.lisp"))
-    (when (check-file path) (setf bad t)))
+    (unless (member (pathname-name path) *about-the-lock* :test #'string=)
+      (when (check-file path) (setf bad t))))
   (unless bad
     (format t "names: no COMMON-LISP symbols bound in any test file~%"))
   (sb-ext:exit :code (if bad 1 0)))

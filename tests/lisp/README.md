@@ -83,12 +83,13 @@ These kinds of form would disagree for reasons that are nobody's fault:
   the wrong reason and would be testing an accident rather than a rule.
 - **Binding or redefining a `COMMON-LISP` symbol.** A specific and non-obvious
   case of the above. `(flet ((car (x) ...)) ...)` is undefined behaviour under
-  CLHS 11.1.2.1.2, and SBCL enforces it with a package lock. Quokka has no
-  package locks and allows it, so the two disagree for a reason that is the
-  test's fault. Use a name of your own; this file caught it the hard way.
-  `scripts/check-cl-names.lisp` refuses such a file. The one exception is a
-  `let` of a standard special variable, such as `*package*` or `*print-base*`,
-  which the standard expects programs to bind.
+  CLHS 11.1.2.1.2, and SBCL enforces it with a package lock. Quokka refuses
+  only a top-level defining form (#253) and allows a binding, so the two
+  disagree for a reason that is the test's fault. Use a name of your own;
+  this file caught it the hard way. `scripts/check-cl-names.lisp` refuses
+  such a file. The exceptions are a `let` of a standard special variable,
+  such as `*package*` or `*print-base*`, which the standard expects programs
+  to bind, and `package-locks.lisp`, whose subject is the refusal.
 
 - **Modifying a literal.** `(setf (aref "abc" 0) #\z)` is undefined under
   CLHS 3.7.1. Quokka makes source literals read-only and signals a

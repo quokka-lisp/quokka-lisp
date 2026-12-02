@@ -162,6 +162,7 @@ tier1_cases! {
     standard_io_syntax => "standard-io-syntax",
     compile => "compile",
     package_system => "package-system",
+    package_locks => "package-locks",
     arrays => "arrays",
     small_functions => "small-functions",
     bit_fields => "bit-fields",
@@ -425,7 +426,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 3283 :REPLACED 2321)".into())],
+        [Outcome::Value("(:FORMS 3288 :REPLACED 2323)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -556,7 +557,8 @@ fn definitions_keep_their_source() {
 (defun nl-b () 2)\")) \
          (list (quokka::definition-text (quokka::find-definition 'nl-a)) \
                (quokka::definition-text (quokka::find-definition 'nl-b))) \
-         (load (make-string-input-stream \"(defun 1- (number) (- number 1)) ; mine\")) \
+         (handler-bind ((package-error #'continue)) \
+           (load (make-string-input-stream \"(defun 1- (number) (- number 1)) ; mine\"))) \
          (mapcar #'quokka::definition-text \
                  (quokka::definition-versions (quokka::find-definition '1-)))",
     );
@@ -1984,7 +1986,9 @@ fn the_fixpoint_notices_a_change() {
     );
     eval_source(
         &mut heap,
-        "(defun abs (n) (if (minusp n) (- 0 n) n))",
+        // Continued, as a person who means it does (#253).
+        "(handler-bind ((package-error #'continue)) \
+           (eval '(defun abs (n) (if (minusp n) (- 0 n) n))))",
         BUDGET,
         SLICE,
         &mut host,
@@ -2490,6 +2494,21 @@ fn a_read_that_cannot_advance_ends_the_input() {
     assert_eq!(
         out, "!! reader-error\n=> 3\n",
         "a reader error that took its character goes on"
+    );
+}
+
+/// A name external in one of Quokka's own packages is the system's as a
+/// `COMMON-LISP` name is (#253); an internal one is not.
+/// `tests/lisp/package-locks.lisp` has the rest, against SBCL.
+#[test]
+fn the_system_names_include_quokkas_own() {
+    let out = run_compiled(
+        "(defmacro quokka-ui:updating-output (x) x) \
+         (defun quokka::%a-name-no-one-exports () 1)",
+    );
+    assert_eq!(
+        out, "!! package-error\n=> QUOKKA::%A-NAME-NO-ONE-EXPORTS\n",
+        "{out}"
     );
 }
 

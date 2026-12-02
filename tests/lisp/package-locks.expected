@@ -1,0 +1,24 @@
+!! package-error
+=> 3
+!! package-error
+=> NIL
+!! package-error
+!! package-error
+!! package-error
+!! package-error
+!! package-error
+=> 1
+!! package-error
+!! package-error
+!! package-error
+!! package-error
+!! package-error
+=> ("COMMON-LISP" T)
+=> (3 2 1)
+=> MY-LENGTH
+=> 3
+=> T
+!! package-error
+=> (1 2)
+=> ED
+=> (:MINE "notes")

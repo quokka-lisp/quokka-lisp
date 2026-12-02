@@ -135,6 +135,14 @@ landing before the world had read the Enter left the form running; Stop now
 throws away the input the world has not read, as a terminal does
 ([#298](https://github.com/quokka-lisp/quokka-lisp/issues/298)).
 
+A person's `(defun length ...)` no longer ends the world. A defining form
+that names a `COMMON-LISP` symbol, or one external in a `QUOKKA-` package,
+is refused with a `package-error` and a `continue` restart that defines it
+anyway, as SBCL's package lock refuses it
+([#253](https://github.com/quokka-lisp/quokka-lisp/issues/253)). A
+differential test now reports a condition of a type of its own as the
+standard type it belongs to, as the SBCL oracle does.
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

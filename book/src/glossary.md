@@ -782,9 +782,13 @@ Rust local, because of rule 4. ([25](part-3-compiling/25-a-machine-made-of-instr
 
 <a id="package"></a>
 **Package.** Common Lisp's namespace for symbols: a symbol table plus rules
-about which names are visible where. Quokka does not have them — tier 1, phase
-2 — but symbols do carry a *home namespace*, with two possible values, because
-[keywords](#keyword) cannot be represented without one. ([8](part-2-reading-and-running/08-text-becomes-structure.md))
+about which names are visible where. Before phase 2 a symbol carried only a
+*home namespace*, with two possible values, because [keywords](#keyword)
+cannot be represented without one; Quokka's packages are Lisp objects in the
+library since then. ([8](part-2-reading-and-running/08-text-becomes-structure.md), [36](part-6-self-hosting/36-whose-symbol-is-it.md), [54](part-6-self-hosting/54-packages-that-disagree.md))
+
+<a id="package-lock"></a>
+**Package lock.** A guard that refuses changes to a package's symbols, such as defining `length` again. SBCL locks the standard packages; Quokka refuses only a person's defining form that names a `COMMON-LISP` symbol, or one external in a `QUOKKA-` package, with a `package-error` and a `continue` restart that defines it anyway. ([54](part-6-self-hosting/54-packages-that-disagree.md))
 
 <a id="package-prefix"></a>
 **Package prefix.** The `pkg:` or `pkg::` before a symbol's name, saying which package it comes from: one colon for an external symbol, two for an internal one. The printer writes one only when the reader would not find the symbol without it. ([36](part-6-self-hosting/36-whose-symbol-is-it.md), [39](part-6-self-hosting/39-printing-in-lisp.md))

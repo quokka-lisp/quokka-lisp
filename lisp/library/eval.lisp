@@ -100,6 +100,70 @@
           (unless (%variable-known-p (cdr entry))
             (warn 'warning "undefined variable" (cdr entry)))))))
 
+;;; ------------------------------------------------------------------------
+;;; Names the system is made of (#253)
+;;;
+;;; `(defun length (l) ...)`, typed at the listener as the first exercise of
+;;; many a Lisp book, replaced the `length` the whole system calls: every
+;;; later form failed, the world could not be mended from inside, and the
+;;; listener's journal replayed the definition into every reload. SBCL
+;;; refuses such a form with a package lock, a `package-error` with a
+;;; `continue` restart that defines the name anyway. Quokka has no package
+;;; locks (`docs/design.md`); it has this check, made where a person's
+;;; defining form is evaluated: in `eval` when it records definitions, so
+;;; never while the world builds or rebuilds itself. Full locks, which
+;;; guard every way of changing a package and not only the defining forms,
+;;; and a warning alone, which lets the damage happen, were the other two
+;;; options.
+;;;
+;;; A name is the system's when its home is COMMON-LISP, or when it is
+;;; external in one of Quokka's own packages (QUOKKA-UI, QUOKKA-STORES...).
+;;; Only what the definition would replace is refused: a method is not,
+;;; since a method on `print-object` for one's own class is what that
+;;; generic function is for, and a variable is not, as the decision has it.
+(define-condition symbol-package-locked-error (package-error)
+  ((symbol :initarg :symbol :reader package-locked-error-symbol)
+   (kind :initarg :kind :initform :function :reader %locked-error-kind))
+  (:report (lambda (condition stream)
+             (let ((symbol (package-locked-error-symbol condition)))
+               (format stream "~S belongs to the system, in the package ~A: defining it as a ~A would change it for everything that uses it.~%Choose Continue to define it anyway."
+                       symbol (package-name (package-error-package condition))
+                       (substitute #\Space #\- (string-downcase (symbol-name (%locked-error-kind condition)))))))))
+
+;;; The kinds of definition that replace what a name is (`%definition-kinds`).
+(defvar %locked-kinds
+  '(:function :generic-function :macro :type :class :structure :condition
+    :constant :compiler-macro :setf-expander :symbol-macro))
+
+(defun %system-symbol-p (symbol)
+  (let ((home (symbol-package symbol)))
+    (and home
+         (let ((name (package-name home)))
+           (or (string= name "COMMON-LISP")
+               (and (> (length name) 7)
+                    (string= name "QUOKKA-" :end1 7)
+                    (eq (nth-value 1 (find-symbol (symbol-name symbol) home)) :external)))))))
+
+;;; Signal if FORM defines a name the system is made of. The `continue`
+;;; restart returns, and the form is evaluated as it was written.
+(defun %check-system-name (form)
+  (multiple-value-bind (kind name) (%definition-key form)
+    (when (member kind %locked-kinds)
+      (let ((symbol (if (and (consp name) (eq (car name) 'setf) (consp (cdr name)))
+                        (cadr name)
+                        name)))
+        ;; `defgeneric` refuses a special operator and a name that has a
+        ;; function already itself, with SBCL's `program-error`, before any
+        ;; lock; of a generic function that exists, it changes no name.
+        (when (and (symbolp symbol) (%system-symbol-p symbol)
+                   (not (and (eq kind :generic-function)
+                             (or (fboundp symbol) (%special-operator-p symbol)))))
+          (restart-case (error 'symbol-package-locked-error
+                               :package (symbol-package symbol) :symbol symbol :kind kind)
+            (continue ()
+              :report "Define it anyway."
+              nil)))))))
+
 (defun eval (form)
   (let ((place %definition-place) (source %definition-source)
         ;; Around a defining form the compiler is asked what it refers to
@@ -108,6 +172,7 @@
                         (cons nil (cons nil nil))
                         nil))
         (outer %references))
+    (when references (%check-system-name form))
     (setq %references references)
     (unwind-protect
          (multiple-value-prog1
@@ -171,6 +236,7 @@
 (defun %eval-part (form context)
   (if (and %recording-definitions (null %references) (%definition-key form))
       (let ((references (cons nil (cons nil nil))))
+        (%check-system-name form)
         (setq %references references)
         (unwind-protect
              (multiple-value-prog1 (%eval-in form context)
@@ -488,10 +554,26 @@
             (list :error "Aborted." "ERROR"))))))
 
 ;;; A condition's type as text, for a host that wants to say which kind of
-;;; error a form ended in (#103).
+;;; error a form ended in (#103): the most specific of the types CLHS names
+;;; that the condition is of, as `scripts/oracle.lisp` reports SBCL's, so
+;;; that a condition of a type of its own, a `symbol-package-locked-error`
+;;; or a `file-does-not-exist`, is told as the standard type it belongs to
+;;; (#253). The list is the oracle's, most specific first; a condition of
+;;; none of them is told by its own name, which the host reports as `error`.
+(defvar %reported-condition-types
+  '(division-by-zero floating-point-overflow floating-point-underflow
+    floating-point-inexact floating-point-invalid-operation unbound-slot
+    unbound-variable undefined-function end-of-file reader-error
+    print-not-readable arithmetic-error cell-error control-error file-error
+    package-error parse-error program-error stream-error type-error))
+
 (defun %condition-type-name (condition)
   (let ((type (%condition-type-of condition)))
-    (if (symbolp type) (symbol-name type) "ERROR")))
+    (if (symbolp type)
+        (symbol-name (or (find-if (lambda (standard) (typep condition standard))
+                                  %reported-condition-types)
+                         type))
+        "ERROR")))
 
 ;;; Does TEXT end outside every form? A terminal REPL asks before it
 ;;; evaluates a line, and reads another line when the answer is no (#119).

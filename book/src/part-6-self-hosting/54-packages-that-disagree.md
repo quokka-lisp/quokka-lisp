@@ -8,9 +8,11 @@
 > biggest group of gaps left. This chapter adds the rest of chapter 11 of the
 > standard: what happens when two symbols of one name meet, how a package
 > says in advance which one wins, how a package is deleted or renamed, and
-> how a program walks the symbols in one.
+> how a program walks the symbols in one, and, from phase 6, how the
+> system keeps a person from redefining the names it is made of.
 
-*Status: done, issue #66. Step S of phase 2.*
+*Status: done, issue #66. Step S of phase 2; the lock on the system's
+names is issue #253, phase 6.*
 
 ## The missing operators
 
@@ -113,8 +115,10 @@ Each symbol whose home it was loses its home, and from then on prints with
 `#:`, like a symbol that was never interned. The standard lets an
 implementation do this and does not require it. We refuse to delete
 `COMMON-LISP`, `KEYWORD` and `QUOKKA`, the packages the system itself lives
-in; SBCL refuses the first two through a package lock, a mechanism Quokka
-does not have.
+in; SBCL refuses the first two through a package lock. Quokka has only the
+small part of a lock described at the end of this chapter, which guards the
+system's names against being defined again and not its packages against
+being deleted.
 
 ## How do you walk the symbols in a package?
 
@@ -196,14 +200,106 @@ none failing. Most of the 44 package tests that still fail make strings with
 `make-array` and `:fill-pointer` or `:element-type`, which Quokka's vectors
 do not have yet.
 
+## A lock on the system's names
+
+Most Lisp books begin with a few functions you write yourself: your own
+`length`, your own `last`, your own `reverse`. Typed into Quokka as the
+books write them, the first one ended the world. This is what the review
+after phase 5 found (#253):
+
+```lisp
+(defun length (l) (if (null l) 0 (+ 1 (length (cdr l)))))
+(+ 1 1)   ; a type-error: CDR wants a list
+```
+
+`length` is not only the reader's function. The library calls it, the
+compiler calls it, the listener calls it to draw what you typed, and from
+the moment the new definition was in place all of them called the one you
+wrote, which takes only lists. Every later form failed, including the form
+that would have put the old `length` back, so the world could not be
+mended from inside. In the browser it was worse: the listener journals
+every form it finishes (chapter 114), and a reload replayed the
+definition.
+
+SBCL refuses the same form. Each of its packages can be *locked*, and the
+standard ones are; defining, or even binding, a symbol that belongs to a
+locked package signals an error of type `package-error`, with a `continue`
+restart for someone who really means it. We had three ways to go. Full
+package locks as SBCL has them, a lock on each package and a check
+wherever a package could change, including the compiler, would have been
+the complete answer and a large one. A warning alone would have printed a
+line and left the world broken. We chose the third, the small core of a
+lock: a person's defining form that names one of the system's symbols is
+refused, and the `continue` restart defines it anyway.
+
+A symbol is the system's when its home package is `COMMON-LISP`, or when
+it is external in one of Quokka's own packages, such as `QUOKKA-UI`. The
+forms checked are the ones that replace what a name means: `defun`,
+`defmacro`, `defgeneric`, `deftype`, `defclass`, `defstruct`,
+`define-condition`, `defconstant`, and the forms that define a compiler
+macro, a `setf` expander or a symbol macro. A method is not refused,
+because adding a method to `print-object` for your own class is what that
+generic function is for.
+
+The check is a function that `eval` calls before it evaluates a defining
+form, and only while `eval` is recording a person's definitions
+(chapter 84):
+
+```lisp
+(defun %check-system-name (form)
+  (multiple-value-bind (kind name) (%definition-key form)
+    (when (member kind %locked-kinds)
+      (let ((symbol (if (and (consp name) (eq (car name) 'setf) (consp (cdr name)))
+                        (cadr name)
+                        name)))
+        (when (and (symbolp symbol) (%system-symbol-p symbol)
+                   (not (and (eq kind :generic-function)
+                             (or (fboundp symbol) (%special-operator-p symbol)))))
+          (restart-case (error 'symbol-package-locked-error
+                               :package (symbol-package symbol) :symbol symbol :kind kind)
+            (continue ()
+              :report "Define it anyway."
+              nil)))))))
+```
+
+The exception for `defgeneric` is SBCL's order of checks. `defgeneric`
+already refuses, with a `program-error`, a name that is a special operator
+or that has an ordinary function, and SBCL says that before it looks at the
+lock; and `defgeneric` of a generic function that exists, such as
+`print-object`, gives no name a new meaning, so SBCL lets it through.
+
+Putting the check in `eval` keeps it away from everything else. The cold build
+compiles the library without `eval`, and the warm rebuild, which defines
+`length` too, evaluates its files with recording turned off, so neither
+meets the check, and the compiler is not changed, so the fixpoint, our
+check that the compiler compiles itself into the same code generation
+after generation (chapter 42), is not touched. The condition's name is
+SBCL's, `symbol-package-locked-error`, so a program that handles one
+handles the other.
+
+A reload does not ask the person again. In the browser the debugger takes
+its answers from the listener as lines, and the listener journals the lines
+a form read with the form (chapter 114), so replaying the form gives the
+debugger the answer it was given the first time.
+
+What the small core leaves open is anything that is not a defining form:
+`(setf (symbol-function 'length) ...)` still replaces `length` without a
+word, as do a `defun` inside a function body and a program's own macro that
+expands into a `defun` without a `progn`. These are deliberate acts more
+than slips, and full locks could be built on this later. The check also
+makes true what `subtypep` (chapter 72) assumes when it remembers an
+answer for good: that a type specifier made only of `COMMON-LISP` symbols
+can never change its meaning, since `(deftype cdr () 'integer)` is now
+refused (#264).
+
 ## What is still missing?
 
-Several things are still missing. A conflict should offer restarts, which
-need tier 2's conditions. There are no package locks, and no nicknames local
-to a package, an extension SBCL and others share but the standard does not
-have. A `package-error` does not yet say which package
-it is about in a way a program can ask, because `package-error-package`
-needs conditions with slots, also tier 2.
+Less is missing than when this chapter was first written. A conflict now
+offers SBCL's restarts (#204), and `package-error-package` answers since
+conditions became objects with slots (chapter 79). There are no full
+package locks, only the check on defining forms above, and no nicknames
+local to a package, an extension SBCL and others share but the standard
+does not have.
 
 ---
 

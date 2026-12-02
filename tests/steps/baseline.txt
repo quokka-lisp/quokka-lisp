@@ -42,6 +42,6 @@ record-accessor 27
 draw-rectangle 3403
 redisplay-picture 102262
 redisplay-frame 5736
-redisplay-100-rows 3265692
-redisplay-100-button-rows 4819188
-redisplay-100-updating-rows 582920
+redisplay-100-rows 3265693
+redisplay-100-button-rows 4819189
+redisplay-100-updating-rows 582921
