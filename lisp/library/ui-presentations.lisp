@@ -179,6 +179,117 @@
        (add-record (stream-container target) record)
        (setf (%stream-current target) nil)))))
 
+;;; ------------------------------------------------------------------------
+;;; Output drawn again only when it changed (#299)
+;;;
+;;; A viewer is drawn again in full after every event, and reconciliation
+;;; then finds what changed (`ui-viewers.lisp`). Drawing a hundred rows to
+;;; find that one changed is most of what a key at such a list costs. CLIM's
+;;; answer is `updating-output`: the program names a piece of its output
+;;; (`:unique-id`) and says what it depends on (`:cache-value`). When the
+;;; next drawing comes to the same piece with a cache value that passes
+;;; `:cache-test` against last time's, the body is not run, and the record
+;;; it drew last time is put back as it is. Reconciliation finds the very
+;;; record it has and leaves it alone, so the page is told nothing about it.
+;;;
+;;; As in CLIM, a unique id is looked for among the pieces drawn directly
+;;; inside the same `updating-output` (or at the top of the viewer), it is
+;;; compared with `:id-test` (`eql`), and without one the pieces are
+;;; numbered in the order they are drawn. Without a cache value the body is
+;;; always run. The cache value is the program's promise: what the body
+;;; shows depends on nothing else. A button whose command applies only some
+;;; of the time, or a field, inside the piece is part of what it shows.
+;;; Outside a viewer's drawing, and inside a picture, the body is simply
+;;; run. CLIM's `:fixed-output`, `:all-new`, `:parent-cache` and
+;;; `:record-type` are accepted and ignored.
+
+(defclass updating-output-record (container-record)
+  ((cache-value :initarg :cache-value)
+   ;; Whether there is one: without, the body is run every time.
+   (cached :initarg :cached)
+   ;; The `updating-output` records drawn directly inside it, the fields,
+   ;; and the column its output ended in: what putting it back must restore.
+   (inside :initform nil)
+   (fields :initform nil)
+   (column :initform 0)))
+(defmethod record-kind ((record updating-output-record)) :output)
+
+(defmacro updating-output ((stream &key (unique-id nil id-p) (id-test '#'eql)
+                                   (cache-value nil cache-p) (cache-test '#'eql)
+                                   fixed-output all-new parent-cache record-type)
+                           &body body)
+  (declare (ignore fixed-output all-new parent-cache record-type))
+  (let ((var (if (member stream '(t nil)) '*standard-output* stream)))
+    `(%call-updating-output ,var ,unique-id ,id-p ,id-test ,cache-value ,cache-p ,cache-test
+                            (lambda (,var) ,@body))))
+
+(defun %call-updating-output (stream id id-p id-test cache cache-p cache-test thunk)
+  (let ((scope %output-scope)
+        (target (stream-record-stream stream)))
+    (if (or (null scope) (null target) *drawing*)
+        (funcall thunk stream)
+        (let* ((id (if id-p id (setf (svref scope 3) (+ (svref scope 3) 1))))
+               (old (%find-updating-output scope id id-test)))
+          (if (and old cache-p (slot-value old 'cached)
+                   (record-parent old)
+                   (funcall cache-test (slot-value old 'cache-value) cache))
+              (%put-back-output stream target old)
+              (let* ((record (let ((%record-drawer nil))
+                               (make-instance 'updating-output-record
+                                              :key id :cache-value cache :cached cache-p)))
+                     (inner (make-record-stream record))
+                     (before (and %fields-drawn (car %fields-drawn))))
+                (setf (stream-text-style inner) (stream-text-style target)
+                      (stream-ink inner) (stream-ink target)
+                      (%stream-column inner) (stream-line-column stream))
+                (let ((%output-scope (%make-output-scope (and old (slot-value old 'inside)))))
+                  (funcall thunk inner)
+                  (setf (slot-value record 'inside) (nreverse (svref %output-scope 2))))
+                (when %fields-drawn
+                  (setf (slot-value record 'fields) (ldiff (car %fields-drawn) before)))
+                (setf (slot-value record 'column) (%stream-column inner))
+                (%add-presented stream record)
+                (setf (%stream-column target) (slot-value record 'column))
+                (push record (svref scope 2))
+                record))))))
+
+;;; The record last time's drawing made at this level under ID, looking on
+;;; from where the last one was found, since a drawing nearly always draws
+;;; its pieces in the order it drew them before: then each is found at the
+;;; first place tried. A table from id to record would not help: an object
+;;; with identity hashes by its type alone (`hash.rs`), so a hundred cards
+;;; would share one bucket.
+(defun %find-updating-output (scope id test)
+  (let* ((from (svref scope 1))
+         (tail (or (%updating-output-tail from nil id test)
+                   (%updating-output-tail (svref scope 0) from id test))))
+    (when tail
+      (setf (svref scope 1) (cdr tail))
+      (car tail))))
+
+(defun %updating-output-tail (tail stop id test)
+  (cond ((or (endp tail) (eq tail stop)) nil)
+        ((let ((key (record-key (car tail))))
+           (or (eq key id) (funcall test key id)))
+         tail)
+        (t (%updating-output-tail (cdr tail) stop id test))))
+
+;;; OLD, as the page has it, where STREAM writes now: put in the fresh
+;;; container directly and still the child of its old parent, which is how
+;;; reconciliation knows it for the old child it is (`%reconcile-children`).
+;;; Its fields are the viewer's again, and the stream goes on in the column
+;;; it ended in.
+(defun %put-back-output (stream target old)
+  (force-output stream)
+  (vector-push-extend old (%record-children (stream-container target)))
+  (setf (%stream-current target) nil
+        (%stream-column target) (slot-value old 'column))
+  (when %fields-drawn
+    (dolist (field (reverse (slot-value old 'fields)))
+      (push field (car %fields-drawn))))
+  (push old (svref %output-scope 2))
+  old)
+
 ;;; Write OBJECT to STREAM (t: `*standard-output*`) as a presentation of
 ;;; TYPE: by the type's `present` method, found along its supertypes
 ;;; (`define-presentation-method present (object (type card) stream

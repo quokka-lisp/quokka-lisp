@@ -2421,6 +2421,57 @@ fn profile_hundred_rows() {
     eprintln!("{}", quokka_vm::vm::profile::report(200));
 }
 
+/// `updating-output` (#299): a key that moves a marker in a list of a
+/// hundred rows draws again only the two rows whose cache value changed,
+/// and the page is told only about them. A row put back is the record the
+/// page has, so nothing about the other ninety-eight is sent.
+#[test]
+fn updating_output_draws_again_only_what_changed() {
+    let (mut q, first) = listener();
+    let made = type_in(
+        &mut q,
+        focused(&first),
+        "(defpackage :urows (:use :common-lisp :quokka-ui))",
+        "Enter",
+    );
+    let entered = type_in(&mut q, focused(&made), "(in-package :urows)", "Enter");
+    let opened = type_in(
+        &mut q,
+        focused(&entered),
+        "(progn (define-viewer urows () ((marked :initform 0 :accessor marked))) \
+           (define-command (down :applies-to urows :keys (:arrow-down)) (v) \
+             (setf (marked v) (rem (+ (marked v) 1) 100))) \
+           (define-command (row :applies-to urows :label \"Row\") (v) v) \
+           (defmethod display-viewer ((v urows) stream) \
+             (dotimes (row 100) \
+               (updating-output (stream :unique-id row :cache-value (eql row (marked v))) \
+                 (present row 'integer :stream stream) \
+                 (format stream \" ~A text~A\" (if (eql row (marked v)) \"<\" \" \") row) \
+                 (command-button stream 'row) \
+                 (terpri stream)))) \
+           (open-viewer 'urows))",
+        "Enter",
+    );
+    assert!(opened.contains("\" < text0\""), "{opened}");
+    assert!(opened.contains("\"   text99\""), "{opened}");
+    assert!(opened.contains("(:OUTPUT "), "{opened}");
+    let tile = node_id(&opened, "TILE", " (:KEYS").unwrap_or_else(|| panic!("{opened}"));
+    q.post_event(&format!(
+        "(:key :target {tile} :key \"ArrowDown\" :code \"ArrowDown\" :modifiers ())"
+    ));
+    let moved = settle(&mut q);
+    assert!(moved.contains("\" < text1\""), "{moved}");
+    assert!(moved.contains("\"   text0\""), "{moved}");
+    assert!(
+        !moved.contains("text2"),
+        "the other rows are not sent: {moved}"
+    );
+    assert!(
+        !moved.contains("text99"),
+        "the other rows are not sent: {moved}"
+    );
+}
+
 /// Type each of FORMS at the listener, one after another, and answer the
 /// last screen.
 fn type_forms(q: &mut Quokka, first: &str, forms: &[&str]) -> String {
@@ -2713,4 +2764,43 @@ fn the_rolodex_survives_a_reload() {
         !again.contains("\"020 7946 0018\""),
         "Ada stays deleted: {again}"
     );
+}
+
+/// Stop at any moment after Enter leaves the listener working (#298). A
+/// Stop that came while the Enter still waited in the host's queue used to
+/// end nothing, and the restarted environment then read the Enter and ran
+/// the endless form with no Stop left to end it. Stop now throws away the
+/// person's input the world has not read, as a terminal's interrupt key
+/// flushes the input queue.
+#[test]
+fn a_stop_at_any_moment_leaves_the_listener_working() {
+    for thousands in (1..=61).step_by(3) {
+        let (mut q, first) = listener();
+        let after = type_in(&mut q, focused(&first), "(+ 1 2)", "Enter");
+        let id = focused(&after);
+        q.post_event(&format!(
+            "(:edit :target {id} :text \"(tagbody top (go top))\" :start 22 :end 22)"
+        ));
+        q.post_event(&format!(
+            "(:key :target {id} :key \"Enter\" :code \"Enter\" :modifiers ())"
+        ));
+        for _ in 0..thousands {
+            q.run(1_000);
+        }
+        q.interrupt();
+        let mut slices = 0;
+        while q.run(10_000) {
+            slices += 1;
+            assert!(
+                slices < 3_000,
+                "still busy after a Stop at {thousands},000 steps"
+            );
+        }
+        let shown = q.take_messages();
+        let next = type_in(&mut q, focused(&shown), "(+ 40 2)", "Enter");
+        assert!(
+            next.contains("NIL \"42\")"),
+            "a Stop at {thousands},000 steps: {next}"
+        );
+    }
 }

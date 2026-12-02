@@ -895,6 +895,13 @@ export class View {
       case "block":
         element = document.createElement("div");
         break;
+      // A piece of output that `updating-output` can put back unchanged
+      // (#299). It has no box of its own, so a table row inside one is
+      // still the table's row.
+      case "output":
+        element = document.createElement("span");
+        element.style.display = "contents";
+        break;
       // A table is the browser's, which sizes each column to its widest
       // cell (#301): the world does not measure text.
       case "table":

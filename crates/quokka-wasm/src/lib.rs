@@ -305,6 +305,14 @@ impl Quokka {
             vm::end_background_processes(&mut self.heap);
             self.doing = Doing::Nothing;
             if self.program.is_some() {
+                // What the person typed or clicked that the world has not
+                // read yet is thrown away, as a terminal's interrupt key
+                // flushes its input queue (POSIX termios, unless NOFLSH):
+                // kept, an Enter typed before the Stop started its form
+                // after it, and nothing was left to end that form (#298).
+                // The environment redraws everything after the Stop, so
+                // the page shows the world's text again.
+                self.events.retain(|event| !is_input(event));
                 self.events.push_front("(:interrupted)".to_string());
                 self.restart();
             } else {
@@ -568,6 +576,23 @@ fn now() -> u64 {
 fn frame_seconds(event: &str) -> Option<f64> {
     let rest = event.strip_prefix("(:frame :seconds ")?.strip_suffix(')')?;
     rest.trim().parse().ok()
+}
+
+/// Is EVENT the person's input: a key, an edit, a press, a click or a
+/// drop? Not a size, a frame or an uploaded file, which a Stop keeps.
+fn is_input(event: &str) -> bool {
+    [
+        "(:key ",
+        "(:key-down ",
+        "(:key-up ",
+        "(:edit ",
+        "(:click ",
+        "(:pointer ",
+        "(:point ",
+        "(:drop ",
+    ]
+    .iter()
+    .any(|kind| event.starts_with(kind))
 }
 
 /// The editor an `:edit` event is for, as the text of its record number;

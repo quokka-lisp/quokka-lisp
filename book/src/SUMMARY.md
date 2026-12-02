@@ -171,6 +171,7 @@
 - [Undo](part-14-tables/124-undo.md)
 - [Files](part-14-tables/125-files.md)
 - [The Rolodex as a test](part-14-tables/126-the-rolodex-as-a-test.md)
+- [Drawing only what changed](part-14-tables/127-drawing-only-what-changed.md)
 
 # Looking ahead
 

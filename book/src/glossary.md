@@ -532,6 +532,9 @@ a character, `nil`, `t`. Contrast a *reference*, which points into the heap.
 <a id="implicit-progn"></a>
 **Implicit progn.** A body that is a sequence of forms yielding the last — the bodies of `lambda`, `defun`, `let` and most else. Nobody writes the `progn`; it is what a body means. ([13](part-2-reading-and-running/13-the-special-operators.md))
 
+<a id="incremental-redisplay"></a>
+**Incremental redisplay.** Drawing again only the parts of a picture whose inputs changed. CLIM's `updating-output` names a piece of output and says what it depends on, its *cache value*; when the next drawing finds the same piece with an unchanged cache value, the old output is used again without running the code that drew it. ([127](part-14-tables/127-drawing-only-what-changed.md))
+
 <a id="ink"></a>
 **Ink.** A name the theme gives a colour, such as `:accent` or `:error`, which output is written in. The world sends the name; the page's style sheet decides the colour, light and dark. ([96](part-12-display/96-output-records.md))
 

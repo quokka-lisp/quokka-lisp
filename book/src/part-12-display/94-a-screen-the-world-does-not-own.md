@@ -164,9 +164,11 @@ it again, with an event that says so:
 ```rust
     pub fn interrupt(&mut self) {
         if self.doing != Doing::Nothing {
-            vm::recover(&mut self.heap);
+            vm::stop(&mut self.heap);
+            vm::end_background_processes(&mut self.heap);
             self.doing = Doing::Nothing;
             if self.program.is_some() {
+                self.events.retain(|event| !is_input(event));
                 self.events.push_front("(:interrupted)".to_string());
                 self.restart();
             } else {
@@ -175,6 +177,33 @@ it again, with an event that says so:
         }
     }
 ```
+
+The first version had three lines fewer, and each was added when a Stop
+turned out to leave something behind. It dropped the running computation
+where it stood, `vm::recover`, so an `unwind-protect` cleanup never ran,
+and a runaway loop inside a lock left the lock held for the life of the
+world (#173). `vm::stop` now tells the main process to end, as
+`terminate-thread` tells a thread, so that it unwinds with its cleanups,
+and drops it only if that takes more than a million steps. Then a thread
+that a form had started and that ran for ever kept the page busy after the
+Stop, with no way left to end it (#195), so every other process is told to
+end as well.
+
+The third came in phase 6 (#298). A test pressed Stop at moments swept
+across the first fifty thousand steps after an Enter, and between about
+25,000 and 34,000 the world was busy for good afterwards. The Enter was
+still in the host's queue, behind an edit the command loop was handling:
+Stop ended the edit, the restarted command loop read the Enter, and the
+endless form started with no Stop left to end it. The person pressed Stop
+after Enter, and meant the form. A terminal has the same problem with keys
+typed ahead of a Ctrl-C, and POSIX answers it by flushing the input queue
+when the interrupt character arrives, unless the terminal is told not to
+(`NOFLSH`). We did the same: a Stop throws away the keys, edits, presses,
+clicks and drops the world has not read. A new size, a frame and an
+uploaded file are kept, since they ask for no work the person wanted
+stopped. The text of an edit thrown away is not lost from sight for long,
+because the command loop redraws everything after a Stop, and the page
+shows the editor's text as the world has it.
 
 Starting again loses nothing a person can see, because everything the
 command loop knows is in the heap, in its records and viewers; only the

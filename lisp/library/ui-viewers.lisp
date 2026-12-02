@@ -38,7 +38,11 @@
    (ticking-stopped :initform nil :accessor %viewer-ticking-stopped)
    ;; The fields its last drawing drew, with what the person typed into
    ;; them (`ui-fields.lisp`, #302).
-   (fields :initform nil :accessor %viewer-fields)))
+   (fields :initform nil :accessor %viewer-fields)
+   ;; The `updating-output` records its last drawing made at the top, in
+   ;; order, for the next drawing to find again (`ui-presentations.lisp`,
+   ;; #299).
+   (updating :initform nil :accessor %viewer-updating-output)))
 
 ;;; A viewer's own record, the root of its tree, knows the viewer.
 (defclass viewer-root (viewer-record)
@@ -851,9 +855,20 @@
 ;;; drawn never found its viewer.
 (defvar %drawing-viewer nil)
 
+;;; Where `updating-output` looks for the record it made last time, and
+;;; notes the ones it makes now: a vector of the last drawing's records at
+;;; this level, the tail to look from next, this drawing's records, newest
+;;; first, and how many it has made, for the ids it numbers itself (#299).
+;;; Nil outside a viewer's drawing.
+(defvar %output-scope nil)
+
+(defun %make-output-scope (previous)
+  (vector previous previous nil 0))
+
 (defun %draw-contents (viewer)
   (let* ((fresh (make-instance 'viewer-root :viewer viewer))
          (fields (list nil))
+         (scope (%make-output-scope (%viewer-updating-output viewer)))
          (drawn (block drawing
                   (handler-bind ((error (lambda (condition)
                                           (unless %listener-evaluating
@@ -862,12 +877,15 @@
                     (let ((*standard-output* (make-record-stream fresh))
                           (%drawing-viewer viewer)
                           (%fields-drawn fields)
+                          (%output-scope scope)
                           (*package* (viewer-package viewer)))
                       (display-viewer viewer *standard-output*))
                     t))))
     ;; The fields this drawing drew are the viewer's; one not drawn again
     ;; is forgotten, with whatever was typed into it.
-    (when drawn (setf (%viewer-fields viewer) (car fields)))
+    (when drawn
+      (setf (%viewer-fields viewer) (car fields)
+            (%viewer-updating-output viewer) (nreverse (svref scope 2))))
     (unless drawn
       (setf (%viewer-ticking-stopped viewer) t)
       (setq fresh (and (%viewer-complaint viewer)
@@ -1074,7 +1092,11 @@
            (wanted (mapcar (lambda (pair)
                              (let ((match (car pair)) (child (cddr pair)))
                                (if match
-                                   (let ((survivor (%reconcile match child)))
+                                   ;; `updating-output` put the old record
+                                   ;; itself back: it is the page's already.
+                                   (let ((survivor (if (eq match child)
+                                                       child
+                                                       (%reconcile match child))))
                                      (%swap-in target match survivor (cadr pair))
                                      survivor)
                                    child)))
@@ -1099,9 +1121,12 @@
           (let ((children (%record-children target)))
             (unless (and (< i (length children)) (eq (aref children i) child))
               (when (record-parent child)
-                (if (eq (record-parent child) target)
-                    (remove-record child)
-                    (%detach child)))
+                (cond ((eq (record-parent child) target) (remove-record child))
+                      ;; A record `updating-output` put back that is no
+                      ;; longer where it was: the page is told it went, and
+                      ;; is given it again in its new place.
+                      ((eq (%record-shown child) t) (remove-record child))
+                      (t (%detach child))))
               (insert-record target child i)))
           (setq i (+ i 1)))))
     ;; Every fresh child now belongs to TARGET; the fresh tree they were
@@ -1215,8 +1240,8 @@
     (when (record-parent survivor)
       (unless (eq (record-parent survivor) target) (%detach survivor)))
     (when at (setf (aref children at) survivor))
-    (setf (record-parent survivor) target
-          (record-parent old) nil)))
+    (setf (record-parent survivor) target)
+    (unless (eq old survivor) (setf (record-parent old) nil))))
 
 ;;; Take a fresh record out of the fresh tree it was drawn in, which is
 ;;; thrown away, without telling the page about a tree it never saw. Only

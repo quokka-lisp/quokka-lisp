@@ -85,3 +85,14 @@
     (terpri stream)))
 (defvar *rows* (make-instance 'rows))
 (defvar *button-rows* (make-instance 'rows :buttons t))
+;;; The same rows with a button, each in `updating-output` keyed by its
+;;; number and cached on whether it has the marker (#299): a move draws two.
+(defclass updating-rows (rows) ())
+(defmethod quokka-ui:display-viewer ((v updating-rows) stream)
+  (dotimes (row 100)
+    (quokka-ui:updating-output (stream :unique-id row :cache-value (eql row (marked v)))
+      (quokka-ui:present row 'integer :stream stream)
+      (write-string (if (eql row (marked v)) " <" "  ") stream)
+      (quokka-ui:command-button stream 'bench-row)
+      (terpri stream))))
+(defvar *updating-rows* (make-instance 'updating-rows :buttons t))

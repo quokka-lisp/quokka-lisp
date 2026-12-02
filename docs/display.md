@@ -104,6 +104,7 @@ grow by phase:
 | `:menu` | the menu a right press opens, shown where the pointer was | 5 (step E, #206) |
 | `:dialog` | a question over a tile, `:confirm`'s: its title, then the button that runs the command and Cancel; Escape presses the last | 6 (step E, #303) |
 | `:presentation` | a record that shows an object, clickable; an SVG group inside a picture | 5 (step E, #205) |
+| `:output` | a piece of `updating-output`, which the next drawing may put back unchanged; no box of its own (`display: contents`) | 6 (#299) |
 | `:table`, `:row`, `:cell` | `formatting-table`'s rows of cells, drawn as an HTML table whose columns the browser sizes (`:x-spacing`, `:y-spacing`, `:equalize-column-widths`; a cell's `:align-x`, `:align-y`, `:min-width`, `:min-height`) | 6 (step C, #301) |
 
 A message speaks of nodes as `(kind id properties child...)`, such as
@@ -172,6 +173,25 @@ places, found by patience sorting, the rule Vue 3 uses to move a node's
 children. After one move of the puzzle the page is told about one disk and
 the one record that must move so that the drawing, which the page paints in
 document order, stays in order.
+
+**A piece whose inputs did not change is not drawn at all** (#299, phase 6).
+Reconciliation sends only what differs, but the program still draws
+everything, and a hundred rows drawn to find the one that changed cost a
+key 4.8 M steps. `updating-output` is CLIM's macro of that name:
+`(updating-output (stream :unique-id card :cache-value (phone card)) ...)`
+makes an `updating-output-record` (kind `:output`, which the page draws as
+a box-less `span`, `display: contents`, so a table row inside it stays the
+table's). The next drawing looks for the record made under the same id at
+the same level (inside the same `updating-output`, or at the top of the
+viewer), from where the last one was found, and if the new cache value
+passes `:cache-test` (`eql`) against the old, puts the old record itself
+into the fresh tree without running the body. Reconciliation matches a
+record with itself and leaves it alone; one put back into a different
+parent is taken off the page and given again. The record keeps the fields
+drawn inside it and the column its output ended in, which putting it back
+restores. Without `:cache-value` the body always runs; outside a viewer's
+drawing, and in a picture, `updating-output` only runs its body. With each
+of a hundred rows in one, a key that moves a marker costs 0.58 M steps.
 
 **The fresh record survives** (#157, decided 28 Nov 2026, built at the
 start of phase 5 step E). When a fresh record matches an old one, the fresh
@@ -409,7 +429,11 @@ process of its own (`docs/processes.md`), and redisplays from it.
 A form that never ends is stopped from the page: its Stop button, or
 Cmd-period, makes the host abandon the computation (`vm::recover`) and start
 the command loop again, which redraws from the records, so nothing on the
-screen is lost; the program is sent the event `(:interrupted)`. A program
+screen is lost; the program is sent the event `(:interrupted)`. Input the
+world has not yet read (keys, edits, presses, clicks and drops, not sizes,
+frames or uploads) is thrown away, as a terminal flushes its input queue on
+an interrupt, so that an Enter typed before Stop cannot start its form after
+it (#298). A program
 that fails three times running before it once waits for the person is not
 started again (review of #137). *Provisional:* an interrupt that enters the
 debugger in the running form, through the interrupt frame
