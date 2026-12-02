@@ -91,6 +91,14 @@
       .q-layout-row { display: flex; align-items: flex-start; }
       .q-layout-row > .q-block { flex: none; padding-top: 2px; }
       .q-layout-row > .q-editor { flex: 1; }
+      /* Tables (#301): the browser sizes the columns. The spacing is each
+         table's own, padding cells on the right and below but the last. */
+      .q-table { border-collapse: separate; border-spacing: 0;
+                 --q-x-spacing: 0.75em; --q-y-spacing: 0px; }
+      .q-cell { padding: 0 var(--q-x-spacing) var(--q-y-spacing) 0; vertical-align: baseline;
+                box-sizing: border-box; }
+      .q-cell:last-child { padding-right: 0; }
+      .q-row:last-child > .q-cell { padding-bottom: 0; }
       .q-editor { display: block; width: 100%; box-sizing: border-box; resize: none; overflow: hidden;
                   font: 14px/1.5 var(--font-mono); color: var(--q-ink); background: var(--q-editor);
                   border: 0; border-radius: 4px; padding: 2px 6px; margin: 0; outline: none; }

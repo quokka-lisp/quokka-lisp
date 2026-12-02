@@ -241,6 +241,10 @@ pub const LIBRARY: &[(&str, &str)] = &[
         include_str!("../../../lisp/library/ui-presentations.lisp"),
     ),
     (
+        "ui-tables.lisp",
+        include_str!("../../../lisp/library/ui-tables.lisp"),
+    ),
+    (
         "ui-commands.lisp",
         include_str!("../../../lisp/library/ui-commands.lisp"),
     ),
@@ -843,7 +847,10 @@ pub fn build_image(heap: &mut quokka_vm::heap::Heap) -> Result<Built, BootError>
     let recorded = crate::boot::compile_and_run_forms(
         heap,
         "(progn (%record-system-definitions %system-sources) (setq %system-sources nil))",
-        BOOT_BUDGET * 20,
+        // Linear in the library: a definition each, some 65,000 steps. It
+        // was 20 times a form's budget until phase 6 step C (#301) took the
+        // recording past 200 M steps; twice that leaves room to grow.
+        BOOT_BUDGET * 40,
         BOOT_SLICE,
         &mut host,
         |_mc, outcome| match outcome {

@@ -103,7 +103,7 @@ grow by phase:
 | `:button` | a command's button: `:label`, `:enabled` | 5 (step E, #206) |
 | `:menu` | the menu a right press opens, shown where the pointer was | 5 (step E, #206) |
 | `:presentation` | a record that shows an object, clickable; an SVG group inside a picture | 5 (step E, #205) |
-| `:table`, `:row`, `:cell` | `formatting-table` | 6 |
+| `:table`, `:row`, `:cell` | `formatting-table`'s rows of cells, drawn as an HTML table whose columns the browser sizes (`:x-spacing`, `:y-spacing`, `:equalize-column-widths`; a cell's `:align-x`, `:align-y`, `:min-width`, `:min-height`) | 6 (step C, #301) |
 
 A message speaks of nodes as `(kind id properties child...)`, such as
 `(:text 41 (:style (:fixed) :ink :dim) "CL-USER> ")`. A kind the renderer

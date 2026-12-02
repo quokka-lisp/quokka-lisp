@@ -412,7 +412,7 @@ The display protocol is the boundary between the VM and the screen, so the VM ca
 
 - **Output records.** Every piece of output becomes a record in a tree that Lisp owns. Redisplay compares records, not DOM nodes, as CLIM's incremental redisplay does.
 - **Styles, not CSS.** Text styles (family, face, size) and named inks are Lisp objects. A theme, a Lisp object since phase 5 step F ([#150](https://github.com/quokka-lisp/quokka-lisp/issues/150)), maps them to light and dark colours; the world sends it as data and the renderer turns it into CSS internally. `define-ink` and `shade` add colours from a program.
-- **Layout in Lisp terms.** Splits, viewers, tables and indentation. No box model, margins or tags are exposed to Lisp.
+- **Layout in Lisp terms.** Splits, viewers, tables and indentation. No box model, margins or tags are exposed to Lisp. *Built in phase 6 step C* ([#301](https://github.com/quokka-lisp/quokka-lisp/issues/301), book chapter 120): `formatting-table`, `formatting-row` and `formatting-cell` make table, row and cell records, which the page draws as an HTML table whose columns the browser sizes, since the world has no fonts to measure with; spacing and least sizes are logical pixels. Text written in a table outside a cell is an error. On a stream that keeps no records a table is text padded to its widest cells. `:multiple-columns` and `:record-type` are refused by name; `formatting-column` and `formatting-item-list` are not built.
 - **Graphics where needed.** A drawing record renders to canvas or SVG; everything else renders to the DOM, so the browser handles text, selection, input methods and accessibility.
 
 ### Drawing, commands and redisplay

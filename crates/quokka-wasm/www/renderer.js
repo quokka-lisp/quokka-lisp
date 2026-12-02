@@ -318,6 +318,13 @@ export class Model {
         return `[${node.props.text ?? ""}]`;
       case "drawing":
         return `<drawing ${node.props.width}x${node.props.height}: ${this.shapes(node)}>\n`;
+      // A table's row on a line, its cells between bars (#301).
+      case "table":
+        return node.children.map((c) => this.dump(c)).join("");
+      case "row":
+        return `| ${node.children.map((c) => this.dump(c).trim()).join(" | ")} |\n`;
+      case "cell":
+        return node.children.map((c) => this.dump(c, true)).join("");
       case "block": {
         const row = node.props.layout instanceof Sym && node.props.layout.name === "row";
         const inner = node.children.map((c) => this.dump(c, row)).join("");
@@ -829,6 +836,17 @@ export class View {
       case "block":
         element = document.createElement("div");
         break;
+      // A table is the browser's, which sizes each column to its widest
+      // cell (#301): the world does not measure text.
+      case "table":
+        element = document.createElement("table");
+        break;
+      case "row":
+        element = document.createElement("tr");
+        break;
+      case "cell":
+        element = document.createElement("td");
+        break;
       case "text":
         element = document.createElement("span");
         break;
@@ -1181,12 +1199,54 @@ export class View {
     if (node.kind === "editor") classes.push("q-editor");
     if (node.kind === "text" && node.props.title) classes.push("q-title");
     if (node.props.selected) classes.push("q-selected");
+    if (node.kind === "table") this.tableStyle(node, element, classes);
+    if (node.kind === "cell") this.cellStyle(node, element);
     element.className = classes.join(" ");
     if (node.kind === "button") {
       element.textContent = node.props.label ?? "";
       element.disabled = !node.props.enabled;
     }
     this.describe(node, element);
+  }
+
+  // A table's spacing (#301), in the world's logical pixels; unset, the
+  // page's own. Its cells are padded by it on the right and below, all but
+  // the last column and row, so the table's edges stay where its box is.
+  tableStyle(node, element, classes) {
+    const p = node.props;
+    element.style.setProperty("--q-x-spacing", pixels(p["x-spacing"]));
+    element.style.setProperty("--q-y-spacing", pixels(p["y-spacing"]));
+    if (p["equalize-column-widths"]) classes.push("q-equal");
+  }
+
+  // A cell's alignment, CLIM's names (`:center` is CSS's `middle` across),
+  // and its least size.
+  cellStyle(node, element) {
+    const p = node.props;
+    const name = (value) => (value instanceof Sym ? value.name : "");
+    element.style.textAlign = { left: "left", center: "center", right: "right" }[name(p["align-x"])] ?? "";
+    element.style.verticalAlign = {
+      baseline: "baseline", top: "top", center: "middle", bottom: "bottom",
+    }[name(p["align-y"])] ?? "";
+    element.style.minWidth = pixels(p["min-width"]);
+    // A table cell's height is the least it may be; `min-height` is
+    // ignored on one.
+    element.style.height = pixels(p["min-height"]);
+  }
+
+  // Tables whose columns are all as wide as the widest cell
+  // (`:equalize-column-widths`), which a browser's table does not do by
+  // itself: after each change their cells are measured afresh, each
+  // given the widest one's width. Only such tables are measured, since a
+  // measurement makes the browser lay the page out there and then.
+  equalize() {
+    if (typeof document === "undefined") return;
+    for (const table of document.querySelectorAll("table.q-equal")) {
+      const cells = [...table.rows].flatMap((row) => [...row.cells]);
+      for (const cell of cells) cell.style.width = "";
+      const widest = Math.max(0, ...cells.map((cell) => cell.getBoundingClientRect().width));
+      for (const cell of cells) cell.style.width = `${widest}px`;
+    }
   }
 
   // What assistive technology is told (#241): a tile is a region named by
@@ -1213,6 +1273,9 @@ export class View {
     } else if (node.kind === "presentation" && parent && parent.kind === "completions") {
       element.setAttribute("role", "option");
       element.setAttribute("aria-selected", node.props.selected ? "true" : "false");
+    } else if (node.kind === "table" || node.kind === "row" || node.kind === "cell") {
+      // A table drawn by CSS other than a table's loses these (#301).
+      element.setAttribute("role", node.kind);
     }
     if (node.props.live) element.setAttribute("aria-live", "polite");
   }
@@ -1242,8 +1305,15 @@ export class View {
 
   apply(text) {
     this.model.applyText(text);
+    this.equalize();
     if (typeof requestAnimationFrame === "function") this.animate();
   }
+}
+
+// A length the world gives in logical pixels, as CSS writes it; "" for
+// none, which leaves the page's own.
+function pixels(value) {
+  return typeof value === "number" ? `${value}px` : "";
 }
 
 const SVG = "http://www.w3.org/2000/svg";

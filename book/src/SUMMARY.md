@@ -164,6 +164,7 @@
 # Part XIV · Tables, fields and stores
 
 - [Events are objects](part-14-tables/119-events-are-objects.md)
+- [Tables](part-14-tables/120-tables.md)
 
 # Looking ahead
 

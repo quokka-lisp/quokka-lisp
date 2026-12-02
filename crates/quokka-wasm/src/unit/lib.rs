@@ -328,6 +328,9 @@ fn q_ids(seen: &mut Vec<String>, messages: &str) -> String {
                 || before.trim_end().ends_with(":BUTTON")
                 || before.trim_end().ends_with(":MENU")
                 || before.trim_end().ends_with(":PRESENTATION")
+                || before.trim_end().ends_with(":TABLE")
+                || before.trim_end().ends_with(":ROW")
+                || before.trim_end().ends_with(":CELL")
                 || before.trim_end().ends_with(":INSERT")
                 || before.trim_end().ends_with(":REPLACE")
                 || before.trim_end().ends_with(":REMOVE")
@@ -934,6 +937,141 @@ fn the_prompt_is_drawn_by_listener_prompt() {
     assert!(
         who.contains("(:METHOD QUOKKA-ENV:LISTENER-PROMPT (QUOKKA-ENV:LISTENER T))"),
         "{who}"
+    );
+}
+
+// ---- tables (#301) ----------------------------------------------------------
+
+/// A world whose surface is a viewer showing a table of two phone numbers.
+/// A key changes the second number; `s` makes it write text outside a cell.
+fn phones() -> (Quokka, String) {
+    let mut q = world();
+    pump(
+        &mut q,
+        "(defpackage :tabling (:use :common-lisp :quokka-ui)) (in-package :tabling) \
+         (defvar *phones* (list (cons \"Ada\" \"020\") (cons \"John\" \"650\"))) \
+         (defclass phones (viewer) ((stray :initform nil :accessor stray))) \
+         (defmethod display-viewer ((v phones) stream) \
+           (formatting-table (stream :x-spacing 12) \
+             (when (stray v) (write-string \"stray\" stream)) \
+             (dolist (entry *phones*) \
+               (formatting-row (stream) \
+                 (formatting-cell (stream) (princ (car entry) stream)) \
+                 (formatting-cell (stream :align-x :right) (princ (cdr entry) stream)))))) \
+         (defmethod viewer-input ((v phones) (event key-press)) \
+           (if (equal (event-key event) \"s\") \
+               (setf (stray v) t) \
+               (setf (cdr (second *phones*)) \"651\")) \
+           t) \
+         (setf *surface* (make-instance 'phones :title \"Phones\"))",
+        1_000_000,
+    );
+    q.start("%RUN-ENVIRONMENT").expect("starts");
+    let first = settle(&mut q);
+    (q, first)
+}
+
+/// A table is a table record of row records of cell records, sent as
+/// nodes the page lays out (#301, option a); a redisplay that changes one
+/// cell sends that cell's text alone; and text written in a table outside
+/// any cell is an error, shown in the viewer.
+#[test]
+fn a_table_is_rows_of_cells_and_redisplays_by_cell() {
+    let mut seen = Vec::new();
+    let (mut q, first) = phones();
+    let first = q_ids(&mut seen, &first);
+    assert!(
+        first.contains(
+            "(:VIEWER R7 NIL (:TABLE R8 (:X-SPACING 12) \
+             (:ROW R9 NIL (:CELL R10 NIL (:TEXT R11 NIL \"Ada\")) \
+             (:CELL R12 (:ALIGN-X :RIGHT) (:TEXT R13 NIL \"020\"))) \
+             (:ROW R14 NIL (:CELL R15 NIL (:TEXT R16 NIL \"John\")) \
+             (:CELL R17 (:ALIGN-X :RIGHT) (:TEXT R18 NIL \"650\")))))"
+        ),
+        "{first}"
+    );
+    q.post_event("(:key :key \"c\" :code \"KeyC\")");
+    assert_eq!(
+        q_ids(&mut seen, &settle(&mut q)),
+        "((:SET R18 :TEXT \"651\"))"
+    );
+    q.post_event("(:key :key \"s\" :code \"KeyS\")");
+    let stray = settle(&mut q);
+    assert!(
+        stray.contains("Output inside formatting-table belongs in a formatting-cell."),
+        "{stray}"
+    );
+    assert!(q.busy(), "the loop goes on");
+}
+
+/// A table written at the listener is built in the form's thread and put on
+/// the page by the command loop, as a drawing is (#149); a presentation in
+/// a cell is in that cell.
+#[test]
+fn a_table_in_the_listener_is_sent_whole() {
+    let (mut q, first) = listener();
+    let after = type_in(
+        &mut q,
+        focused(&first),
+        "(progn (quokka-ui:formatting-table (t) \
+                  (quokka-ui:formatting-row (t) \
+                    (quokka-ui:formatting-cell (t) (quokka-ui:present 42)) \
+                    (quokka-ui:formatting-cell (t :align-y :top :min-width 1/2) \
+                      (princ \"answer\")))) \
+                :tabled)",
+        "Enter",
+    );
+    assert!(after.contains("(:TABLE "), "{after}");
+    assert!(after.contains("(:CELL "), "{after}");
+    assert!(
+        after.contains("(:PRESENTATION ") && after.contains("\"42\""),
+        "{after}"
+    );
+    assert!(
+        after.contains("(:ALIGN-Y :TOP :MIN-WIDTH 0.5)"),
+        "a ratio arrives as a double: {after}"
+    );
+    assert!(after.contains("\":TABLED\""), "{after}");
+}
+
+/// On a stream that keeps no records a table is text, each column as wide
+/// as its widest cell; a row outside a table, and an option CLIM has that
+/// is not built, are errors that say so.
+#[test]
+fn a_table_on_a_plain_stream_is_padded_text() {
+    let mut q = world();
+    let (out, _) = pump(
+        &mut q,
+        "(in-package :quokka-ui) \
+         (with-output-to-string (s) \
+           (formatting-table (s) \
+             (formatting-row (s) \
+               (formatting-cell (s) (princ \"Ada\" s)) \
+               (formatting-cell (s :align-x :right) (princ 20 s))) \
+             (formatting-row (s) \
+               (formatting-cell (s) (princ \"John\" s)) \
+               (formatting-cell (s :align-x :right) (princ 650 s)))))",
+        1_000_000,
+    );
+    assert!(out.contains("\"Ada   20\nJohn 650\n\""), "{out}");
+    let (out, _) = pump(
+        &mut q,
+        "(handler-case (formatting-row (t) 1) (error (e) (princ-to-string e)))",
+        1_000_000,
+    );
+    assert!(
+        out.contains("formatting-row is used inside formatting-table."),
+        "{out}"
+    );
+    let (out, _) = pump(
+        &mut q,
+        "(handler-case (formatting-table (t :multiple-columns 2) 1) \
+           (error (e) (princ-to-string e)))",
+        1_000_000,
+    );
+    assert!(
+        out.contains("formatting-table's :MULTIPLE-COLUMNS is not supported."),
+        "{out}"
     );
 }
 
