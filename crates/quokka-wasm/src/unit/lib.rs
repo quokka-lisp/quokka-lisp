@@ -409,7 +409,7 @@ fn frames_raw_keys_and_pointers_reach_a_viewer() {
     let first = q_ids(&mut seen, &settle(&mut q));
     assert_eq!(
         first,
-        "((:RESET (:TILE R1 (:EVENTS (:KEY-DOWN :KEY-UP) :KEYS (\"F6\" \"Shift+F6\") :EVERY-FRAME T) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Ticker\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL)) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL))) (:VIEWER R7 NIL (:TEXT R8 NIL \"0.00 NIL\"))) :PROTOCOL 2))"
+        "((:RESET (:TILE R1 (:EVENTS (:KEY-DOWN :KEY-UP) :KEYS (\"F6\" \"Shift+F6\") :EVERY-FRAME T) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Ticker\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: (CONSP *SURFACE*) is false.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"0.00 NIL\"))) :PROTOCOL 2) (:FOCUS R1))"
     );
     q.post_event("(:frame :seconds 0.25)");
     q.post_event("(:frame :seconds 0.25)");
@@ -573,7 +573,7 @@ fn the_environment_shows_its_surface_and_redraws_what_changed() {
     let (mut q, first) = counter();
     assert_eq!(
         q_ids(&mut seen, &first),
-        "((:RESET (:TILE R1 (:KEYS (\"F6\" \"Shift+F6\")) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Counter\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL)) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL))) (:VIEWER R7 NIL (:TEXT R8 NIL \"count 0\"))) :PROTOCOL 2))"
+        "((:RESET (:TILE R1 (:KEYS (\"F6\" \"Shift+F6\")) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Counter\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: (CONSP *SURFACE*) is false.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"count 0\"))) :PROTOCOL 2) (:FOCUS R1))"
     );
     assert!(q.busy(), "waiting for the person");
     q.post_event("(:key :key \"ArrowUp\" :code \"ArrowUp\")");
@@ -1075,6 +1075,145 @@ fn a_table_on_a_plain_stream_is_padded_text() {
     );
 }
 
+// ---- fields (#302) ----------------------------------------------------------
+
+/// The number of the first editor record in MESSAGES (the theme's ink
+/// `(:EDITOR "#f6eedf" ...)` is not one).
+fn first_editor(messages: &str) -> u64 {
+    messages
+        .match_indices("(:EDITOR ")
+        .map(|(at, _)| {
+            messages[at + 9..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+        })
+        .find(|digits| !digits.is_empty())
+        .unwrap_or_else(|| panic!("no editor in {messages}"))
+        .parse()
+        .unwrap()
+}
+
+/// A world whose surface is a form of one field, a phone number, with a
+/// line under it saying what the place holds, a Save that applies only
+/// while the field accepts what it shows, and a key (`r`) that resets the
+/// place from elsewhere.
+fn phone_form() -> (Quokka, String) {
+    let mut q = world();
+    pump(
+        &mut q,
+        "(defpackage :filling (:use :common-lisp :quokka-ui)) (in-package :filling) \
+         (define-presentation-type phone-number () :inherit-from 'string) \
+         (define-presentation-method parse-input ((type phone-number) text) \
+           (if (every (lambda (c) (or (digit-char-p c) (find c \" +-()\"))) text) \
+               text \
+               (error 'input-not-of-required-type :string text :type type \
+                      :format-control \"A phone number is digits, spaces and + - ( ).\"))) \
+         (defclass phone-form (viewer) ((phone :initform \"020\" :accessor phone))) \
+         (defmethod display-viewer ((v phone-form) stream) \
+           (text-field stream (phone v) :label \"Phone\" :type 'phone-number \
+                       :placeholder \"a number\") \
+           (format stream \"~&holds ~A\" (phone v))) \
+         (define-command (save-phone :applies-to phone-form :label \"Save\" :bar t \
+                                     :when (viewer-fields-valid-p v)) \
+             (v) \
+           t) \
+         (defmethod viewer-input ((v phone-form) (event key-press)) \
+           (when (equal (event-key event) \"r\") (setf (phone v) \"999\") t)) \
+         (setf *surface* (make-instance 'phone-form :title \"Phone\"))",
+        1_000_000,
+    );
+    q.start("%RUN-ENVIRONMENT").expect("starts");
+    let first = settle(&mut q);
+    (q, first)
+}
+
+/// A field shows its place, one line high, with its label and hint; text
+/// that parses is written to the place; text that does not is kept, with
+/// the complaint under it, and the place left alone; Save, whose `:when`
+/// asks `viewer-fields-valid-p`, does not apply and says why; and a place
+/// changed from elsewhere shows its new value.
+#[test]
+fn a_field_writes_its_place_and_keeps_what_does_not_parse() {
+    let (mut q, first) = phone_form();
+    assert!(
+        first.contains(":TEXT \"020\" :START 3 :END 3 :PLACEHOLDER \"a number\" :SINGLE-LINE T :LABEL \"Phone\")"),
+        "{first}"
+    );
+    assert!(first.contains("\"Phone \""), "the label: {first}");
+    assert!(first.contains("\"holds 020\""), "{first}");
+    let field = first_editor(&first);
+    assert_eq!(
+        focused(&first),
+        field,
+        "the first field has the focus: {first}"
+    );
+
+    let typed = edit(&mut q, field, "020 7946");
+    assert!(typed.contains("\"holds 020 7946\""), "written: {typed}");
+    assert!(!typed.contains(":INVALID"), "{typed}");
+
+    let wrong = edit(&mut q, field, "020 79x");
+    assert!(
+        wrong.contains("A phone number is digits, spaces and + - ( )."),
+        "{wrong}"
+    );
+    assert!(wrong.contains(":INVALID T"), "{wrong}");
+    assert!(!wrong.contains("holds 020 79x"), "not written: {wrong}");
+    assert!(
+        wrong.contains(":WHY \"Save Phone does not apply now: Phone: A phone number is digits, spaces and + - ( ).\""),
+        "Save says why: {wrong}"
+    );
+
+    // A redisplay keeps what was typed while the place holds what it did.
+    q.post_event("(:key :key \"q\" :code \"KeyQ\")");
+    assert!(!settle(&mut q).contains(":TEXT \"020 7946\""));
+
+    // Changed from elsewhere, the place wins and the complaint goes.
+    q.post_event("(:key :key \"r\" :code \"KeyR\")");
+    let reset = settle(&mut q);
+    assert!(reset.contains("\"999\""), "{reset}");
+    assert!(reset.contains("holds 999"), "{reset}");
+    assert!(!reset.contains("A phone number"), "{reset}");
+}
+
+/// `parse-input` with no method of the type's: a string type answers the
+/// text, another type reads it and checks it; `accepting-values` lays its
+/// fields out as rows of a table, the labels in the first column.
+#[test]
+fn parse_input_by_default_and_a_form_of_rows() {
+    let mut q = world();
+    let (out, _) = pump(
+        &mut q,
+        "(in-package :quokka-ui) \
+         (list (parse-input 'string \" a \") (parse-input 'integer \"12\") \
+               (handler-case (parse-input 'integer \"twelve\") \
+                 (input-not-of-required-type (c) (princ-to-string c))))",
+        1_000_000,
+    );
+    assert!(
+        out.contains("(\" a \" 12 \"\\\"twelve\\\" is not "),
+        "{out}"
+    );
+    pump(
+        &mut q,
+        "(defpackage :forming (:use :common-lisp :quokka-ui)) (in-package :forming) \
+         (defclass two (viewer) ((a :initform \"x\" :accessor a) (b :initform 3 :accessor b))) \
+         (defmethod display-viewer ((v two) stream) \
+           (accepting-values (stream) \
+             (text-field stream (a v) :label \"Name\") \
+             (text-field stream (b v) :label \"Count\" :type 'integer))) \
+         (setf *surface* (make-instance 'two :title \"Two\"))",
+        1_000_000,
+    );
+    q.start("%RUN-ENVIRONMENT").expect("starts");
+    let first = settle(&mut q);
+    assert!(first.contains("(:TABLE "), "{first}");
+    assert!(first.contains("\"Name\"))"), "{first}");
+    assert!(first.contains("\"Count\"))"), "{first}");
+    assert!(first.contains(":TEXT \"3\""), "{first}");
+}
+
 // ---- drawing (#143) --------------------------------------------------------
 
 /// A picture drawn in the listener is a drawing record of shapes, sent as
@@ -1462,7 +1601,7 @@ fn open_viewer_splits_the_focused_tile_and_draws_the_puzzle() {
     // The bar: Back does not apply at move 0, Forward does; then the
     // window's decorations, Close applying now there are two tiles.
     assert!(
-        opened.contains("(:LABEL \"Back\" :ENABLED NIL)"),
+        opened.contains("(:LABEL \"Back\" :ENABLED NIL :WHY \"Step Back does not apply now: (PLUSP (CURRENT-STEP V)) is false.\")"),
         "{opened}"
     );
     assert!(

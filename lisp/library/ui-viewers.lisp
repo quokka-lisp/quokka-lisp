@@ -35,7 +35,10 @@
    ;; viewer drawn every frame, whether it has stopped being ticked after
    ;; an error, until an event draws it again (#232).
    (complaint :initform nil :accessor %viewer-complaint)
-   (ticking-stopped :initform nil :accessor %viewer-ticking-stopped)))
+   (ticking-stopped :initform nil :accessor %viewer-ticking-stopped)
+   ;; The fields its last drawing drew, with what the person typed into
+   ;; them (`ui-fields.lisp`, #302).
+   (fields :initform nil :accessor %viewer-fields)))
 
 ;;; A viewer's own record, the root of its tree, knows the viewer.
 (defclass viewer-root (viewer-record)
@@ -182,10 +185,12 @@
   (list (find-method #'viewer-input nil (list (find-class 'viewer) (find-class t)))))
 
 ;;; The record that takes the focus when the keyboard moves to VIEWER's
-;;; tile (#241): by default the tile itself, whose keys then come to the
-;;; viewer; a viewer you type into answers its editor.
+;;; tile (#241): by default its first field (#302), so that a form can be
+;;; typed into at once, or else the tile itself, whose keys then come to
+;;; the viewer; the listener answers its form.
 (defgeneric viewer-focus-record (viewer))
-(defmethod viewer-focus-record ((viewer viewer)) (viewer-tile viewer))
+(defmethod viewer-focus-record ((viewer viewer))
+  (or (%first-field-record viewer) (viewer-tile viewer)))
 
 ;;; The package VIEWER is drawn in: `*package*` while `display-viewer`
 ;;; runs, so that `present` and `~S` print the names of its own program
@@ -711,6 +716,12 @@
   (%queue-message (lambda () (%theme-message *theme*)))
   (%queue-message (lambda () (list :reset (%layout-node (%shown-layout) t)
                                    :protocol %display-protocol)))
+  ;; Nothing has the focus yet, when the environment starts on a surface of
+  ;; its own: the focused viewer chooses, now that it has drawn, so that a
+  ;; form can be typed into at once and any other tile takes the keys
+  ;; (#302, #241).
+  (when (and (null %focused-record) %focused-viewer)
+    (setq %focused-record (viewer-focus-record %focused-viewer)))
   (when %focused-record
     (push (list :focus %focused-record) %display-queue))
   layout)
@@ -819,8 +830,19 @@
 ;;; showed. A drawing that fails stops a viewer drawn every frame from being
 ;;; ticked (`%tick-viewers`). In a form the listener runs, the error is the
 ;;; form's, for its debugger.
+;;; The fields drawn so far in the viewer being drawn, in a list's car
+;;; (`ui-fields.lisp`).
+(defvar %fields-drawn nil)
+
+;;; The viewer whose contents are being drawn, for `command-button` and
+;;; `text-field`. Proclaimed above `%draw-contents`, which binds it: below
+;;; it, as it was until #302, the binding there was lexical, and a field
+;;; drawn never found its viewer.
+(defvar %drawing-viewer nil)
+
 (defun %draw-contents (viewer)
   (let* ((fresh (make-instance 'viewer-root :viewer viewer))
+         (fields (list nil))
          (drawn (block drawing
                   (handler-bind ((error (lambda (condition)
                                           (unless %listener-evaluating
@@ -828,9 +850,13 @@
                                             (return-from drawing nil)))))
                     (let ((*standard-output* (make-record-stream fresh))
                           (%drawing-viewer viewer)
+                          (%fields-drawn fields)
                           (*package* (viewer-package viewer)))
                       (display-viewer viewer *standard-output*))
                     t))))
+    ;; The fields this drawing drew are the viewer's; one not drawn again
+    ;; is forgotten, with whatever was typed into it.
+    (when drawn (setf (%viewer-fields viewer) (car fields)))
     (unless drawn
       (setf (%viewer-ticking-stopped viewer) t)
       (setq fresh (and (%viewer-complaint viewer)
@@ -841,9 +867,6 @@
           (format stream "~&; ~A~%" (%viewer-complaint viewer))))
       (setf (%viewer-complaint viewer) nil))
     (values fresh drawn)))
-
-;;; The viewer whose contents are being drawn, for `command-button`.
-(defvar %drawing-viewer nil)
 
 ;;; Draw VIEWER's contents again and reconcile them with what the page
 ;;; has; true if `display-viewer` finished (`%draw-contents`).
@@ -1249,6 +1272,13 @@
     (or (and viewer (viewer-input viewer event))
         (%platform-input viewer event))))
 
+;;; What an editor does when the page says its text changed, the record
+;;; holding the new text already: nothing, for most, the page having done
+;;; it; a field writes its place (`ui-fields.lisp`). Whether the viewers
+;;; should be drawn again.
+(defgeneric %editor-edited (editor))
+(defmethod %editor-edited ((editor editor-record)) nil)
+
 ;;; What the platform does with an event the viewer did not use (#242): a
 ;;; button's action, the menu on a right press, a presentation dropped
 ;;; into an editor, help while you type in a Lisp editor, a command's key.
@@ -1264,6 +1294,7 @@
       (key-press (or (and editor (%editing-event editor event))
                      (and viewer (%run-key-command viewer event))))
       (key-down (and viewer (%run-key-command viewer event)))
+      (edit (and editor (%editor-edited editor)))
       (t nil))))
 
 ;;; The events a viewer's class has methods for, of those the page sends

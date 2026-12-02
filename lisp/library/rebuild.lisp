@@ -54,7 +54,8 @@
     "lisp/library/eval.lisp" "lisp/library/ui-records.lisp"
     "lisp/library/ui-themes.lisp" "lisp/library/ui-viewers.lisp"
     "lisp/library/ui-drawing.lisp" "lisp/library/ui-presentations.lisp"
-    "lisp/library/ui-tables.lisp" "lisp/library/ui-commands.lisp" "lisp/library/ui-editing.lisp"
+    "lisp/library/ui-tables.lisp" "lisp/library/ui-commands.lisp"
+    "lisp/library/ui-fields.lisp" "lisp/library/ui-editing.lisp"
     "lisp/library/listener.lisp" "lisp/library/inspector.lisp"
     "lisp/library/stores.lisp" "lisp/library/journals.lisp"
     "lisp/library/rebuild.lisp" "lisp/library/packages.lisp"))

@@ -81,6 +81,60 @@
       (and (%lisp-type-p type) (presentation-typep (presentation-object presentation) type))))
 
 ;;; ------------------------------------------------------------------------
+;;; Presentation methods (#302)
+;;;
+;;; CLIM's presentation generic functions, `parse-input` here and `present`
+;;; (step E), choose a method by a presentation type. A type is a name in
+;;; the lattice above, not always a class, so CLOS cannot choose it:
+;;; `define-presentation-method` keeps a function under the generic
+;;; function's name and the type's, and a call finds the most specific
+;;; along the type's supertypes, as CLOS would along a class's precedence
+;;; list. A class's name, such as the Rolodex's `card`, is a type whose
+;;; supertypes are its superclasses.
+
+;;; Generic function name → `((type . function)...)`.
+(defvar %presentation-methods (make-hash-table :test 'eq))
+
+;;; `(define-presentation-method name lambda-list body...)`: LAMBDA-LIST
+;;; has one parameter written `(var type-name)`, as CLIM writes it, and VAR
+;;; is bound to the type the method was called with. A parameter written
+;;; `(var class)` after it, as CLIM specialises a view, is plain here.
+(defmacro define-presentation-method (name lambda-list &body body)
+  (let* ((spec (find-if #'consp lambda-list))
+         (plain (mapcar (lambda (p) (if (consp p) (car p) p)) lambda-list)))
+    (unless spec
+      (error "~S's lambda list has no parameter (type name): ~S" name lambda-list))
+    `(%add-presentation-method ',name ',(cadr spec)
+                               (lambda ,plain (declare (ignorable ,(car spec))) ,@body))))
+
+(defun %add-presentation-method (name type function)
+  (let* ((methods (gethash name %presentation-methods))
+         (old (assoc type methods)))
+    (if old
+        (setf (cdr old) function)
+        (setf (gethash name %presentation-methods) (acons type function methods)))
+    name))
+
+;;; The function for the generic function NAME and presentation TYPE, or
+;;; nil.
+(defun %find-presentation-method (name type)
+  (let ((methods (gethash name %presentation-methods)))
+    (and methods
+         (dolist (each (%presentation-type-lineage type) nil)
+           (let ((entry (assoc each methods)))
+             (when entry (return (cdr entry))))))))
+
+;;; TYPE and its supertypes, most specific first, ending with t.
+(defun %presentation-type-lineage (type)
+  (cond ((eq type t) (list t))
+        ((and (symbolp type) (nth-value 1 (gethash type %presentation-types)))
+         (cons type (%presentation-type-lineage (car (gethash type %presentation-types)))))
+        ((and (symbolp type) (find-class type nil))
+         (append (mapcar #'class-name (%class-ancestors (find-class type)))
+                 (list t)))
+        (t (list type t))))
+
+;;; ------------------------------------------------------------------------
 ;;; Making presentations
 
 ;;; `(with-output-as-presentation (stream object type) body...)`: what BODY

@@ -150,12 +150,38 @@
                         (%presentation-matches-p presentation (command-applies-to command))))
                  %commands))
 
+;;; Why a command's `:when` said no, when it knows better than "the form
+;;; is false": `viewer-fields-valid-p` leaves the first complaint here.
+(defvar %unmet-reason nil)
+
 ;;; Does COMMAND make sense for OBJECT now? A `:when` that signals says no.
 (defun %command-enabled-p (command object)
   (let ((test (command-when command)))
     (or (null test)
         (handler-case (and (funcall test object) t)
           (error () nil)))))
+
+;;; Whether COMMAND makes sense for OBJECT now, and if not, the reason its
+;;; `:when` left (`viewer-fields-valid-p` leaves one), or nil. The frame
+;;; asks this of every bar command at every redisplay, so it formats
+;;; nothing: building the sentence here took a frame's redisplay from
+;;; 5,184 steps to 81,686 (#302).
+(defun %command-state (command object)
+  (let ((%unmet-reason nil))
+    (if (%command-enabled-p command object)
+        (values t nil)
+        (values nil %unmet-reason))))
+
+;;; Why COMMAND does not apply, as the command line says it and a button's
+;;; hover text shows it (#302): REASON, the one its `:when` left, or else
+;;; the form that was false.
+(defun %command-why (command reason)
+  (format nil "~A does not apply now: ~A"
+          (%command-title (command-name command))
+          (or reason
+              ;; The form as it was written, in its own package.
+              (let ((*package* (or (symbol-package (command-name command)) *package*)))
+                (format nil "~S is false." (command-when-form command))))))
 
 ;;; Run COMMAND on OBJECT, if it makes sense; whether it ran.
 (defun %run-command-on (command object)
@@ -184,12 +210,21 @@
 
 ;;; A button for COMMAND on OBJECT. Keyed by the command, so that a button
 ;;; keeps its number when the buttons before it change. ENABLED is whether
-;;; it applies, if already known, or `:ask`.
-(defun %command-button-record (command object &optional label (enabled :ask))
-  (%make-button (or label (command-label command))
-                (if (eq enabled :ask) (%command-enabled-p command object) enabled)
-                (lambda () (%run-command-on command object))
-                (command-name command)))
+;;; it applies, if already known, with REASON as `%command-state` answers
+;;; it; or `:ask`. A button that does not apply says why (`:why`), which
+;;; the page shows when the pointer rests on it (#302).
+(defun %command-button-record (command object &optional label (enabled :ask) reason)
+  (multiple-value-bind (enabled reason)
+      (if (eq enabled :ask) (%command-state command object) (values enabled reason))
+    (let ((why (if enabled nil (%command-why command reason)))
+          (button (%make-button (or label (command-label command))
+                                enabled
+                                (lambda () (%run-command-on command object))
+                                (command-name command))))
+      (when why
+        (setf (record-properties button)
+              (append (record-properties button) (list :why why))))
+      button)))
 
 ;;; A click on a button presses it, if it applies.
 (defun %click (target)
@@ -229,19 +264,21 @@
           ;; Made in a function of its own: a closure made here would
           ;; share `dolist`'s one variable and find it nil when clicked.
           (add-record frame (%command-button-record command viewer nil
-                                                    (if state (third state) :ask))))))))
+                                                    (if state (third state) :ask)
+                                                    (and state (fourth state)))))))))
 
 ;;; A title as text: a string as it is, anything else as `princ` writes it.
 (defun %title-text (title)
   (if (stringp title) title (princ-to-string title)))
 
-;;; The title, and each bar command with whether it applies now.
+;;; The title, and each bar command with whether it applies now and, if
+;;; not, the reason its `:when` left.
 (defmethod viewer-frame-cache-value ((viewer viewer))
   (cons (%title-text (viewer-title viewer))
         (mapcan (lambda (command)
                   (if (and (command-bar command) (%single-argument-p command))
-                      (list (command-name command) (command-label command)
-                            (%command-enabled-p command viewer))
+                      (multiple-value-bind (enabled reason) (%command-state command viewer)
+                        (list (command-name command) (command-label command) enabled reason))
                       nil))
                 (viewer-commands viewer))))
 
@@ -533,7 +570,16 @@
     (setq %focused-viewer viewer
           %focused-record tile)
     (when (member viewer (%layout-viewers *surface*)) (setq %command-target viewer))
-    (%queue-message (lambda () (if (%record-shown tile) (list :focus (record-id tile)) nil)))))
+    ;; Which record within the tile is chosen when the page is told, after
+    ;; the viewer has drawn: its first field, say (#302).
+    (%queue-message (lambda ()
+                      (let ((record (if (eq %focused-viewer viewer)
+                                        (viewer-focus-record viewer)
+                                        tile)))
+                        (cond ((not (%record-shown record)) nil)
+                              (t (when (eq %focused-viewer viewer)
+                                   (setq %focused-record record))
+                                 (list :focus (record-id record)))))))))
 
 ;;; Take VIEWER off the surface. A generic function, whose default simply
 ;;; closes: an application that holds unsaved work specialises it, or makes
@@ -693,13 +739,8 @@
                                                   (%command-title (command-name command))
                                                   (viewer-title target))))
                  ((not (%command-enabled-p command target))
-                  ;; The form as it was written, in its own package.
-                  (%command-line-say line
-                                     (let ((*package* (or (symbol-package (command-name command))
-                                                          *package*)))
-                                       (format nil "~A does not apply now: ~S is false."
-                                               (%command-title (command-name command))
-                                               (command-when-form command)))))
+                  (%command-line-say line (%command-why command
+                                                         (nth-value 1 (%command-state command target)))))
                  (t (%command-line-say line "")
                     (%run-command-on command target))))
           (t (setf (%command-line-pending line) command)

@@ -104,6 +104,9 @@
                   border: 0; border-radius: 4px; padding: 2px 6px; margin: 0; outline: none; }
       .q-editor:focus { box-shadow: 0 0 0 1px var(--q-accent); }
       .q-editor[readonly] { background: transparent; }
+      /* A field whose text was not accepted, and the complaint under it (#302). */
+      .q-editor.q-invalid, .q-editor.q-invalid:focus { box-shadow: 0 0 0 1px var(--q-error); }
+      .q-complaint { display: block; font-size: 12px; margin-top: 2px; }
       /* A Lisp editor (#202): its text drawn by a layer behind the text
          area, which keeps the caret and the selection; both share font,
          padding and wrapping, so that every character lies in one place. */

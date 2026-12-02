@@ -267,6 +267,10 @@ splits the tile with the focus and shows a new viewer in the other half;
 is `tests/tutorials/tower-of-hanoi.lisp`. A viewer lines up a list with
 CLIM's `formatting-table`, `formatting-row` and `formatting-cell` (#301):
 the page sizes the columns, and text written outside a cell is an error.
+`text-field` binds a field to a place and `accepting-values` lays fields
+out as a labelled form (#302); a presentation type checks what is typed
+with a `parse-input` method, and a command whose `:when` asks
+`viewer-fields-valid-p` says on its button why it does not apply.
 
 The page's script is the host: it sizes each slice from how long the last
 one took, hands the world's display messages to the renderer
@@ -380,7 +384,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3164 :REPLACED 2244)`, and the numbers
+- Every rebuild reports `(:FORMS 3196 :REPLACED 2266)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its

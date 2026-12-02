@@ -315,7 +315,8 @@ export class Model {
       case "text":
         return struck(node.text);
       case "editor":
-        return `[${node.props.text ?? ""}]`;
+        // A field not accepting what it holds is marked with a bang.
+        return `[${node.props.text ?? ""}]${node.props.invalid ? "!" : ""}`;
       case "drawing":
         return `<drawing ${node.props.width}x${node.props.height}: ${this.shapes(node)}>\n`;
       // A table's row on a line, its cells between bars (#301).
@@ -765,11 +766,15 @@ export class View {
         const key = (kind) => (event) => {
           // Enter or Space on a button is the browser's: it presses it.
           if (event.target.closest("button") && (event.key === "Enter" || event.key === " ")) return;
-          if (event.target.closest("textarea")) {
+          const area = event.target.closest("textarea");
+          if (area) {
             // From inside an editor only a function key comes on to the
-            // tile, one the editor did not take: F6 to the next tile (#241).
-            if (kind === "key-down" && /^F\d+$/.test(event.key) && !event.defaultPrevented
-                && wantsKey(node.props.keys, event)) {
+            // tile, one the editor did not take: F6 to the next tile (#241);
+            // and from a field of one line, Enter and Escape, to which a
+            // form's Save and Cancel are bound (#302).
+            const passed = (/^F\d+$/.test(event.key) && !event.defaultPrevented)
+              || (area.singleLine && (event.key === "Enter" || event.key === "Escape"));
+            if (kind === "key-down" && passed && wantsKey(node.props.keys, event)) {
               event.preventDefault();
               this.post(keyEvent(node.id, event));
             }
@@ -882,7 +887,10 @@ export class View {
     area.spellcheck = false;
     area.rows = 1;
     area.value = node.props.text ?? "";
+    area.singleLine = !!node.props["single-line"];
     area.addEventListener("input", () => {
+      // A field of one line keeps none, though one may be pasted (#302).
+      if (area.singleLine && area.value.includes("\n")) area.value = area.value.replace(/\n/g, " ");
       node.props.text = area.value;
       this.fit(area);
       this.drawMarks(area);
@@ -892,6 +900,12 @@ export class View {
       // An Enter that confirms an input method's composition is the
       // browser's, as the rest of input methods are (decision 5).
       if (event.isComposing || event.keyCode === 229) return;
+      // A field of one line takes no new line (#302): Enter goes on to its
+      // tile, where a form's Save may be bound to it.
+      if (area.singleLine && event.key === "Enter") {
+        event.preventDefault();
+        return;
+      }
       // Tab is the world's in a Lisp editor (completion), so Escape and
       // then Tab leaves the editor, as the browser's Tab would (#241, WCAG
       // 2.1.2). A modifier on its own, the Shift of Shift-Tab, keeps the
@@ -1196,6 +1210,14 @@ export class View {
       if (node.props[role]) classes.push(`q-role-${role.toLowerCase()}`);
     }
     if (node.kind === "editor") element.readOnly = !!node.props.readonly;
+    // A field's hint while it is empty, its one line, and whether what it
+    // holds was not accepted (#302).
+    if (node.kind === "editor") {
+      element.placeholder = node.props.placeholder ?? "";
+      element.singleLine = !!node.props["single-line"];
+      if (node.props.invalid) classes.push("q-invalid");
+    }
+    if (node.props.complaint) classes.push("q-complaint");
     if (node.kind === "editor") classes.push("q-editor");
     if (node.kind === "text" && node.props.title) classes.push("q-title");
     if (node.props.selected) classes.push("q-selected");
@@ -1205,6 +1227,8 @@ export class View {
     if (node.kind === "button") {
       element.textContent = node.props.label ?? "";
       element.disabled = !node.props.enabled;
+      // Why it does not apply, shown when the pointer rests on it (#302).
+      element.title = node.props.why ?? "";
     }
     this.describe(node, element);
   }
@@ -1276,6 +1300,22 @@ export class View {
     } else if (node.kind === "table" || node.kind === "row" || node.kind === "cell") {
       // A table drawn by CSS other than a table's loses these (#301).
       element.setAttribute("role", node.kind);
+    }
+    // A field not accepting what it holds is invalid, described by the
+    // complaint under it (#302).
+    if (node.props.complaint) element.id = `q-complaint-${node.id}`;
+    if (node.kind === "editor") {
+      if (node.props.invalid) {
+        element.setAttribute("aria-invalid", "true");
+        queueMicrotask(() => {
+          const siblings = node.parent ? node.parent.children : [];
+          const next = siblings[siblings.indexOf(node) + 1];
+          if (next && next.props.complaint) element.setAttribute("aria-describedby", `q-complaint-${next.id}`);
+        });
+      } else {
+        element.removeAttribute("aria-invalid");
+        element.removeAttribute("aria-describedby");
+      }
     }
     if (node.props.live) element.setAttribute("aria-live", "polite");
   }

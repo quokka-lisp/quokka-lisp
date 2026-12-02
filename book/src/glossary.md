@@ -350,6 +350,9 @@ repeat. Real processors are built around the same three steps. Quokka's loop
 also counts down a step budget, so it can stop between instructions (rule 4).
 ([25](part-3-compiling/25-a-machine-made-of-instructions.md))
 
+<a id="field"></a>
+**Field.** A box on the screen to type a value into, bound to a [place](#place): it shows what the place holds and writes what is typed, once its [presentation](#presentation) type accepts it. Text not accepted yet is kept by the field, with a complaint under it, and the place is left alone. ([121](part-14-tables/121-fields.md))
+
 <a id="fill-pointer"></a>
 **Fill pointer.** An index into a vector saying how many of its elements are in use: `length` answers it, `vector-push` stores at it and moves it on, and the elements after it stay in the vector unseen. ([55](part-6-self-hosting/55-arrays.md))
 
@@ -812,6 +815,9 @@ the core VM has no filesystem, and interpreted at boot. `defun`, `when`,
 
 <a id="presentation"></a>
 **Presentation.** Output that remembers the object it stands for, and the type it was shown as, so that clicking it gives you the object and not just text. From the Symbolics Lisp machines and CLIM; in Quokka an [output record](#output-record) with two slots of its own. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [109](part-13-presentations/109-objects-on-the-screen.md))
+
+<a id="presentation-method"></a>
+**Presentation method.** A function chosen by a presentation type, as a method of a generic function is chosen by a class. A presentation type need not be a class, so the method is found by walking the type's supertypes by hand. `parse-input` is one. ([121](part-14-tables/121-fields.md))
 
 <a id="pretty-printer"></a>
 **Pretty printer.** The part of a Common Lisp printer that lays a long form out over several lines with indentation, controlled by `*print-pretty*`, `*print-right-margin*` and their kin. Tier 2 in Quokka: the variables exist and are not yet consulted. ([52](part-6-self-hosting/52-printing-for-another-lisp.md))

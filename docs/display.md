@@ -94,13 +94,13 @@ grow by phase:
 | `:viewer` | a viewer's area, holding its contents | 4 |
 | `:block` | children stacked downwards; text inside keeps its line breaks | 4 |
 | `:text` | a run of text in one style | 4 |
-| `:editor` | text the person edits, in place | 4 |
+| `:editor` | text the person edits, in place; a field's also `:single-line`, `:placeholder`, `:label` and, while it does not accept its text, `:invalid` | 4; fields 6 (step D, #302) |
 | `:drawing` | shapes in a box of their own, as SVG (`:width`, `:height`, `:scale`) | 4 (step I) |
 | `:group` | shapes under a transformation `(:transform (a b c d e f))` | 4 (step I) |
 | `:shape` | one shape: `:type` `:rectangle`, `:ellipse`, `:line`, `:polyline`, `:polygon` or `:text`, its geometry, `:ink`, `:filled`, `:line-thickness` | 4 (step I) |
 | `:tile` | a viewer's place in the layout: its frame, then the viewer | 5 (step E, #206) |
 | `:frame` | a tile's title and command bar, drawn by Lisp | 5 (step E, #206) |
-| `:button` | a command's button: `:label`, `:enabled` | 5 (step E, #206) |
+| `:button` | a command's button: `:label`, `:enabled`, and `:why` it does not apply | 5 (step E, #206); `:why` 6 (step D, #302) |
 | `:menu` | the menu a right press opens, shown where the pointer was | 5 (step E, #206) |
 | `:presentation` | a record that shows an object, clickable; an SVG group inside a picture | 5 (step E, #205) |
 | `:table`, `:row`, `:cell` | `formatting-table`'s rows of cells, drawn as an HTML table whose columns the browser sizes (`:x-spacing`, `:y-spacing`, `:equalize-column-widths`; a cell's `:align-x`, `:align-y`, `:min-width`, `:min-height`) | 6 (step C, #301) |
