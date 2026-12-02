@@ -167,6 +167,7 @@
 - [Tables](part-14-tables/120-tables.md)
 - [Fields](part-14-tables/121-fields.md)
 - [Commands that take more](part-14-tables/122-commands-that-take-more.md)
+- [Slots](part-14-tables/123-slots.md)
 
 # Looking ahead
 

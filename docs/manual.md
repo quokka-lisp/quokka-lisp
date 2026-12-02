@@ -274,7 +274,10 @@ with a `parse-input` method, and a command whose `:when` asks
 A command may take an object after its viewer, `(v (card 'card))`, which
 a row's `(command-button stream 'edit-card card)`, a right press on a card
 or a click asked for by the command line supplies; `:confirm` asks first,
-in a dialog over the tile (#303).
+in a dialog over the tile (#303). `define-layout` names the places a
+program's viewers go; `(open-layout 'name)` puts one beside the listener,
+`(open-viewer 'class :slot :detail)` opens a viewer into a slot, and
+`viewer-in-slot` says what is in one (#304).
 
 The page's script is the host: it sizes each slice from how long the last
 one took, hands the world's display messages to the renderer
@@ -388,7 +391,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3205 :REPLACED 2272)`, and the numbers
+- Every rebuild reports `(:FORMS 3224 :REPLACED 2286)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its

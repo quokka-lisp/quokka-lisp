@@ -657,11 +657,27 @@
 
 ;;; Open VIEWER, or a new viewer of class VIEWER made with INITARGS, on the
 ;;; surface: the tile with the focus is split along its longer side and the
-;;; viewer put in the new half, with the focus. Made where it is called,
-;;; placed by the command loop (#149). Answers the viewer.
-(defun open-viewer (viewer &rest initargs)
-  (let ((viewer (if (typep viewer 'viewer) viewer (apply #'make-instance viewer initargs))))
-    (call-in-command-loop (lambda () (%place-viewer viewer)))
+;;; viewer put in the new half, with the focus; or, given SLOT, put in the
+;;; slot of that name of a layout on the surface, in place of what is there
+;;; (`ui-layouts.lisp`, #304). SLOT is not an initarg of the viewer. Made
+;;; where it is called, placed by the command loop (#149); a slot that is on
+;;; no layout is the caller's error. Answers the viewer.
+(defun open-viewer (viewer &rest initargs &key slot &allow-other-keys)
+  (when (and slot (not (%slot-entry slot)))
+    (error "There is no slot ~S on the surface." slot))
+  (let ((viewer (if (typep viewer 'viewer)
+                    viewer
+                    (apply #'make-instance viewer
+                           (do ((tail initargs (cddr tail))
+                                (kept nil))
+                               ((endp tail) (nreverse kept))
+                             (unless (eq (car tail) :slot)
+                               (push (car tail) kept)
+                               (push (cadr tail) kept)))))))
+    (call-in-command-loop (lambda ()
+                            (if slot
+                                (%place-viewer-in-slot viewer slot)
+                                (%place-viewer viewer))))
     viewer))
 
 (defun %place-viewer (viewer)
@@ -708,12 +724,13 @@
 ;;; unsaved work is the application's policy, not the platform's).
 (defgeneric close-viewer (viewer))
 (defmethod close-viewer ((viewer viewer))
-  (when (eq %zoomed viewer) (setq %zoomed nil))
-  (set-layout (%layout-replacing *surface* viewer nil))
-  (when (eq %focused-viewer viewer)
-    (let ((next (car (%tile-viewers))))
-      (setq %focused-viewer nil)
-      (when next (%focus-viewer next))))
+  ;; A viewer in a layout's slot leaves the slot empty, which keeps the
+  ;; focus; any other takes its tile away (#304).
+  (let ((empty (%take-off-surface viewer)))
+    (when (eq %focused-viewer viewer)
+      (let ((next (or empty (car (%tile-viewers)))))
+        (setq %focused-viewer nil)
+        (when next (%focus-viewer next)))))
   viewer)
 
 ;;; The viewer *Split* puts in the other half: the environment says which
@@ -740,9 +757,9 @@
   (%place-viewer (make-instance *split-viewer-class*)))
 
 (define-command (close-tile :applies-to viewer :label "Close" :bar t
-                            :when (consp *surface*))
+                            :when (%closable-p v))
     (v)
-  "Close this tile; the last one stays."
+  "Close this tile; the last one stays, and a slot is left empty."
   (close-viewer v))
 
 ;;; The keyboard alone reaches every tile (#241): F6 and Shift-F6, the keys

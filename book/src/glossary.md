@@ -1066,6 +1066,9 @@ the form at point, jump to a definition, show arguments while you type — is a
 good specification for Quokka's own environment. Its architecture is the one
 Quokka does not have, because the editor will live inside the image. ([Further reading](further-reading.md))
 
+<a id="slot-of-a-layout"></a>
+**Slot (of a layout).** A named place on the screen that a program opens [viewers](#viewer) into, such as the Rolodex's `:detail`, described with the others by `define-layout`. A slot always holds a viewer: the one opened into it, or one that says *Nothing open*. Not to be confused with a slot of a CLOS object. ([123](part-14-tables/123-slots.md))
+
 <a id="special-operator"></a>
 **Special operator.** A form that decides for itself whether, when, or in what environment its arguments are evaluated — or whose arguments are not expressions at all. `if` must be one, or both branches would run before it could choose. Common Lisp has exactly 25, they are a *basis* rather than a feature list, and everything else is macros over them. ([9](part-2-reading-and-running/09-what-a-form-means.md), [13](part-2-reading-and-running/13-the-special-operators.md))
 

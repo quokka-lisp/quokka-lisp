@@ -382,6 +382,7 @@ Each chapter answers one question.
 | 120 | [Tables](part-14-tables/120-tables.md) | Who works out how wide a column is, when the world cannot measure its own text? |
 | 121 | [Fields](part-14-tables/121-fields.md) | Where does the text in a field live while it is not yet a value, and how does a form say why Save does not apply? |
 | 122 | [Commands that take more](part-14-tables/122-commands-that-take-more.md) | Where does a command's second argument come from, and how does a command ask first when nothing may wait? |
+| 123 | [Slots](part-14-tables/123-slots.md) | How does a program name the places on the screen its viewers open into, without teaching the tree of tiles anything new? |
 | — | [The environment, on paper](looking-ahead/the-environment-on-paper.md) | What will a person see and use once phases 4 to 6 are built, and what changes when a program is a live database of definitions instead of a pile of files? |
 
 Chapters 3 and 4 come before 5 and 6 because of the contracts-first rule: 3
@@ -442,7 +443,7 @@ Still to come, and deliberately so:
   and what it let the tests find, chapter 107 a screen that keeps turning
   while a form runs, chapter 108 which of two matching records survives, and
   chapter 109 presentations, commands and the inspector, chapter 110
-  themes as Lisp objects, chapter 111 the first round of speed work, chapter 112 the slot protocol, chapter 113 journalled stores, chapter 114 a world that keeps itself, chapter 115 the system's own source in the world, chapter 116 help while you type, chapter 117 the third round of speed work, and chapter 118 phase 5's gate, the Tower of Hanoi tutorial run as a test. Part XIV is phase 6, tables, fields and stores, and opens with chapter 119, events as objects that a viewer handles by methods, and the keyboard alone; chapter 120 adds tables, laid out by the page, chapter 121 fields bound to places, checked by their presentation types, and chapter 122 commands of more than one argument, a question asked before a command runs, and objects drawn by their type.
+  themes as Lisp objects, chapter 111 the first round of speed work, chapter 112 the slot protocol, chapter 113 journalled stores, chapter 114 a world that keeps itself, chapter 115 the system's own source in the world, chapter 116 help while you type, chapter 117 the third round of speed work, and chapter 118 phase 5's gate, the Tower of Hanoi tutorial run as a test. Part XIV is phase 6, tables, fields and stores, and opens with chapter 119, events as objects that a viewer handles by methods, and the keyboard alone; chapter 120 adds tables, laid out by the page, chapter 121 fields bound to places, checked by their presentation types, and chapter 122 commands of more than one argument, a question asked before a command runs, and objects drawn by their type, and chapter 123 layouts of named slots.
   Still to come are the
   rest of the condition system, `loop` and the rest, in phases 3 to 5.
 - **Bytecode**, which is two things. A **bytecode VM** in Rust that executes a

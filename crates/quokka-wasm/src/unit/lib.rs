@@ -409,7 +409,7 @@ fn frames_raw_keys_and_pointers_reach_a_viewer() {
     let first = q_ids(&mut seen, &settle(&mut q));
     assert_eq!(
         first,
-        "((:RESET (:TILE R1 (:EVENTS (:KEY-DOWN :KEY-UP) :KEYS (\"F6\" \"Shift+F6\") :EVERY-FRAME T) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Ticker\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: (CONSP *SURFACE*) is false.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"0.00 NIL\"))) :PROTOCOL 2) (:FOCUS R1))"
+        "((:RESET (:TILE R1 (:EVENTS (:KEY-DOWN :KEY-UP) :KEYS (\"F6\" \"Shift+F6\") :EVERY-FRAME T) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Ticker\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"0.00 NIL\"))) :PROTOCOL 2) (:FOCUS R1))"
     );
     q.post_event("(:frame :seconds 0.25)");
     q.post_event("(:frame :seconds 0.25)");
@@ -573,7 +573,7 @@ fn the_environment_shows_its_surface_and_redraws_what_changed() {
     let (mut q, first) = counter();
     assert_eq!(
         q_ids(&mut seen, &first),
-        "((:RESET (:TILE R1 (:KEYS (\"F6\" \"Shift+F6\")) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Counter\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: (CONSP *SURFACE*) is false.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"count 0\"))) :PROTOCOL 2) (:FOCUS R1))"
+        "((:RESET (:TILE R1 (:KEYS (\"F6\" \"Shift+F6\")) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Counter\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"count 0\"))) :PROTOCOL 2) (:FOCUS R1))"
     );
     assert!(q.busy(), "waiting for the person");
     q.post_event("(:key :key \"ArrowUp\" :code \"ArrowUp\")");
@@ -1356,6 +1356,93 @@ fn confirm_asks_before_a_command_runs() {
     let yes = node_id(&asked, "BUTTON", " (:LABEL \"Forget\" :ENABLED T").expect("yes");
     let done = click(&mut q, yes);
     assert!(done.contains("log -Ada\""), "{done}");
+}
+
+// ---- layouts with named slots (#304) -----------------------------------------
+
+/// A layout of two slots, and a viewer of a line of text to put in them,
+/// typed into the listener.
+fn laid_out() -> (Quokka, String) {
+    let (mut q, first) = listener();
+    let program = "(defpackage :laying (:use :common-lisp :quokka-ui)) (in-package :laying) \
+         (define-layout two () \
+           (:side-by-side (:slot :main :weight 3) \
+                          (:slot :detail :weight 2))) \
+         (define-viewer note () ((text :initarg :text :reader text))) \
+         (defmethod display-viewer ((v note) stream) (write-string (text v) stream))";
+    let after = type_in(&mut q, focused(&first), program, "Enter");
+    assert!(after.contains("DISPLAY-VIEWER"), "{after}");
+    let opened = type_in(&mut q, focused(&after), "(open-layout 'two)", "Enter");
+    (q, opened)
+}
+
+/// Type FORM into the listener's form with the caret and press Enter.
+fn at_listener(q: &mut Quokka, messages: &str, form: &str) -> String {
+    let editor = node_id(
+        messages,
+        "EDITOR",
+        " (:TEXT \"\" :START 0 :END 0 :KEYS (\"Enter\" \"Meta",
+    )
+    .expect("the listener's input");
+    type_in(q, editor, form, "Enter")
+}
+
+/// `open-layout` puts the layout beside the listener, its slots empty and
+/// titled by their names, weighted as it says; `open-viewer :slot` fills a
+/// slot, `viewer-in-slot` answers its viewer, another `open-viewer` into
+/// it replaces that one, Close empties it again and does not apply to an
+/// empty slot, and a slot that is on no layout is an error.
+#[test]
+fn a_layout_has_slots_that_viewers_open_into() {
+    let (mut q, opened) = laid_out();
+    assert!(
+        opened.contains("(:SPLIT :HORIZONTAL (3 (:TILE "),
+        "{opened}"
+    );
+    assert!(opened.contains("(2 (:TILE "), "{opened}");
+    assert!(opened.contains("(:TITLE T) \"Main\")"), "{opened}");
+    assert!(opened.contains("(:TITLE T) \"Detail\")"), "{opened}");
+    assert_eq!(opened.matches("\"Nothing open\"").count(), 2, "{opened}");
+    assert_eq!(
+        opened
+            .matches("(:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the slot is empty.\")")
+            .count(),
+        2,
+        "{opened}"
+    );
+
+    let filled = at_listener(
+        &mut q,
+        &opened,
+        "(open-viewer 'note :text \"hello\" :slot :detail)",
+    );
+    assert!(filled.contains("\"hello\""), "{filled}");
+    let asked = at_listener(&mut q, &filled, "(text (viewer-in-slot :detail))");
+    assert!(asked.contains("\"\\\"hello\\\"\""), "{asked}");
+
+    let replaced = at_listener(
+        &mut q,
+        &asked,
+        "(open-viewer 'note :text \"again\" :slot :detail)",
+    );
+    assert!(replaced.contains("\"again\""), "{replaced}");
+    let asked = at_listener(&mut q, &replaced, "(text (viewer-in-slot :detail))");
+    assert!(asked.contains("\"\\\"again\\\"\""), "{asked}");
+
+    let closed = at_listener(&mut q, &asked, "(close-viewer (viewer-in-slot :detail))");
+    assert!(closed.contains("\"Nothing open\""), "{closed}");
+    let asked = at_listener(&mut q, &closed, "(viewer-in-slot :detail)");
+    assert!(asked.contains("\"NIL\""), "{asked}");
+
+    let wrong = at_listener(
+        &mut q,
+        &asked,
+        "(open-viewer 'note :text \"x\" :slot :nowhere)",
+    );
+    assert!(
+        wrong.contains("There is no slot :NOWHERE on the surface."),
+        "{wrong}"
+    );
 }
 
 // ---- drawing (#143) --------------------------------------------------------
