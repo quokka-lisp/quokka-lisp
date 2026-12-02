@@ -426,7 +426,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 3289 :REPLACED 2323)".into())],
+        [Outcome::Value("(:FORMS 3292 :REPLACED 2326)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -1382,11 +1382,12 @@ fn a_step_allowance_ends_a_thread() {
          (flet ((count-until-ended (busy) \
                   (let* ((out (vector nil)) \
                          (th (make-thread (lambda () \
+                                            (quokka::%process-allow-steps \
+                                             (quokka::%current-process) 50000) \
                                             (let ((n 0)) \
                                               (unwind-protect (loop (setq n (+ n 1))) \
                                                 (setf (svref out 0) n)))))) \
                          (other (when busy (make-thread (lambda () (loop (thread-yield))))))) \
-                    (quokka::%process-allow-steps (quokka::thread-process th) 50000) \
                     (join-thread th :default nil) \
                     (when other (terminate-thread other) (join-thread other :default nil)) \
                     (svref out 0)))) \
@@ -1441,6 +1442,63 @@ fn a_thread_can_be_debugged() {
         said.contains("; thread \"worker\" ended: The value OOPS is not of type LIST\n"),
         "{said}"
     );
+}
+
+/// A thread whose debugger waits for the console says so in one line
+/// (#265): before, it waited without a word until someone joined it.
+#[test]
+fn a_thread_waiting_for_the_console_says_so() {
+    let out = run_compiled_typing(
+        "(quokka-debug:enable-debugger) \
+         (defvar *bad* (quokka-thread:make-thread (lambda () (error \"boom\")) :name \"bad\")) \
+         (dotimes (i 5) (quokka-thread:thread-yield)) \
+         (+ 1 1)",
+        &[],
+    );
+    assert!(out.ends_with("=> 2\n"), "{out}");
+    let said = ERRORS.with(|errors| errors.borrow().clone());
+    assert!(
+        said.contains("; thread \"bad\" is waiting for the console: boom\n"),
+        "{said}"
+    );
+}
+
+/// `join-thread` as SBCL's (#265): with a default, the second value says
+/// why the thread gave no values, `:abort` or `:timeout`; without one, the
+/// `join-thread-error` says it in `join-thread-problem`, and in its report.
+/// A random state read with `#S` is checked: four zeros, which the
+/// generator cannot leave, and words that are not numbers are refused.
+#[test]
+fn join_thread_says_why_and_random_states_are_checked() {
+    let out = run_compiled(
+        "(use-package :quokka-thread) \
+         (multiple-value-list (join-thread (make-thread (lambda () (abort))) :default :d)) \
+         (let* ((th (make-thread (lambda () (loop)))) \
+                (got (multiple-value-list (join-thread th :default :d :timeout 0)))) \
+           (terminate-thread th) \
+           (join-thread th :default nil) \
+           got) \
+         (handler-case (join-thread (current-thread)) \
+           (join-thread-error (c) (join-thread-problem c))) \
+         (handler-case (join-thread (make-thread (lambda () (abort)))) \
+           (join-thread-error (c) \
+             (list (join-thread-problem c) \
+                   (search \"did not return normally\" (princ-to-string c)) t))) \
+         (random-state-p (read-from-string \"#S(random-state :words #(1 2 3 4))\")) \
+         (handler-case (read-from-string \"#S(random-state :words #(0 0 0 0))\") \
+           (type-error () :refused)) \
+         (handler-case (read-from-string \"#S(random-state :words foo)\") \
+           (type-error () :refused))",
+    );
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines[1], "=> (:D :ABORT)", "{out}");
+    assert_eq!(lines[2], "=> (:D :TIMEOUT)", "{out}");
+    assert_eq!(lines[3], "=> :SELF-JOIN", "{out}");
+    assert!(
+        lines[4].starts_with("=> (:ABORT ") && lines[4].ends_with(" T)"),
+        "{out}"
+    );
+    assert_eq!(&lines[5..], ["=> T", "=> :REFUSED", "=> :REFUSED"], "{out}");
 }
 
 /// What only Quokka can be held to (#124): the default `#<...>` of an
@@ -2142,6 +2200,99 @@ fn a_full_heap_is_a_storage_condition() {
     assert_eq!(said[7], ":HANDLED", "{said:?}");
     assert_eq!(said[8], ":TOO-LARGE", "{said:?}");
     assert_eq!(said[9], "3", "{said:?}");
+    heap.verify().expect("and the heap is sound");
+}
+
+/// A program that lets go of some of what it holds each time it is told the
+/// heap is full is told again the next time (#250). The reserve comes back
+/// as soon as the world would fit under the old limit with the reserve to
+/// spare; the first rule waited for half the limit, so after a handler that
+/// shed a third the second fill stopped the form with no condition.
+#[test]
+fn a_heap_that_fills_again_is_told_again() {
+    use quokka_vm::vm::{eval_source, Outcome};
+    let mut heap = quokka_vm::image::load(compiled_image(), 1 << 15).expect("the image loads");
+    let mut host = quokka_vm::host::NullHost::default();
+    let mut said = Vec::new();
+    eval_source(
+        &mut heap,
+        "(defvar *keep* nil) \
+         (defun fill-up () (do () (nil) (push (make-array 1000) *keep*))) \
+         (defun shed-a-third () (setq *keep* (subseq *keep* (floor (length *keep*) 3)))) \
+         (handler-case (fill-up) (storage-condition () (shed-a-third) :first)) \
+         (handler-case (fill-up) (storage-condition () (shed-a-third) :second)) \
+         (handler-case (fill-up) (storage-condition () (setq *keep* nil) :third))",
+        u64::MAX,
+        20_000,
+        &mut host,
+        |outcome| {
+            said.push(match outcome {
+                Outcome::Value(text) => text,
+                Outcome::Error { message, .. } => format!("; {message}"),
+                Outcome::Failed(e) => format!("; failed: {e}"),
+            });
+            true
+        },
+    )
+    .expect("the world reads");
+    assert_eq!(&said[3..], [":FIRST", ":SECOND", ":THIRD"], "{said:?}");
+    heap.verify().expect("and the heap is sound");
+}
+
+/// A special variable's cell index comes back when its symbol dies (#247).
+/// Every symbol that is ever bound takes an index, and every process's
+/// bindings vector has a word at it; before #247 the index was the
+/// symbol's for good, so `progv` over fresh gensyms grew every vector, and
+/// every saved world, by a word a symbol for ever. Now the collector
+/// closes up the indices of the symbols it copied, so they run from 0 with
+/// no holes, and cuts the vectors back. Freeing the dead indices alone was
+/// not enough: a system special first bound mid-churn took an index past
+/// thirty thousand and kept the vector that long, and this test saw the
+/// world grow by 260 KB.
+#[test]
+fn a_dead_symbols_cell_index_is_freed() {
+    use quokka_vm::vm::{eval_source, Outcome};
+    let mut heap = quokka_vm::image::load(compiled_image(), 1 << 22).expect("the image loads");
+    let mut host = quokka_vm::host::NullHost::default();
+    let before = quokka_vm::image::save(&mut heap).len();
+    let churn = |heap: &mut quokka_vm::heap::Heap, host: &mut quokka_vm::host::NullHost| {
+        let mut said = Vec::new();
+        eval_source(
+            heap,
+            "(let ((n 0)) \
+               (dotimes (i 100000 n) \
+                 (progv (list (gensym)) (list i) (incf n))))",
+            u64::MAX,
+            20_000,
+            host,
+            |outcome| {
+                said.push(match outcome {
+                    Outcome::Value(text) => text,
+                    Outcome::Error { message, .. } => format!("; {message}"),
+                    Outcome::Failed(e) => format!("; failed: {e}"),
+                });
+                true
+            },
+        )
+        .expect("the world reads");
+        assert_eq!(said, ["100000"]);
+    };
+    churn(&mut heap, &mut host);
+    let after = quokka_vm::image::save(&mut heap).len();
+    // A hundred thousand indices kept would be 800,000 bytes in the
+    // running vector alone; what is left is the compiled form and its
+    // results, a few kilobytes either way.
+    assert!(
+        after < before + 16 * 1024,
+        "the world grew from {before} to {after} bytes"
+    );
+    // And a second round reuses what the first freed.
+    churn(&mut heap, &mut host);
+    let again = quokka_vm::image::save(&mut heap).len();
+    assert!(
+        again < before + 16 * 1024,
+        "the world grew from {before} to {again} bytes"
+    );
     heap.verify().expect("and the heap is sound");
 }
 

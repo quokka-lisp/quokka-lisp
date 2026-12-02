@@ -672,15 +672,20 @@
   (let* ((package (or (and before (find-package before)) (find-package "COMMON-LISP-USER")))
          (result (list :given-up))
          (finished (vector nil))
+         (allowance %replay-step-allowance)
+         ;; The thread gives itself its allowance, as its first act. Given
+         ;; by this process after `make-thread`, it raced the scheduler: a
+         ;; slice that ended between the two let the thread run up to a
+         ;; slice uncounted, so where a form was given up depended on the
+         ;; host's slice size, and a test that compared two counts failed
+         ;; once a change elsewhere moved where its slices ended.
          (thread (make-thread (lambda ()
+                                (%process-allow-steps (%current-process) allowance)
                                 (unwind-protect
                                      (setf (car result) (%replay-form text package answers))
                                   (setf (svref finished 0) t)
                                   (%process-wake %posted-thunks)))
                               :name "replaying a listener form")))
-    ;; Before the thread's first step: it runs only when this process
-    ;; waits below.
-    (%process-allow-steps (thread-process thread) %replay-step-allowance)
     (do () ((svref finished 0))
       (%wait-until (lambda () (or (svref finished 0) (svref %posted-thunks 0)))
                    :on %posted-thunks)
@@ -688,7 +693,7 @@
     (join-thread thread :default nil)
     (cond ((eq (car result) :done) nil)
           ((%process-allowance-spent-p (thread-process thread))
-           (format nil "it did not end within ~:D steps" %replay-step-allowance))
+           (format nil "it did not end within ~:D steps" allowance))
           ((eq (car result) :diverged)
            "it asked for something it did not ask for the first time")
           (t "it did not finish"))))

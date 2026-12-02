@@ -162,6 +162,7 @@
     ;; another stream, a listener form's (#148), has nothing to wait for.
     (if (and %threads-made (%console-io-p *debug-io*))
         (progn
+          (%say-waiting-for-console condition)
           (%await-console)
           (let ((%holding-console t))
             (unwind-protect (%debugger-session condition level)

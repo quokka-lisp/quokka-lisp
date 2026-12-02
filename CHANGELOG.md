@@ -159,6 +159,32 @@ down only the main process runs and only its requests are answered, so its
 cleanups get the whole million steps however many threads are busy
 ([#249](https://github.com/quokka-lisp/quokka-lisp/issues/249)).
 
+A background thread whose error opens the debugger now says one line,
+naming itself and the error, before it waits for the console; it used to
+wait in silence until the main process joined it. The line, and the line a
+thread says when it ends, are each written in one call, so two threads no
+longer interleave inside one. `join-thread` returns a second value saying
+why it returned the default, `:abort` or `:timeout`, and
+`join-thread-error` has `join-thread-problem` and SBCL's report for each
+problem. A random state read with `#S` is checked before it is used
+([#265](https://github.com/quokka-lisp/quokka-lisp/issues/265)).
+
+A program that sheds what it holds on `storage-condition` is told again the
+next time the heap fills. The reserve granted for the telling is taken back
+as soon as what is alive fits under the limit with the whole reserve to
+spare, where it used to wait until the world was below half the limit
+([#250](https://github.com/quokka-lisp/quokka-lisp/issues/250)).
+
+A special variable's cell index is given back when its symbol dies: the
+collector renumbers the indices live symbols hold so they run from 0 with
+no holes, moves every process's cells to match and cuts the bindings
+vectors back, so binding gensyms by
+`progv` no longer grows the world for good
+([#247](https://github.com/quokka-lisp/quokka-lisp/issues/247)). A loaded
+image's cell counter and every symbol's index are verified, and a binding
+the heap has no room for is a full heap, not a panic or a killed process
+([#244](https://github.com/quokka-lisp/quokka-lisp/issues/244)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

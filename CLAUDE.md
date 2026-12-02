@@ -30,18 +30,17 @@ issues and in the design documents. Phase 6 built #269 (layout slots),
 journalled with the host's answers and replayed), #253 (a person's
 definition of a system name refused), #242 (events as objects) and #241
 (the keyboard alone), and after the gate #223 (a replayed form's step
-allowance) and #249 (Stop only asks; only the main process runs while
-winding down). These are **decided and not built**, so read the issue
-before working near one:
+allowance), #249 (Stop only asks; only the main process runs while
+winding down), #265 (a background debugger says one line before it waits),
+#250 (the heap's reserve comes back as soon as it fits) and #247 with #244
+(a dead symbol's cell index freed; indices verified on load). This one is
+**decided and standing**, so read the issue before writing a chapter:
 
-- #247 the collector frees a cell index when its symbol dies; #250 the
-  heap's reserve comes back as soon as it fits; #265 a background thread's
-  error says one line before it waits for the console.
 - #296 every book chapter is true of the system as it is, with its history
   told inside it.
 
 Two numbers that are asserted in tests and change with the library: a warm
-rebuild reports `(:FORMS 3289 :REPLACED 2323)` (`differential.rs`), and the
+rebuild reports `(:FORMS 3292 :REPLACED 2326)` (`differential.rs`), and the
 image format is 13.
 
 **Where the history is.** This file holds what is standing. How each step
@@ -188,6 +187,10 @@ find out why** (dumps in `target/fixpoint/`).
   `binding::value`/`set`/`bind`/`unbind`, never `symbol::VALUE`, which is the
   global value. A cell holds `NO_CELL`, not `UNBOUND`, when the process has
   not bound the symbol; a binding record's `SAVED` may be `NO_CELL`.
+  **The collector closes up the cell indices** (#247): after a collection
+  the live ones are 0 to n-1 in their old order and each symbol's `CELL` is
+  rewritten, so nothing may keep an index without keeping its symbol. A binding makes room (`binding::make_room`) before it pushes its
+  record.
 - **`Storage::note_store` is the store barrier**: a new way to store a
   reference into an existing object must call it (#86: a generational
   collector is built when one pause is measured over 16 ms).
@@ -197,7 +200,8 @@ find out why** (dumps in `target/fixpoint/`).
 - **Never keep a `Fetch`, or any heap index, across mutations.**
 - **`Heap::verify` and `image::load` check everything the rest of the code
   trusts.** A new kind of record, a new slot a walk trusts, or a new scalar
-  is checked there (#244, #245 and #246 are three that were not).
+  is checked there (#245 and #246 are two that were not; #244, the cell
+  counter and each symbol's `CELL`, is now checked).
 - **Frames**: every call frame keeps its call; read one through
   `frame_bounds`. A throw's unwind target is its tag in a cons, a handler's a
   two-slot vector, a frame's a three-slot vector, so a record matches only

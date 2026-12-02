@@ -20,16 +20,36 @@
 ;;; that `#S(random-state ...)` reads back the same state (CLHS asks that a
 ;;; random state print readably).
 (defstruct (random-state (:constructor %make-random-state)
+                         (:constructor %random-state-of-words (words))
                          (:copier nil))
   words)
 
 (defun %copy-random-state (state)
-  (%make-random-state :words (copy-seq (random-state-words state))))
+  (%random-state-of-words (copy-seq (random-state-words state))))
 
 ;;; Written in decimal: the reader that builds the world reads no radix
 ;;; syntax.
 (defconstant %word-mask 4294967295)        ; 2^32 - 1
 (defconstant %word-limit 4294967296)       ; 2^32
+
+;;; `#S(random-state :words ...)` calls the keyword constructor, so it is
+;;; the one place a state can be made from words nobody checked (#265). The
+;;; generator's step trusts its words: an `:words foo` failed deep inside it
+;;; with "%FIXNUM-LOGXOR wants a number", and four zeros, the one state the
+;;; generator cannot leave, made `random` answer 0 for ever. SBCL checks its
+;;; state's type in the constructor too, and refuses with a `type-error`.
+;;; So the keyword constructor `defstruct` made is replaced here by one that
+;;; checks, and makes the state with the other.
+(defun %random-words-p (words)
+  (and (simple-vector-p words) (= (length words) 4)
+       (every (lambda (w) (and (integerp w) (<= 0 w %word-mask))) words)
+       (notevery #'zerop words)))
+
+(defun %make-random-state (&key words)
+  (unless (%random-words-p words)
+    (error 'type-error :datum words
+                       :expected-type '(and (simple-vector 4) (satisfies %random-words-p))))
+  (%random-state-of-words words))
 
 ;;; The generator's step runs on every `random`, so it uses the fixnum
 ;;; primitives directly: `logand` and `logxor` take any number of integers
@@ -81,7 +101,7 @@
         (setf (svref words i) (logxor x (ash x -16)))))
     ;; All zeros is the one state the generator cannot leave.
     (when (every #'zerop words) (setf (svref words 0) 1))
-    (%make-random-state :words words)))
+    (%random-state-of-words words)))
 
 (defvar *random-state* (%seeded-random-state 0))
 

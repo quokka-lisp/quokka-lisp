@@ -396,6 +396,9 @@ pub fn load(bytes: &[u8], soft_limit: usize) -> Result<Heap, ImageError> {
         ("frame-pointer", fits(scalars.fp)),
         ("mark-pointer", scalars.mp == u64::MAX || fits(scalars.mp)),
         ("mode", scalars.mode <= u8::MAX as u64),
+        // Every special variable bound has an index below it, and a vector
+        // grows to it (#244): 2^40 had the process killed, 0 shared a cell.
+        ("cell-count", fits(scalars.cell_count)),
     ] {
         if !ok {
             return Err(ImageError::Inconsistent(Inconsistency::BadRegister {

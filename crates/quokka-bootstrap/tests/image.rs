@@ -321,7 +321,8 @@ fn the_checksum_is_the_published_fnv_1a() {
 /// first error. Each is now refused by `load`, with a reason.
 ///
 /// The scalars are words 4 to 25 of an image, in the order `Scalars` lists
-/// them (22 since #175 added the bindings register and the cell counter);
+/// them (22 since #175 added the bindings register and the cell counter,
+/// which is word 4 + 21);
 /// the two words after say what machine the image needs.
 #[test]
 fn an_image_that_is_not_a_heap_is_refused_however_well_it_is_sealed() {
@@ -370,6 +371,40 @@ fn an_image_that_is_not_a_heap_is_refused_however_well_it_is_sealed() {
         load(&good[..good.len() - 3], 1024),
         Err(ImageError::NotWholeWords { .. })
     ));
+}
+
+/// The cell counter and each symbol's cell index (#244), which per-process
+/// value cells added and nothing checked: the review patched them in saved
+/// images and resealed the checksum. A compiled world, since only the
+/// compiled machine binds through cells.
+#[test]
+fn an_image_whose_cell_indices_do_not_fit_is_refused() {
+    let mut heap = Heap::new();
+    boot::build_image(&mut heap).expect("builds");
+    let good = save(&mut heap);
+    assert!(load(&good, 1 << 22).is_ok());
+    let inconsistent = |word: u64| {
+        let mut bytes = good.clone();
+        poke(&mut bytes, 4 + 21, word);
+        reseal(&mut bytes);
+        let error = load(&bytes, 1 << 22).err();
+        assert!(
+            matches!(error, Some(ImageError::Inconsistent(_))),
+            "a cell counter of {word:#x} gave {error:?}"
+        );
+    };
+    // With 2^62 the next binding panicked, its index no longer a fixnum;
+    // with 2^40 it asked for a vector of 2^40 cells and the process was
+    // killed.
+    inconsistent(1 << 62);
+    inconsistent(1 << 40);
+    // A counter below an index a symbol already holds: the next binding
+    // would hand that index out a second time, and two variables would
+    // share one cell.
+    let cells = u64::from_le_bytes(good[(4 + 21) * 8..(4 + 22) * 8].try_into().unwrap());
+    assert!(cells > 0, "no symbol holds a cell index");
+    inconsistent(0);
+    inconsistent(cells - 1);
 }
 
 /// The other half: an image saved in the middle of a computation still

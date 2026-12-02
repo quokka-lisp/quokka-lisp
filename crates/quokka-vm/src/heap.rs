@@ -2023,7 +2023,7 @@ impl Heap {
     /// more than usual: the wasm32 stack is about a megabyte and fixed at link
     /// time.
     pub fn collect(&mut self) {
-        self.collect_with_padding(self.torture_padding());
+        let _ = self.collect_with_padding(self.torture_padding());
     }
 
     const fn torture_padding(&self) -> usize {
@@ -2057,10 +2057,17 @@ impl Heap {
         // hold must not make two images of the same world differ.
         self.storage.symbol_cache = Value::NIL.bits();
         self.storage.symbol_index = Value::NIL.bits();
-        self.collect_with_padding(0);
+        // A collection that cut a bindings vector back left the long one
+        // behind it, unreachable but copied; a second leaves it out of the
+        // image (#247).
+        if self.collect_with_padding(0) {
+            self.collect_with_padding(0);
+        }
     }
 
-    fn collect_with_padding(&mut self, pad: usize) {
+    /// Answers whether a bindings vector was cut back (#247): the long one
+    /// it replaced is still in the heap until the next collection.
+    fn collect_with_padding(&mut self, pad: usize) -> bool {
         let mut to = core::mem::take(&mut self.storage.spare);
         to.clear();
 
@@ -2104,6 +2111,16 @@ impl Heap {
         // are already here at their own indices — but their slots are still
         // forwarded, because a property list set on `nil` can point into
         // collected space. They are roots that happen not to move.
+        // Which symbol holds each cell index (#247): each symbol the scan
+        // passes notes where it is in to-space, under its index. The
+        // counter fits the heap (`Heap::verify`), and the table is no
+        // larger than that.
+        let mut holders = vec![
+            usize::MAX;
+            usize::try_from(self.storage.cell_count)
+                .unwrap_or(0)
+                .min(from.len())
+        ];
         let mut scan = 0;
         while scan < to.len() {
             if scan == static_end {
@@ -2120,6 +2137,14 @@ impl Heap {
                     if header.object_type == ObjectType::HashTable {
                         let stamp = scan + HEADER_WORDS + crate::hash::STAMP;
                         to[stamp] = crate::hash::moved(to[stamp]);
+                    }
+                    if header.object_type == ObjectType::Symbol {
+                        let cell = Value::from_bits(to[scan + HEADER_WORDS + symbol::CELL]);
+                        if let Some(n) = cell.as_fixnum().and_then(|n| usize::try_from(n).ok()) {
+                            if let Some(holder) = holders.get_mut(n) {
+                                *holder = scan;
+                            }
+                        }
                     }
                     // A string's characters and a code object's bytecode are
                     // not references. Tracing them would follow numbers.
@@ -2153,12 +2178,50 @@ impl Heap {
         // The stack has moved with everything else.
         self.storage.refresh_stack();
 
+        // Close up the cell indices (#247): the live ones, in their order,
+        // become 0, 1, 2, ..., each holder is given its new one, and the
+        // counter is how many there are. Then every process's cells move
+        // to match, and a vector the dead symbols made long is cut back,
+        // which allocates: so after the flip, and before what is alive is
+        // counted. The holders are where the scan left them, since to-space
+        // is now the heap.
+        let mut rank = vec![None; holders.len()];
+        let mut live_cells = 0;
+        for (index, &at) in holders.iter().enumerate() {
+            if at == usize::MAX {
+                continue;
+            }
+            rank[index] = Some(live_cells);
+            if live_cells != index {
+                let cell = Value::fixnum(live_cells as i64).expect("a cell index is a fixnum");
+                self.storage.words[at + HEADER_WORDS + symbol::CELL] = cell.bits();
+            }
+            live_cells += 1;
+        }
+        self.storage.cell_count = live_cells as u64;
+        let shrunk = {
+            let mut mc = Mutation {
+                storage: &mut self.storage,
+                _brand: PhantomData,
+            };
+            crate::binding::close_up_cells(&mut mc, &rank, live_cells)
+        };
+
         // Where the next collection is wanted: see `wants_collection`.
         let live = self.storage.words.len() - self.storage.dynamic_start;
         self.storage.live_after = live;
-        // A reserve granted when the heap filled is taken back once the
-        // world is comfortably small again: what filled it has been let go.
-        if self.storage.reserve_base != 0 && live < self.storage.reserve_base / 2 {
+        // A reserve granted when the heap filled is taken back as soon as
+        // the world would fit under the old limit with the whole reserve
+        // still to spare (#250): a handler that freed that much has freed
+        // enough to be warned again, and a program that sheds caches on
+        // `storage-condition` gets a chance each time it fills the heap.
+        // The first rule waited until the world was below half the limit,
+        // so a handler that let go of a third of what it held kept the
+        // reserve out, and the next fill stopped the computation with no
+        // condition at all. The cost accepted: a program that hovers at the
+        // limit is told each time round, and each time it is true.
+        let reserve = self.storage.hard_limit - self.storage.reserve_base;
+        if self.storage.reserve_base != 0 && live + reserve < self.storage.reserve_base {
             self.storage.hard_limit = self.storage.reserve_base;
             self.storage.reserve_base = 0;
         }
@@ -2191,6 +2254,7 @@ impl Heap {
             self.verify()
                 .expect("the heap is inconsistent after a collection");
         }
+        shrunk
     }
 
     /// How many words the heap's objects occupy.

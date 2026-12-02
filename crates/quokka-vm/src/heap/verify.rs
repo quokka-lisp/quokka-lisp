@@ -71,6 +71,14 @@ pub enum Inconsistency {
         /// Which one.
         which: &'static str,
     },
+    /// A symbol whose cell index is not `nil` or a fixnum below the heap's
+    /// counter of indices, or is one another symbol has too (#244). Binding
+    /// it would grow a bindings vector to any size, or share a cell between
+    /// two variables.
+    BadCellIndex {
+        /// Where the symbol is.
+        at: usize,
+    },
 }
 
 impl fmt::Display for Inconsistency {
@@ -102,6 +110,9 @@ impl fmt::Display for Inconsistency {
             }
             Inconsistency::BadRegister { which } => {
                 write!(f, "the {which} register does not fit the heap")
+            }
+            Inconsistency::BadCellIndex { at } => {
+                write!(f, "the symbol at {at} has a cell index that is not its own")
             }
         }
     }
@@ -219,6 +230,20 @@ impl Heap {
         }
         self.registers_fit()?;
 
+        // Each symbol's cell index (#175) is nil or below the counter, and
+        // no two symbols share one (#244): one bit an index. The counter
+        // itself must fit the heap, or the bitmap could not be made.
+        let Ok(cell_count) = usize::try_from(self.storage.cell_count) else {
+            return Err(Inconsistency::BadRegister {
+                which: "cell-count",
+            });
+        };
+        if cell_count > words.len() {
+            return Err(Inconsistency::BadRegister {
+                which: "cell-count",
+            });
+        }
+        let mut cells = vec![false; cell_count];
         let mut at = 0usize;
         while at < words.len() {
             if at == self.storage.static_end {
@@ -232,6 +257,20 @@ impl Heap {
                     if header.object_type.slots_are_values() {
                         for slot in 0..header.slots {
                             check(words[at + HEADER_WORDS + slot], at)?;
+                        }
+                    }
+                    if header.object_type == ObjectType::Symbol {
+                        let cell = Value::from_bits(words[at + HEADER_WORDS + symbol::CELL]);
+                        if !cell.is_nil() {
+                            let index = cell
+                                .as_fixnum()
+                                .and_then(|n| usize::try_from(n).ok())
+                                .filter(|n| *n < cells.len())
+                                .ok_or(Inconsistency::BadCellIndex { at })?;
+                            if cells[index] {
+                                return Err(Inconsistency::BadCellIndex { at });
+                            }
+                            cells[index] = true;
                         }
                     }
                     at += HEADER_WORDS + header.slots;

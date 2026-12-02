@@ -1245,11 +1245,17 @@ impl<'a, 'h> Vm<'a, 'h> {
     /// which `UNMARK` and the unwinder put back. `DBIND` and `DBIND-SYMBOL`.
     /// The value goes into the running process's own cell for the symbol
     /// (`crate::binding`, #175), and the record keeps what that cell held.
-    fn bind_special(&mut self, symbol: Value<'h>, value: Value<'h>) {
+    ///
+    /// The cell is made before the record is pushed (#244): growing the
+    /// bindings vector is the one step that can fail, on a full heap, and a
+    /// record left without its saved value would put back nonsense.
+    fn bind_special(&mut self, symbol: Value<'h>, value: Value<'h>) -> Result<(), EvalError> {
+        crate::binding::make_room(self.mc, symbol)?;
         self.push_mark(mark::SPECIAL, symbol, 0);
-        let old = crate::binding::bind(self.mc, symbol, value);
+        let old = crate::binding::bind(self.mc, symbol, value)?;
         let at = self.mc.mp();
         self.mc.stack_set(at + mark::SAVED, old);
+        Ok(())
     }
 
     /// Push a record, remembering where to carry on if an unwind finds it.
@@ -2352,7 +2358,9 @@ impl Vm<'_, '_> {
                     Err(e) => return self.fail(e),
                 };
                 let value = self.pop();
-                self.bind_special(symbol, value);
+                if let Err(e) = self.bind_special(symbol, value) {
+                    return self.fail(e);
+                }
             }
             Op::DbindSymbol => {
                 let value = self.pop();
@@ -2363,7 +2371,9 @@ impl Vm<'_, '_> {
                         wanted: "a symbol",
                     });
                 }
-                self.bind_special(symbol, value);
+                if let Err(e) = self.bind_special(symbol, value) {
+                    return self.fail(e);
+                }
             }
             Op::JmpTag => {
                 // The fast path of `go`: the innermost record is the tagbody's

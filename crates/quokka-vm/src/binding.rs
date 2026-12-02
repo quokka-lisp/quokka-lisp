@@ -35,6 +35,7 @@
 //! the swap but walking only the binding records (a switch still grows with
 //! the bindings open).
 
+use crate::error::EvalError;
 use crate::heap::{symbol, Mutation, ObjectType, Register};
 use crate::value::Value;
 
@@ -78,15 +79,30 @@ pub fn set<'h>(mc: &mut Mutation<'h>, symbol: Value<'h>, v: Value<'h>) {
     }
 }
 
+/// Make sure SYMBOL has a cell index and the running process a cell for
+/// it, so that [`bind`] cannot fail. Called before the binding's record is
+/// pushed, so that a binding that cannot be made leaves no record behind.
+/// The only failure is a full heap: a vector grown to a size an image or a
+/// program asked for is checked first (#244), since `alloc` never refuses.
+pub fn make_room<'h>(mc: &mut Mutation<'h>, symbol: Value<'h>) -> Result<(), EvalError> {
+    let index = index_of(mc, symbol)?;
+    room_for(mc, index)?;
+    Ok(())
+}
+
 /// Bind SYMBOL to V in the running process, and return what its cell held
 /// before — a value, [`Value::UNBOUND`], or [`Value::NO_CELL`] — for the
 /// binding's record to keep and [`unbind`] to put back.
-pub fn bind<'h>(mc: &mut Mutation<'h>, symbol: Value<'h>, v: Value<'h>) -> Value<'h> {
-    let index = index_of(mc, symbol);
-    let bindings = room_for(mc, index);
+pub fn bind<'h>(
+    mc: &mut Mutation<'h>,
+    symbol: Value<'h>,
+    v: Value<'h>,
+) -> Result<Value<'h>, EvalError> {
+    let index = index_of(mc, symbol)?;
+    let bindings = room_for(mc, index)?;
     let old = mc.slot(bindings, index);
     mc.set_slot(bindings, index, v);
-    old
+    Ok(old)
 }
 
 /// Undo a binding of SYMBOL: its cell gets back SAVED, what [`bind`]
@@ -118,26 +134,28 @@ pub fn outer<'h>(mc: &Mutation<'h>, symbol: Value<'h>, saved: Value<'h>) -> Valu
     }
 }
 
-/// SYMBOL's index, handed out now if it has none.
-fn index_of<'h>(mc: &mut Mutation<'h>, symbol: Value<'h>) -> usize {
+/// SYMBOL's index, handed out now if it has none: a freed one if there is
+/// one (#247), the lowest, or the next after every index in use.
+fn index_of<'h>(mc: &mut Mutation<'h>, symbol: Value<'h>) -> Result<usize, EvalError> {
     if let Some(n) = mc.slot(symbol, symbol::CELL).as_fixnum() {
         if let Ok(n) = usize::try_from(n) {
-            return n;
+            return Ok(n);
         }
     }
     let n = mc.next_cell_index();
-    mc.set_slot(
-        symbol,
-        symbol::CELL,
-        Value::fixnum(n as i64).expect("a cell index is a fixnum"),
-    );
-    n
+    // `Heap::verify` holds the counter below the heap's size (#244), so the
+    // index is a fixnum; an error, not a panic, if it ever were not.
+    let cell = Value::fixnum(n as i64).ok_or(EvalError::HeapExhausted)?;
+    mc.set_slot(symbol, symbol::CELL, cell);
+    Ok(n)
 }
 
 /// The running process's bindings vector, grown if it has no cell INDEX:
 /// doubled, so that binding N new symbols copies O(N) cells in all. A new
-/// vector's cells are empty.
-fn room_for<'h>(mc: &mut Mutation<'h>, index: usize) -> Value<'h> {
+/// vector's cells are empty. The size comes from an index, which an image
+/// could make anything, so it is asked of `fits` first (#244): `alloc`
+/// never refuses, and a counter of 2^40 had the process killed.
+fn room_for<'h>(mc: &mut Mutation<'h>, index: usize) -> Result<Value<'h>, EvalError> {
     let old = mc.register(Register::Bindings);
     let have = if old.is_object() && mc.header(old).object_type == ObjectType::Vector {
         mc.header(old).slots
@@ -145,9 +163,16 @@ fn room_for<'h>(mc: &mut Mutation<'h>, index: usize) -> Value<'h> {
         0
     };
     if index < have {
-        return old;
+        return Ok(old);
     }
-    let size = (index + 1).max(have * 2).max(FIRST_SIZE);
+    let size = index
+        .checked_add(1)
+        .ok_or(EvalError::HeapExhausted)?
+        .max(have.saturating_mul(2))
+        .max(FIRST_SIZE);
+    if !mc.fits(size) {
+        return Err(EvalError::HeapExhausted);
+    }
     let grown = mc.alloc_vector(size);
     for i in 0..size {
         let v = if i < have {
@@ -158,5 +183,103 @@ fn room_for<'h>(mc: &mut Mutation<'h>, index: usize) -> Value<'h> {
         mc.set_slot(grown, i, v);
     }
     mc.set_register(Register::Bindings, grown);
-    grown
+    Ok(grown)
+}
+
+/// Close up the cell indices after a collection (#247). RANK gives, for
+/// each index below the old counter, the index it now has, or `None` if
+/// no live symbol held it; the collector has already written the new
+/// index into each symbol that holds one. Here every process's bindings
+/// vector is brought into line: a live cell moves down to its new index,
+/// a dead one is emptied, and a vector longer than the next power of two
+/// above the new counter, and longer than a first vector, is replaced by
+/// one that size. Answers whether one was.
+///
+/// Until this, an index was a symbol's for the life of the world, and a
+/// bindings vector never shrank: 300,000 gensyms bound once each under
+/// `progv` left every process a vector of 524,288 empty cells, four
+/// megabytes the collector copied at every collection from then on, and
+/// the saved world grew by as much. SBCL has the same shape, and ends in
+/// "thread local storage exhausted". We considered giving an uninterned
+/// symbol no index, and binding those through a short list in the
+/// process; but that is a second way to bind a variable, and it does not
+/// cover a symbol interned and later uninterned. This covers both.
+///
+/// We first only freed the dead indices and handed them out again lowest
+/// first, leaving the live ones where they were. That left a hole the
+/// moment a symbol that lives for good was first bound in the middle of a
+/// churn: between two collections nothing is free, the counter had
+/// climbed past thirty thousand, and the symbol kept the vector that long
+/// for ever. Closing up makes the vector's length depend only on how many
+/// live symbols hold an index. It is safe because nothing keeps an index
+/// but its symbol: a binding's record names the symbol and finds the
+/// index through it when it unbinds, and compiled code names symbols too.
+///
+/// The live indices keep their order, so each moves down or stays, and one
+/// pass upwards moves every cell: the place a cell moves to was either
+/// emptied or vacated earlier in the same pass.
+pub(crate) fn close_up_cells<'h>(
+    mc: &mut Mutation<'h>,
+    rank: &[Option<usize>],
+    live: usize,
+) -> bool {
+    let size = live.next_power_of_two().max(FIRST_SIZE);
+    let mut shrunk = false;
+    // The running process's vector is the register; its own slot is
+    // written from the register when it is switched out.
+    let running = mc.register(Register::Bindings);
+    if let Some(cut) = close_up(mc, running, rank, size) {
+        mc.set_register(Register::Bindings, cut);
+        shrunk = true;
+    }
+    let current = mc.register(Register::Process);
+    if crate::process::is(mc, current) {
+        for p in crate::process::ring(mc) {
+            if p == current {
+                continue;
+            }
+            let bindings = mc.slot(p, crate::process::BINDINGS);
+            if let Some(cut) = close_up(mc, bindings, rank, size) {
+                mc.set_slot(p, crate::process::BINDINGS, cut);
+                shrunk = true;
+            }
+        }
+    }
+    shrunk
+}
+
+/// Move each live cell of BINDINGS to its new index and empty the rest;
+/// if it is longer than SIZE, a copy of its first SIZE cells to put in
+/// its place.
+fn close_up<'h>(
+    mc: &mut Mutation<'h>,
+    bindings: Value<'h>,
+    rank: &[Option<usize>],
+    size: usize,
+) -> Option<Value<'h>> {
+    if !(bindings.is_object() && mc.header(bindings).object_type == ObjectType::Vector) {
+        return None;
+    }
+    let length = mc.header(bindings).slots;
+    for i in 0..length {
+        let v = mc.slot(bindings, i);
+        match rank.get(i).copied().flatten() {
+            Some(j) if j == i => {}
+            Some(j) => {
+                mc.set_slot(bindings, j, v);
+                mc.set_slot(bindings, i, Value::NO_CELL);
+            }
+            None if v != Value::NO_CELL => mc.set_slot(bindings, i, Value::NO_CELL),
+            None => {}
+        }
+    }
+    if length <= size || !mc.fits(size) {
+        return None;
+    }
+    let cut = mc.alloc_vector(size);
+    for i in 0..size {
+        let v = mc.slot(bindings, i);
+        mc.set_slot(cut, i, v);
+    }
+    Some(cut)
 }

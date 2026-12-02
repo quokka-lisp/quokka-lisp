@@ -53,23 +53,48 @@ process that has bound it a cell of that process's own
 **A switch changes one register** and touches no binding, so it costs the
 same however many are open, which is what rule 9 asks of a step.
 
-**An index is given back when its symbol dies** (#247, decided 2 Dec 2026;
-not built yet). As built in phase 5 an index is handed out once and never
-freed, and a bindings vector never shrinks. The review after phase 5 (#211)
+**An index is given back when its symbol dies** (#247, decided 2 Dec 2026,
+built 3 Dec 2026). As first built in phase 5 an index was handed out once and
+never freed, and a bindings vector never shrank. The review after phase 5 (#211)
 measured what that costs: 300,000 gensyms each bound once by `progv` leave a
 world 4 MB larger for good, every collection copies the empty cells, and a
 thread that later binds a late symbol allocates a vector of 300,000 cells
 inside one instruction. A world is kept for months, so this would be met.
 SBCL has the same shape and ends in "thread local storage exhausted".
 
-The collector frees them. While it copies, each live symbol that has an
-index marks it in a bitmap. Afterwards an index nobody marked belongs to no
-symbol: its cell is emptied in every process's bindings vector, the index is
-free to be handed out again, and a vector whose upper cells are all free is
-cut back. A binding record on any stack names its symbol and so keeps the
-symbol, and with it the index, alive. The bitmap is not saved: an image
-loaded is scanned once for the indices its symbols hold, by the same pass
-that verifies them (#244), so the image format does not change.
+The collector closes them up. While it scans, each live symbol that has
+an index notes where it is, under its index. Afterwards the live indices,
+in their order, are renumbered 0, 1, 2, ... with no holes: each holder's
+`CELL` is rewritten, the counter becomes how many there are, and in every
+process's bindings vector (`binding::close_up_cells`) each live cell moves
+down to its new index in one upward pass and every other cell is emptied.
+A vector longer than the next power of two above the counter is cut back
+to it when the heap has room for the shorter copy. This is safe because
+nothing keeps an index but its symbol: a binding record names the symbol
+and finds the index through it when it unbinds, and a symbol bound
+anywhere is alive. Nothing new is saved, so the image format does not
+change, and `collect_for_image` collects a second time when the first cut
+a vector, so the saved world does not carry the long one as garbage.
+`a_dead_symbols_cell_index_is_freed` binds 100,000 gensyms by `progv`,
+twice, and the saved world stays within 16 KB of its size before.
+
+We first built a free list instead: dead indices were handed out again,
+lowest first, and live ones stayed where they were. The test above then
+found the world 260 KB larger after the first churn. Between two
+collections nothing is free, so the counter had climbed past thirty
+thousand when a system special was first bound, and that special's index
+held the vector at 32,768 cells for good. Closing up makes a vector's
+length depend only on how many live symbols hold an index, and it replaced
+the free list, which made the code shorter.
+
+**What an image says about indices is checked** (#244, built with #247). A
+loaded counter must fit the heap, every symbol's `CELL` must be `nil` or a
+fixnum below the counter, and no two symbols may hold the same index
+(`Heap::verify`, `Inconsistency::BadCellIndex`). A counter of 2^62 used to
+reach the first binding, whose size computation overflowed; growing a
+vector now asks whether the heap has room, and a binding that cannot get it
+is `HeapExhausted` before any record is pushed (`binding::make_room`), so a
+full heap never leaves a record without its cell.
 
 We considered two others. Documenting the bound costs nothing and leaves
 the leak. Giving no index to an uninterned symbol, and binding those through
@@ -320,6 +345,12 @@ person at the keyboard. The allowance costs a process slot (image format
 
 Replay is the one user so far: each listener form replayed runs in a thread
 with `%replay-step-allowance` steps, a hundred million (`listener.lisp`).
+**A thread gives itself its allowance**, as its first act. Given by its
+maker after `make-thread`, it raced the scheduler: a slice that ended
+between the two calls let the thread run up to a slice uncounted, so the
+point a form was given up at depended on the host's slice size (found on
+3 Dec 2026, when `a_step_allowance_ends_a_thread` saw a lone thread count
+7,386 and one beside a busy thread 7,101).
 
 ## The compiler's state
 
@@ -350,9 +381,12 @@ names, so that code written for SBCL, or bordeaux-threads' SBCL backend,
 reads the same:
 
 - `make-thread function &key name arguments`, `join-thread thread &key
-  default`, `thread-yield`, `current-thread`, `main-thread`,
+  default timeout` (with a default, a second value `:abort` or `:timeout`
+  says why there were no values), `thread-yield`, `current-thread`, `main-thread`,
   `list-all-threads`, `thread-name`, `thread-alive-p`, `terminate-thread`;
-- `thread-error`, `join-thread-error`, `thread-deadlock`;
+- `thread-error`, `join-thread-error` with `join-thread-problem`
+  (`:abort`, `:timeout` or `:self-join`, and SBCL's report for each),
+  `thread-deadlock`;
 - `sleep`, CL's, in `COMMON-LISP`;
 - `make-mutex`, `mutex-owner`, `grab-mutex`, `release-mutex`, `with-mutex`;
 - `make-waitqueue`, `condition-wait`, `condition-notify`,
@@ -381,13 +415,14 @@ banner appears only when the person can answer it. Each thread reads into
 a buffer of its own, its binding of `%console-input`, so two threads' lines
 never mix. SBCL also makes a background thread wait for the terminal.
 
-**A thread says that it is waiting** (#265, decided 2 Dec 2026; not built
-yet). The banner waits for the console, and the review after phase 5 (#211)
+**A thread says that it is waiting** (#265, decided 2 Dec 2026, built
+3 Dec 2026 in `%say-waiting-for-console`). The banner waits for the console, and the review after phase 5 (#211)
 found what that hides: with the debugger on, a thread that signals an error
 says nothing at all until the main process joins it, and a thread nobody
 joins fails without a word. So before a debugger in a background thread
 parks in `%await-console` it writes one line to `*error-output*`, such as
-`; thread "bad" is waiting for the console: boom`. We considered leaving it,
+`; thread "bad" is waiting for the console: boom`, unless it can take the
+console at once. We considered leaving it,
 since `list-all-threads` shows the thread; but a person has to think to
 look. The line a thread writes when it ends with the debugger off is built
 whole and written in one call, because written in pieces it could be cut in

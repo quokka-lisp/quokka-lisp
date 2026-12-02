@@ -50,10 +50,14 @@
 (define-condition thread-error (error)
   ((thread :initarg :thread :reader thread-error-thread)))
 
-(define-condition join-thread-error (thread-error) ()
+(define-condition join-thread-error (thread-error)
+  ((problem :initarg :problem :initform :abort :reader join-thread-problem))
   (:report (lambda (condition stream)
-             (format stream "The thread ~S did not finish normally."
-                     (thread-name (thread-error-thread condition))))))
+             (let ((thread (thread-error-thread condition)))
+               (case (join-thread-problem condition)
+                 (:timeout (format stream "Joining thread timed out: thread ~A did not exit in time." thread))
+                 (:self-join (format stream "In thread ~A, attempt to join the current thread." thread))
+                 (t (format stream "Joining thread failed: thread ~A did not return normally." thread)))))))
 
 ;;; Every process is parked, waiting for another, so none will ever be woken
 ;;; (#147). Signalled in the main thread, whose wait the machine ends to say
@@ -112,9 +116,15 @@
              (abort ()
                :report "Terminate this thread."
                (setf (thread-ended-by thread) (or unhandled :aborted))
+               ;; Made whole first and written in one call (#265): written
+               ;; by `format` a piece at a time, the line could be cut in
+               ;; two by another process's output if this one was switched
+               ;; out in the middle.
                (when unhandled
-                 (format *error-output* "~&; thread ~S ended: ~A~%"
-                         (thread-name thread) (%condition-text unhandled)))
+                 (fresh-line *error-output*)
+                 (write-string (format nil "; thread ~S ended: ~A~%"
+                                       (thread-name thread) (%condition-text unhandled))
+                               *error-output*))
                nil)))
       ;; A thread that ends holding the console — a debugger in it
       ;; terminated — lets it go, and whoever waits for it may take it.
@@ -283,6 +293,23 @@
       (%wait-until (lambda () (and %main-waiting (%take-console me)))
                    :on %console-owner))))
 
+;;; A debugger in a background thread is about to wait for the console:
+;;; unless it can have it now, say so in one line on `*error-output*`
+;;; (#265), `; thread "worker" is waiting for the console: boom`. Without
+;;; it, the thread waited without a word until someone joined it, and a
+;;; thread nobody joins failed in silence: `list-all-threads` shows it, but
+;;; a person has to think to look. The line is made whole and written in
+;;; one call after a `fresh-line`, so other output cannot cut it in two.
+(defun %say-waiting-for-console (condition)
+  (let ((me (%current-process)))
+    (unless (or (%process-main-p me)
+                (eq (svref %console-owner 0) me)
+                (and %main-waiting (%take-console me)))
+      (fresh-line *error-output*)
+      (write-string (format nil "; thread ~S is waiting for the console: ~A~%"
+                            (thread-name (current-thread)) (%condition-text condition))
+                    *error-output*))))
+
 (defun %take-console (me)
   (let ((owner (svref %console-owner 0)))
     (and (or (null owner)
@@ -296,20 +323,21 @@
 
 ;;; Wait for THREAD to end, and return its values. A thread that did not
 ;;; finish — an error ended it, or it was terminated — or did not end within
-;;; TIMEOUT seconds gives DEFAULT if one was given, and otherwise is a
-;;; `join-thread-error`, as in SBCL. The machine wakes whoever waits for a
-;;; process when it ends.
+;;; TIMEOUT seconds gives DEFAULT if one was given, with `:abort` or
+;;; `:timeout` as a second value saying which, and otherwise is a
+;;; `join-thread-error` whose `join-thread-problem` says it, as in SBCL. The
+;;; machine wakes whoever waits for a process when it ends.
 (defun join-thread (thread &key (default nil default-p) timeout)
   (when (eq thread (current-thread))
-    (error 'join-thread-error :thread thread))
+    (error 'join-thread-error :thread thread :problem :self-join))
   (%wait-until (lambda () (not (thread-alive-p thread)))
                :on (thread-process thread) :timeout timeout)
-  (if (and (eq (%process-state (thread-process thread)) :finished)
-           (null (thread-ended-by thread)))
-      (values-list (thread-values thread))
-      (if default-p
-          default
-          (error 'join-thread-error :thread thread))))
+  (let ((problem (if (thread-alive-p thread) :timeout :abort)))
+    (cond ((and (eq (%process-state (thread-process thread)) :finished)
+                (null (thread-ended-by thread)))
+           (values-list (thread-values thread)))
+          (default-p (values default problem))
+          (t (error 'join-thread-error :thread thread :problem problem)))))
 
 ;;; End THREAD: it unwinds to its base, running its cleanups, as Genera's
 ;;; `process-kill` does. The main thread cannot be ended.

@@ -7,7 +7,9 @@
 > cell of its own for the variables it binds instead, as SBCL's threads
 > have, so that a switch costs the same however deep the bindings go.
 
-*Status: done, issue #175, step B of phase 5, with chapters 101 and 103.*
+*Status: done, issue #175, step B of phase 5, with chapters 101 and 103;
+indices are given back since #247 and checked on load since #244, after
+phase 6.*
 
 ## What the swap cost
 
@@ -90,6 +92,105 @@ The compiler's own state rides on this. Chapter 91 bound the compiler's
 globals at the base of every thread so that three threads compiling at once
 would not meet; that still works unchanged, and the bindings now live in
 each thread's cells.
+
+## Giving an index back
+
+An index belongs to a symbol, and symbols die. A gensym, the fresh
+uninterned symbol a macro makes so that its names cannot clash with yours
+(chapter 15), is garbage as soon as nothing refers to it, and the collector
+reclaims it like any other object. Its index is the one thing that outlives
+it, if nobody takes it back.
+
+As we first built this, nobody did. The counter only went up, and a
+bindings vector only grew. The review after phase 5 (#211) bound 300,000
+gensyms once each with `progv`, the operator that binds symbols chosen at
+run time:
+
+```lisp
+(dotimes (i 300000) (progv (list (gensym)) (list i) nil))
+```
+
+The world was 4 MB larger afterwards and stayed so, every collection
+copied 300,000 empty cells, and a thread that later bound one more
+variable allocated a vector of 300,001 cells inside a single instruction.
+Few programs do that on purpose, but a world is kept for months, and a
+program that generates code at run time does it without meaning to. SBCL
+has the same shape, and the message it ends with is "thread local storage
+exhausted".
+
+We considered two cheaper answers. One was to write the limit down and
+leave it. The other, which the review recommended, gave no index to an
+uninterned symbol at all and bound those through a short list in the
+process: a few dozen lines, and the collector untouched. We chose to have
+the collector free the indices instead, because it also covers a symbol
+that was interned and later uninterned, and because it keeps one way to
+bind a variable where the other answer had two.
+
+The collector already visits every live object once, so it learns which
+indices are held, and by whom, for the price of a table. As its scan passes
+a symbol with an index, it notes where in the new space that symbol is:
+
+```rust
+if header.object_type == ObjectType::Symbol {
+    let cell = Value::from_bits(to[scan + HEADER_WORDS + symbol::CELL]);
+    if let Some(n) = cell.as_fixnum().and_then(|n| usize::try_from(n).ok()) {
+        if let Some(holder) = holders.get_mut(n) {
+            *holder = scan;
+        }
+    }
+}
+```
+
+After the flip, the live indices are renumbered 0, 1, 2 and so on, in the
+order they had, with no holes. Each holder gets its new index written into
+its `CELL`, the counter becomes the number of live indices, and
+`binding::close_up_cells` moves every process's cells to match: a live
+cell moves down to its new index, and every other cell is emptied, so that
+the next symbol given that index does not find an old value waiting in it.
+Because the order is kept, an index only ever moves down, and one pass
+upwards through a vector moves every cell without overwriting one it has
+yet to read. A vector much longer than the counter now needs is replaced by
+a shorter copy.
+
+Renumbering is safe only if nothing but the symbol remembers its index.
+Nothing does. A binding record on a stack names its symbol, not the index,
+and looks the index up again when it unbinds; compiled code names symbols
+too; and Lisp has no way to read an index at all. A symbol that is bound
+somewhere is alive, because its binding record names it, so closing up can
+never undo a binding in progress.
+
+We did not start with renumbering. The first version left live indices
+where they were, freed the dead ones, and handed those out again lowest
+first. The test for this, which binds 100,000 gensyms, found the world
+260 KB larger afterwards, where it should have been no larger at all. The
+cause was a hole above a live index. Between two collections nothing is
+free, so during the loop the counter climbed past thirty thousand; a
+system special variable that happened to be bound for the first time at
+that moment took an index that high, and since that symbol lives for
+ever, the vectors had to keep 32,768 cells to hold it. Closing up makes
+the length of a vector depend only on how many live symbols hold an
+index, never on when each was first bound, and it needed less code than
+the free list it replaced.
+
+Nothing new goes into an image. Saving collects first, so the saved
+counter is already as low as it can be, and the image format did not have
+to change. `a_dead_symbols_cell_index_is_freed` runs the loop above twice,
+with 100,000 gensyms each time, and the saved world comes back within a
+few kilobytes of where it started.
+
+The counter and the indices are things the machine trusts, and an image is
+read from a file. The review patched them in saved images and resealed the
+checksum (#244). A counter of 2^62 made the first binding panic, because
+the index no longer fit a fixnum. A counter of 2^40 made it ask for a
+vector of 2^40 cells, and the operating system killed the process. A
+counter of 0 was worse, because nothing failed: the new variable was given
+an index another variable already held, and from then on the two shared a
+cell and the world answered nonsense. `Heap::verify`, which every loaded image
+passes, now checks that the counter fits the heap and that every symbol's
+index is below it and held by that symbol alone; and growing a vector asks
+whether the heap has room before it allocates, so a binding that cannot get
+its cell fails as a full heap, before it has pushed a record that would
+have no cell to restore.
 
 ## What it bought, and what did it cost?
 

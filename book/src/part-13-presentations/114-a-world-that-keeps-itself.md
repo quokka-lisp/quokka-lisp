@@ -197,12 +197,30 @@ budget: a program that could watch the count fall could do something
 different as it falls, and then the count would no longer be the same on
 every run.
 
-`%replay-listener-form` gives the allowance to the thread it starts for the
-form, before that thread has run a step:
+The thread that `%replay-listener-form` starts for the form gives itself
+the allowance, as the first thing it does:
 
 ```lisp
-(%process-allow-steps (thread-process thread) %replay-step-allowance)
+(thread (make-thread (lambda ()
+                       (%process-allow-steps (%current-process) allowance)
+                       (unwind-protect
+                            (setf (car result) (%replay-form text package answers))
+                         (setf (svref finished 0) t)
+                         (%process-wake %posted-thunks)))
+                     :name "replaying a listener form"))
 ```
+
+We first wrote it the other way round: the main process made the thread
+and then gave it the allowance, on the belief that the new thread could not
+run before the main process waited for it. That was wrong. The scheduler
+switches processes when a slice ends, and a slice could end between the
+two calls, so the thread sometimes ran up to a slice of steps before its
+count began. Where a form was given up then depended on the host's slice
+size after all. The test that compares a lone thread with one beside a busy
+neighbour caught it later the same day, when an unrelated change moved where
+its slices ended and the lone thread got 285 more turns of its loop than
+the other. Set from inside, the count starts at the same instruction of the
+thread's own code on every run.
 
 A thread that the form starts gets an allowance of its own, as large as what
 the form has left. Without that, `(join-thread (make-thread (lambda ()

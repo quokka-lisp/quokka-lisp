@@ -170,20 +170,38 @@ brought an `Arithmetic` error that carries its own condition name, since
 `division-by-zero` and `floating-point-overflow` are different things to
 catch.*
 
-### Two errors are not conditions
+### Two errors that were not conditions
 
-`HeapExhausted` and `BudgetExhausted` stay Rust errors and stop the machine.
-
-Neither is a fault in the program being run. One is the system out of room,
-the other is the caller declining to wait any longer (chapter 2). A handler
-that caught them would be catching the *machinery* rather than the program,
-and `(handler-case (loop-forever) (error () 'caught))` quietly swallowing a
+When this chapter's work was done, `HeapExhausted` and `BudgetExhausted`
+stayed Rust errors and stopped the machine. Neither is a fault in the
+program being run. One is the system out of room, the other is the caller
+declining to wait any longer (chapter 2). A handler that caught them would
+be catching the *machinery* rather than the program, and
+`(handler-case (loop-forever) (error () 'caught))` quietly swallowing a
 runaway is a worse outcome than stopping.
 
-This is a judgement call rather than a rule. Common Lisp does have
-`storage-condition` for the first, and `docs/design.md` has heap exhaustion
-becoming one in phase 3, when there is a hierarchy to put it in and a debugger
-to land in.
+`BudgetExhausted` is still that way. A full heap is not, any more. Common
+Lisp has a condition for it, `storage-condition`, and since the review
+after phase 4 (#159) Quokka signals it. It is a *serious condition* but not
+an `error`, so the handler above still does not take it, while a program
+that names it can let go of something and carry on. Signalling a condition
+needs memory, though, and the heap has just run out. So when an allocation
+passes the heap's limit, the machine grants itself a **reserve**, an eighth
+more room, once, and signals the condition inside it. Running out of the
+reserve as well stops the computation, as running out of the heap did
+before.
+
+The reserve has to come back, or a program could be told only once. A
+collection takes it back when what is alive has become small again. We
+first took "small" to mean below half the limit, and the review after
+phase 5 (#250) showed what that cost: a program that answered
+`storage-condition` by dropping a third of a cache kept the reserve out,
+and the next time the heap filled it was stopped with no condition at all.
+Now the reserve comes back as soon as what is alive and the reserve
+together fit under the old limit. A handler that freed enough to go on has
+freed enough to be warned again. A program that stays near the limit is
+told each time round, which is slow, but each time is true. A test sheds a
+third of what it holds each time it is told, and is told three times.
 
 ## Where the line fell
 

@@ -28,7 +28,11 @@ in a package `QUOKKA-THREAD`:
 waits for it to end and returns its values. The rest are as SBCL has them:
 `current-thread`, `main-thread`, `list-all-threads`, `thread-yield`,
 `terminate-thread`, and the conditions `thread-error` and
-`join-thread-error`.
+`join-thread-error`. A thread that did not finish gives `join-thread` the
+`:default` it was passed, with a second value saying why, `:abort` or
+`:timeout`; without a default, the `join-thread-error` says the same in
+`join-thread-problem`. The second value came late, in phase 6 (#265),
+when the review after phase 5 compared the two systems' answers.
 
 Waiting, in `join-thread` and everywhere else, is a loop that checks whether
 what it waits for has happened and yields if not. With a round-robin
@@ -155,6 +159,23 @@ takes the console for one line, with the same compare-and-swap as a mutex.
 A debugger in a background thread takes it for the whole session, so its
 banner appears only when the person can answer it. And each thread now
 reads into a buffer of its own, so a line is always one thread's.
+
+Waiting for the console had a cost that the review after phase 5 found
+(#265). With the debugger on, a thread whose form signalled an error sat
+waiting for the console without a word, and nothing told the person until
+the main process joined it; a thread that nobody joined failed in silence.
+`list-all-threads` showed it, but a person has to think to look. So before
+a debugger in a background thread waits, it writes one line to
+`*error-output*`, unless it can have the console at once:
+
+```text
+; thread "bad" is waiting for the console: boom
+```
+
+The line is made as a whole string first and written in one call. The line
+a thread writes when it ends with the debugger off is now made the same
+way, because written a piece at a time by `format`, it could be cut in two
+by another process's output when the thread lost its turn halfway through.
 
 ## What did it cost?
 
