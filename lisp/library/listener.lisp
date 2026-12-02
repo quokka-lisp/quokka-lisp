@@ -47,7 +47,10 @@
    ;; the bottom shows what was typed, else how many forms back; and what
    ;; was typed, kept unsent until Down brings it back.
    (history-place :initform nil :accessor %history-place)
-   (history-draft :initform "" :accessor %history-draft))
+   (history-draft :initform "" :accessor %history-draft)
+   ;; The entries a reload brought back without running them again, oldest
+   ;; first, until Run Again runs them (#220).
+   (not-run :initform nil :accessor %listener-not-run))
   (:default-initargs :title "Listener" :display-time nil))
 
 (defmethod initialize-instance :after ((listener listener) &key)
@@ -340,25 +343,40 @@
           (listener-entry-values entry) values-block)
     (setf (%listener-current-output stream) (make-record-stream output))
     (setf (%listener-busy listener) t)
-    (setf (%listener-thread listener)
-          (make-thread (lambda () (%run-entry-thread listener entry text package then))
-                       :name (format nil "listener form ~D" (listener-entry-number entry))))
+    ;; The entry's number in the journals is taken now, as the form starts
+    ;; (#219). A snapshot taken while it runs then counts it, and replay
+    ;; after that snapshot does not run it again on top of what it had
+    ;; already done; the form's thread is in the snapshot, and finishes.
+    (let ((sequence (%reserve-journal-number)))
+      (setf (%listener-thread listener)
+            (make-thread (lambda () (%run-entry-thread listener entry text package then sequence))
+                         :name (format nil "listener form ~D" (listener-entry-number entry)))))
     entry))
 
-;;; The form's thread: evaluate, then tell the command loop it is done,
-;;; however it ends, terminated by Stop included.
-(defun %run-entry-thread (listener entry text package then)
+;;; The form's thread: evaluate, keeping the host's answers (#219), then
+;;; tell the command loop it is done, however it ends, terminated by Stop
+;;; included. A form Stop ended is journalled as stopped, and is not run
+;;; again on replay; its entry comes back marked (#220).
+(defun %run-entry-thread (listener entry text package then sequence)
   (let ((me (current-thread))
-        (*package* package))
-    (unwind-protect (%listener-evaluate listener text (listener-entry-values entry))
-      (let ((package *package*)
-            (stream (%listener-stream listener)))
+        (*package* package)
+        (answers (list :record))
+        (ended :stopped))
+    (unwind-protect
+         (let ((%host-answers answers))
+           (%listener-evaluate (%listener-stream listener) text (listener-entry-values entry))
+           (setq ended :done))
+      (let ((after *package*)
+            (stream (%listener-stream listener))
+            (kept (reverse (cdr answers))))
         (%flush-output stream)
         (post-to-command-loop
          (lambda ()
-           ;; A listener started again after Stop has forgotten this thread.
-           (when (eq (%listener-thread listener) me)
-             (%entry-finished listener entry package then))))))))
+           ;; A listener started again after Stop has forgotten this thread,
+           ;; and the form is only journalled.
+           (if (eq (%listener-thread listener) me)
+               (%entry-finished listener entry after then sequence ended kept)
+               (%journal-entry-safely listener entry package after sequence ended kept))))))))
 
 ;;; A package a form may be left in: a package, and not a deleted one.
 (defun %usable-package-p (package)
@@ -381,7 +399,7 @@
   (%repair-syntax))
 
 ;;; In the command loop, once the form's thread is done.
-(defun %entry-finished (listener entry package then)
+(defun %entry-finished (listener entry package then sequence ended answers)
   (let ((stream (%listener-stream listener))
         (output (listener-entry-output entry))
         (before (listener-package listener)))
@@ -401,12 +419,15 @@
     (when (and output (null (record-children output)))
       (remove-record output)
       (setf (listener-entry-output entry) nil))
-    ;; Keeping the transcript must never stop the listener.
-    (handler-case (%journal-transcript listener entry before package)
-      (error (condition)
-        (format *error-output* "~&; the listener journal did not keep this entry: ~A~%"
-                (%condition-text condition))))
+    (%journal-entry-safely listener entry before package sequence ended answers)
     (funcall then)))
+
+;;; Keeping the journal must never stop the listener.
+(defun %journal-entry-safely (listener entry before after sequence ended answers)
+  (handler-case (%journal-transcript listener entry before after sequence ended answers)
+    (error (condition)
+      (format *error-output* "~&; the listener journal did not keep this entry: ~A~%"
+              (%condition-text condition)))))
 
 ;;; An error in a command run on the listener, such as a key in its
 ;;; history (#232): a line under the entry waiting at the bottom, which
@@ -420,31 +441,40 @@
         (call-next-method))))
 
 ;;; ------------------------------------------------------------------------
-;;; The transcript journal (#210)
+;;; The listener journal (#210, #219)
 ;;;
-;;; Reload the tab and the listener is as it was (phase 5's gate). A
-;;; snapshot keeps the listener whole, but the page takes one only after
-;;; the world has been idle a moment, and the definitions journal brings
-;;; back what a form defined, not what the listener showed. So each entry
-;;; the environment's listener finishes goes to a third journal, as text:
-;;; the package it ran in and the one it left, its form, what it printed,
-;;; and its values as printed. Replay puts such an entry back above the
-;;; form waiting at the bottom and evaluates nothing: what the form did
-;;; that lasts is in the other two journals already, and doing it again
-;;; would do it twice. Its values come back as text, not presentations,
-;;; since the objects are gone; the text is what the person saw.
+;;; Reload the tab and the listener is as it was (phase 5's gate), and so
+;;; is what its forms did. A snapshot keeps the world whole, but the page
+;;; takes one only after the world has been idle a moment. So each entry a
+;;; listener finishes goes to the listener journal, as text: the package it
+;;; ran in and the one it left, its form, what it printed, its values as
+;;; printed, how it ended, the host's answers to it, and whether it was the
+;;; environment's own listener. Replay evaluates the form again, given the
+;;; same answers, and shows nothing new: the environment's listener puts
+;;; the entry back above the form waiting at the bottom, as it was shown.
+;;; Its values come back as text, not presentations, since the objects are
+;;; gone; the text is what the person saw.
+;;;
+;;; Until #219, an entry was only shown again, and a form was journalled to
+;;; be evaluated again only when its operator was one of eighteen defining
+;;; ones. A `defun` inside a `progn`, a person's own defining macro, and
+;;; every `setq` and `push` were then shown as done after a reload when the
+;;; world no longer held them (#220).
 
-(defun %journal-transcript (listener entry before after)
-  (when (eq listener *listener*)
-    (%write-journal "listener"
-                    (with-standard-io-syntax
-                      (let ((*print-readably* nil))
-                        (prin1-to-string
-                         (list (and before (package-name before))
-                               (and after (package-name after))
-                               (listener-entry-ran entry)
-                               (%records-text (listener-entry-output entry))
-                               (%records-text (listener-entry-values entry)))))))))
+(defun %journal-transcript (listener entry before after sequence ended answers)
+  (%write-journal "listener"
+                  (with-standard-io-syntax
+                    (let ((*print-readably* nil))
+                      (prin1-to-string
+                       (list (and before (package-name before))
+                             (and after (package-name after))
+                             (listener-entry-ran entry)
+                             (%records-text (listener-entry-output entry))
+                             (%records-text (listener-entry-values entry))
+                             ended
+                             answers
+                             (eq listener *listener*)))))
+                  sequence))
 
 ;;; The characters a record and everything in it show, in order; nil for
 ;;; no record. A line typed at a reader (the debugger's `0] `) is an editor
@@ -465,7 +495,7 @@
 ;;; An entry the transcript journal kept, put back above the form waiting
 ;;; at the bottom as it was shown: the prompt in BEFORE, the form TEXT, what
 ;;; it printed, its values; and the listener left in AFTER, as it was.
-(defun %restore-entry (listener before after text output values)
+(defun %restore-entry (listener before after text output values &optional not-run)
   (let ((input (%input-entry listener))
         (style (make-text-style :fixed nil nil)))
     (setf (listener-package listener) (or (and before (find-package before))
@@ -481,7 +511,13 @@
         (let ((block (make-block-record :style style)))
           (write-string values (make-record-stream block))
           (add-record (listener-entry-block entry) block)
-          (setf (listener-entry-values entry) block))))
+          (setf (listener-entry-values entry) block)))
+      ;; A form a reload did not run again says so, and waits for Run Again
+      ;; (#220): what it did is not in the world.
+      (when not-run
+        (%note-entry entry (format nil "not run again after the reload: ~A" not-run))
+        (setf (%listener-not-run listener)
+              (append (%listener-not-run listener) (list entry)))))
     ;; The form at the bottom is read, and prompted for, in the package the
     ;; last entry left.
     (let ((package (or (and after (find-package after)) (listener-package listener))))
@@ -496,11 +532,10 @@
 
 ;;; The forms of TEXT, one after another, as SBCL's REPL takes a line. In
 ;;; the form's thread.
-(defun %listener-evaluate (listener text values-block)
+;;; The listener's stream is STREAM, or replay's (`%replay-stream`); with no
+;;; VALUES-BLOCK, as in replay, the values are not shown.
+(defun %listener-evaluate (stream text values-block)
   (let* ((%listener-evaluating t)
-         ;; The definitions the person installs here are journalled (#209).
-         (%journalling-definitions t)
-         (stream (%listener-stream listener))
          (*standard-output* stream)
          (*standard-input* stream)
          (*terminal-io* stream)
@@ -522,22 +557,20 @@
               (let* ((package *package*)
                      (values (multiple-value-list (%eval-read-form form in start nil))))
                 (%listener-sane-package stream package)
-                ;; Installed without an error: into the definitions journal,
-                ;; with the package it was read in.
-                (%journal-definition form (subseq text start (%stream-position in)) package)
                 (setq +++ ++ ++ + + form)
                 (setq /// // // / / values)
                 (setq *** ** ** * * (car values))
                 ;; What was printed first, then the values, in the command
                 ;; loop and in that order.
-                (%flush-output stream)
-                ;; Printed in the package the form left, as SBCL's REPL
-                ;; prints, not the command loop's.
-                (let ((package *package*))
-                  (post-to-command-loop
-                   (lambda ()
-                     (let ((*package* package))
-                       (%show-values values-block values)))))))
+                (when values-block
+                  (%flush-output stream)
+                  ;; Printed in the package the form left, as SBCL's REPL
+                  ;; prints, not the command loop's.
+                  (let ((package *package*))
+                    (post-to-command-loop
+                     (lambda ()
+                       (let ((*package* package))
+                         (%show-values values-block values))))))))
           (abort ()
             :report "Return to the listener."
             (fresh-line stream)
@@ -556,6 +589,93 @@
         (with-ink (*standard-output* +error+)
           (format *standard-output* "~&; ~A~%" (%condition-text condition)))
         (invoke-restart 'abort))))
+
+;;; ------------------------------------------------------------------------
+;;; Replay (#219)
+
+;;; What a replayed form reads and writes: it reads the lines the journal
+;;; kept for it (`%host-answer`), and what it writes goes nowhere, since
+;;; the listener shows the entry as it was the first time.
+(defclass %replay-stream (fundamental-character-input-stream
+                          fundamental-character-output-stream)
+  ((buffer :initform "" :accessor %replay-buffer)
+   (at :initform 0 :accessor %replay-at)
+   (column :initform 0 :accessor %replay-column)))
+
+(defmethod stream-write-char ((stream %replay-stream) char)
+  (setf (%replay-column stream)
+        (if (eql char #\Newline) 0 (+ (%replay-column stream) 1)))
+  char)
+
+(defmethod stream-line-column ((stream %replay-stream)) (%replay-column stream))
+
+(defmethod stream-read-char ((stream %replay-stream))
+  (when (>= (%replay-at stream) (length (%replay-buffer stream)))
+    (setf (%replay-buffer stream) (%host-answer :line (lambda () ""))
+          (%replay-at stream) 0))
+  (if (>= (%replay-at stream) (length (%replay-buffer stream)))
+      :eof
+      (prog1 (char (%replay-buffer stream) (%replay-at stream))
+        (setf (%replay-at stream) (+ (%replay-at stream) 1)))))
+
+(defmethod stream-unread-char ((stream %replay-stream) char)
+  (declare (ignore char))
+  (setf (%replay-at stream) (max 0 (- (%replay-at stream) 1)))
+  nil)
+
+(defmethod stream-listen ((stream %replay-stream))
+  (< (%replay-at stream) (length (%replay-buffer stream))))
+(defmethod stream-read-char-no-hang ((stream %replay-stream))
+  (if (stream-listen stream) (stream-read-char stream) nil))
+(defmethod stream-clear-input ((stream %replay-stream))
+  (setf (%replay-buffer stream) "" (%replay-at stream) 0)
+  nil)
+
+;;; Evaluate TEXT again, read in the package named BEFORE, given ANSWERS:
+;;; in a thread, as the listener ran it. True if it ran as it did the first
+;;; time; nil if it asked the host for something the journal does not hold
+;;; next, and was given up there.
+(defun %replay-listener-form (text before answers)
+  (let* ((package (or (and before (find-package before)) (find-package "COMMON-LISP-USER")))
+         (result (list :given-up))
+         (thread (make-thread (lambda () (setf (car result) (%replay-form text package answers)))
+                              :name "replaying a listener form")))
+    (join-thread thread :default nil)
+    (eq (car result) :done)))
+
+(defun %replay-form (text package answers)
+  (let ((*package* package)
+        (%host-answers (cons :replay answers)))
+    (catch '%replay-diverged
+      (handler-bind ((%replay-diverged
+                       (lambda (condition)
+                         (declare (ignore condition))
+                         (throw '%replay-diverged :diverged))))
+        (%listener-evaluate (make-instance '%replay-stream) text nil))
+      :done)))
+
+;;; Run Again: run the entries a reload did not run again, in order, each
+;;; as a new entry, as Enter on an old entry runs it again (#220).
+(define-command (run-entries-not-run :applies-to listener :label "Run Again"
+                                     :when (%listener-not-run v))
+    (v)
+  "Run the forms a reload did not run again, in the order they first ran."
+  (let ((entries (%listener-not-run v)))
+    (setf (%listener-not-run v) nil)
+    (%run-again-in-turn v entries)))
+
+(defun %run-again-in-turn (listener entries)
+  (when entries
+    (let* ((old (car entries))
+           (text (editor-text (listener-entry-editor old)))
+           (input (%input-entry listener))
+           (entry (%new-entry-before listener input text)))
+      (%note-entry old "ran again below")
+      (%run-entry listener entry
+                  (lambda ()
+                    (if (cdr entries)
+                        (%run-again-in-turn listener (cdr entries))
+                        (focus-record (listener-entry-editor input))))))))
 
 ;;; The debugger cuts its backtrace at the listener's evaluation, as it does
 ;;; at a form typed at an outer debugger, and does not show the handler that
@@ -723,13 +843,20 @@
 (defun %await-line (stream)
   (if (%process-main-p (%current-process))
       (%show-reading-line stream t)
-      (progn
-        (%flush-output stream)
-        (setf (%line-entered stream) nil)
-        (let ((prompt %console-prompt))
-          (setq %console-prompt "")
-          (call-in-command-loop (lambda () (%show-reading-line stream nil prompt))))
-        (%wait-until (lambda () (%line-entered stream)) :on stream))))
+      ;; The line is one of the host's answers to the form (#219), kept
+      ;; with it for replay.
+      (let ((line (%host-answer
+                   :line
+                   (lambda ()
+                     (%flush-output stream)
+                     (setf (%line-entered stream) nil)
+                     (let ((prompt %console-prompt))
+                       (setq %console-prompt "")
+                       (call-in-command-loop (lambda () (%show-reading-line stream nil prompt))))
+                     (%wait-until (lambda () (%line-entered stream)) :on stream)
+                     (%line-buffer stream)))))
+        (setf (%line-buffer stream) line
+              (%line-at stream) 0))))
 
 ;;; The prompt and an editor for a line, in the command loop; with NESTED,
 ;;; run the command loop until it is entered.

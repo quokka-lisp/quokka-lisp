@@ -160,13 +160,13 @@
       //
       // A world saves itself (docs/design.md, *Saving and coming back*;
       // #209): the page keeps each world in the Origin Private File System,
-      // as a snapshot and three journals. The world writes journal entries
-      // as it installs definitions, runs store transactions and finishes a
-      // listener entry, and the page
-      // appends them at once; when the world has been idle a moment the page
-      // takes a snapshot, loads it back to check it, makes it the current
-      // one, and only then trims the journals: a checkpoint. Opening a world
-      // loads its snapshot and the world replays the journals written since.
+      // as a snapshot and journals. The world writes a journal entry as a
+      // listener form finishes and as a command makes a store transaction,
+      // and the page appends it at once; when the world has been idle a
+      // moment, or the page is hidden, the page takes a snapshot, loads it
+      // back to check it, makes it the current one, and only then trims the
+      // journals: a checkpoint. Opening a world loads its snapshot and the
+      // world replays the journals written since.
       // The dev console that was here is console.html.
       import init, { Quokka } from "./pkg/quokka_wasm.js";
       import { View } from "./renderer.js";
@@ -271,12 +271,22 @@
           const item = document.createElement("li");
           item.innerHTML = `<span class="name"></span><span class="meta"></span>
             <button type="button" class="open">Open</button>
+            <button type="button" class="fresh" title="Open the last checkpoint and drop the journals written since">Open without replaying</button>
             <button type="button" class="download">Download</button>
             <button type="button" class="delete">Delete</button>`;
           item.querySelector(".name").textContent = world.meta.name;
           item.querySelector(".meta").textContent =
             `${size(world.meta.size ?? 0)} · last opened ${when(world.meta.opened)}`;
           item.querySelector(".open").onclick = () => openWorld(world);
+          // A world whose replay cannot finish, or makes the machine fail,
+          // is still a world (#223): open its last checkpoint and drop what
+          // was done since.
+          item.querySelector(".fresh").onclick = async () => {
+            if (!confirm(`Open ${world.meta.name} as it was at its last checkpoint? ` +
+                         "Everything done since then is dropped for good.")) return;
+            for (const kind of JOURNALS) await write(world.dir, `${kind}.journal`, "");
+            openWorld(world);
+          };
           item.querySelector(".download").onclick = async () =>
             download(await readBytes(world.dir, `snapshot-${world.meta.current}.qi`), world.meta.name);
           item.querySelector(".delete").onclick = async () => {
@@ -317,8 +327,10 @@
 
       let vm = null;
       let world = null;        // the stored world open now, or null for one kept nowhere
-      // The journals a world keeps (`journals.lisp`): definitions installed,
-      // store transactions, and what the listener showed (#209, #210).
+      // The journals a world keeps (`journals.lisp`): every listener form
+      // with the host's answers, and store transactions (#209, #219). The
+      // definitions journal is no longer written, and one a world still has
+      // is replayed.
       const JOURNALS = ["definitions", "data", "listener"];
       const noJournal = () => Object.fromEntries(JOURNALS.map((kind) => [kind, []]));
       let journal = noJournal();   // encoded entries since the snapshot, by kind
@@ -386,6 +398,20 @@
           checkpointing = false;
         }
       }
+
+      // A checkpoint, too, when the page is hidden or left (#220). The
+      // browser need not let the write finish, so this promises nothing,
+      // but most worlds then open from a fresh snapshot with nothing to
+      // replay. A world in the middle of a form is not saved here: the
+      // checkpoint waits for it, as it always does.
+      const checkpointNow = () => {
+        clearTimeout(checkpointTimer);
+        checkpoint();
+      };
+      addEventListener("pagehide", checkpointNow);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") checkpointNow();
+      });
 
       // Open a stored world: its snapshot, and the journals since it, which
       // the world replays as it starts.

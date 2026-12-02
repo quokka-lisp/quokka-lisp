@@ -2,15 +2,18 @@
 
 > *Where this fits.* Chapter 113 gave stores a journal, kept for the moment
 > in a list in the world. This chapter gives the journal a home in the
-> host's storage, adds a second journal for definitions, and teaches the
-> browser page to keep worlds: reload the tab, and the listener is as it
-> was. That is half of phase 5's gate.
+> host's storage, adds a journal of every form the listener runs, and
+> teaches the browser page to keep worlds: reload the tab, and the listener
+> and everything its forms did are as they were. That is half of phase 5's
+> gate, made exact in phase 6.
 
-*Status: done, the third sub-step of step G of phase 5 (#209).*
+*Status: done. Built in the third sub-step of step G of phase 5 (#209),
+and rebuilt around the listener's forms in step B2 of phase 6 (#219, #220,
+#213, #223). The step allowance for a replayed form is not built yet.*
 
 ## No Save button
 
-Until now, reloading the page threw the world away. The page fetched
+Until phase 5, reloading the page threw the world away. The page fetched
 `world.qi`, the image the build made, every time, and the only way to keep
 work was to download the world and serve the file again. `docs/design.md`
 had decided something else: a world has no Save button, and saves itself
@@ -22,38 +25,118 @@ promise a crash can break.
 
 ## Two journals and a sequence number
 
-There are two journals, one for each kind of change. The **definitions
-journal** holds every definition the person installs at the listener, as
-its text and the package it was read in; replaying it loads that text
-again, so each definition comes back with its source. The **data journal**
-holds the transactions of journalled stores, chapter 113's commands. A
-definition is journalled only when it comes from the listener: a file being
-loaded, or the journal being replayed, writes nothing. And only forms that
-define something are journalled: replaying any other form, such as a
-`store-add` typed at the listener, would do a second time what the data
-journal already holds.
+A world writes two journals. The **listener journal** holds every form the
+listener finishes: its text, the package it ran in and the one it left,
+what it printed and its values as text, how it ended, and every answer the
+host gave it while it ran. The **data journal** holds the transactions of
+journalled stores that commands made, chapter 113's commands. Opening a
+world loads its last snapshot and replays both: each form is evaluated
+again, and each transaction is made again.
 
-Nothing at all is written to either journal while they are replayed. The
-entry being replayed is in the journal already, and whatever it does again
-is its own effect, which the next replay will make again too. We learned
-this from Quokka Hop, whose `(defvar *settings* (store-add ...))` adds to a
-store while it is defined: each replay of that `defvar` wrote a new data
-entry, numbered as the entry being replayed, and each reload before a
-checkpoint added another (#213). That a definition's own store changes are
-then made twice is the larger half of the same issue, and the next step of
-phase 6 takes it on by journalling every form the listener runs (#219).
-
-Writing to the journal is a request to the host, as reading a file is,
-since the journal lives in the host's storage. `%journal` sends the kind and
-the entry; `%journal-entries` asks for every entry written since the last
+Writing to a journal is a request to the host, as reading a file is, since
+the journal lives in the host's storage. `%journal` sends the kind and the
+entry; `%journal-entries` asks for every entry written since the last
 snapshot.
 
 Every entry carries a sequence number from one counter for both journals,
 and the counter is kept in the world, so every snapshot holds the number of
-the last entry it includes. Replay merges the two journals by that number,
-so that a store created by a `defvar` exists before the cards added to it,
-and skips every entry whose number the snapshot already has. That rule is
-what makes the checkpoint safe.
+the last entry it includes. Replay merges the journals by that number, so
+that a store created by a `defvar` typed at the listener exists before a
+command adds cards to it, and skips every entry whose number the snapshot
+already has. That rule is what makes the checkpoint safe, below. A
+listener form takes its number when it starts, not when it finishes: a
+snapshot taken while the form runs then has the number and skips the
+entry. That is the safe side: the snapshot holds what the form had done by
+then, and running the whole form again on top of it would do the first
+part twice.
+
+Nothing is written to either journal while they are replayed. The entry
+being replayed is in the journal already, and whatever it does again is its
+own effect, which the next replay makes again too. And a transaction made
+while a listener form runs is not written to the data journal on its own
+account, because replaying the form makes it again.
+
+## The answers the host gave
+
+Evaluating a form again only gives the same world if the form does the same
+thing the second time. Most forms do, because a world is deterministic: the
+machine has no clock, a slice ends where the host says and Lisp cannot
+tell, and the only way out of a world is a request to the host (#35). So
+what a form can see that might differ is exactly what the host answers it:
+the time, a line a person typed at `read-line`, the text of a file `load`
+read. A `(defvar *start* (get-universal-time))` replayed tomorrow would get
+tomorrow's time, and a `(read-line)` would stop the reload to ask again.
+
+So a form records the answers. While a listener form runs, its thread binds
+`%host-answers` to a list, and every place that asks the host for something
+a form can see goes through one function:
+
+```lisp
+(defun %host-answer (kind ask)
+  (let ((answers %host-answers))
+    (cond ((null answers) (funcall ask))
+          ((eq (car answers) :record)
+           (let ((answer (funcall ask)))
+             (setf (cdr answers) (cons (list kind answer) (cdr answers)))
+             answer))
+          (t
+           (let ((next (car (cdr answers))))
+             (unless (and next (eq (car next) kind))
+               (signal '%replay-diverged :kind kind)
+               (error "replay asked the host for ~S, which the journal does not hold next" kind))
+             (setf (cdr answers) (cdr (cdr answers)))
+             (second next))))))
+```
+
+Recording, it asks the host and keeps the answer; replaying, it gives back
+the next answer kept, and asks nothing. `ask` is a function rather than a
+value so that a replay never makes the request at all. The clock (`%now`
+in `threads.lisp`) goes through it as `:time`, a line read at the listener
+as `:line`, and the text `load` reads as `:source`. `sleep` replayed
+returns at once, since the time it would read afterwards is in the journal
+too. This is the *record and replay* technique of deterministic replay
+debuggers, such as Mozilla's rr, applied at the one narrow door a world
+has.
+
+If a replayed form asks for a kind of answer the journal does not hold
+next, it is no longer doing what it did, and replay stops it there. A
+`%replay-diverged` condition is signalled first, so replay can catch it
+before the debugger would, and the entry is marked.
+
+The answers do not cover a thread that a form starts and that outlives it,
+and they do not cover events. A command run by a button changes the world
+too, but threads interleave by slices whose length the page sets from the
+clock, so replaying events exactly would need every slice boundary recorded
+as well. What a command changes is kept by a journalled store or by the
+next checkpoint (`docs/design.md` gives the reasoning).
+
+## A form that does not come back
+
+Replay runs each form in a thread of its own, with its output thrown away,
+since the listener shows what the journal holds and not a second copy.
+Three things can keep a form from being run again. It may not have finished
+the first time, because Stop ended it, in which case its effects were
+partial and repeating them would be a guess. Its replay may have diverged.
+Or its replay may not end. The first two are shown in the listener as they
+were, with a note under the entry saying that it was not run again and
+why, and *Run Again* in the listener's command bar runs the marked entries
+in order, as if they were typed.
+
+A replay that does not end was the worst case before phase 6 (#223). The
+world started replaying as it opened, before the screen showed anything;
+Stop restarted the environment, and the environment started by replaying
+the same entry. One bad entry took away a world. Now the world moves its
+sequence number to an entry before running it, and remembers which entry is
+running. Stop then starts the environment again past that entry, which
+says on the console which entry it gave up and shows it marked. If even
+that fails, the start page offers *Open without replaying*, which opens the
+last snapshot and drops the journals written since, after asking.
+
+`docs/design.md` also gives each replayed form a step allowance, so that a
+loop is given up without anyone pressing Stop. It is not built: the machine
+counts steps for a slice and not for a process, and Lisp is never told how
+many are left (rule 4), so the allowance needs a decision on how a world
+measures it.
 
 ## The checkpoint
 
@@ -70,28 +153,77 @@ snapshot of today's world takes a few milliseconds to make and some tens of
 milliseconds to check, so the page can afford one whenever the person
 pauses.
 
+The page also checkpoints when its tab is hidden or closed (`pagehide`, and
+`visibilitychange` to hidden). The browser need not let that write finish,
+so it promises nothing, but most worlds then open from a fresh snapshot
+with nothing to replay. A checkpoint never interrupts a running form; it
+waits for the world to be idle.
+
 ## Worlds in the browser
 
 The page keeps its worlds in the Origin Private File System, a file system
 each site gets of its own, with no prompt and no files the person sees. On
 load it opens the world that was open last; with none, it makes the first.
 A **Worlds** button opens the start page, which lists the worlds with their
-sizes and when each was last opened, and offers New, Upload, Open, Download
-and Delete. It also says, honestly, that a change of Quokka's image format
-may make an old world impossible to open, until worlds can move to a new
-format through their source (#145's decision). The page asks the browser
-not to evict its storage under pressure, with `navigator.storage.persist()`.
+sizes and when each was last opened, and offers New, Upload, Open, Open
+without replaying, Download and Delete. It also says, honestly, that a
+change of Quokka's image format may make an old world impossible to open,
+until worlds can move to a new format through their source (#145's
+decision). The page asks the browser not to evict its storage under
+pressure, with `navigator.storage.persist()`.
 
 One small thing went with it. A form after `#` in the address is run in the
 listener, which is how the tests drive the page; with worlds kept, a crafted
 link could have run a form in someone's own world. Such an address now opens
 a new world that is kept nowhere.
 
+## The first journals
+
+Phase 5 built three journals, and none of them evaluated a listener form
+again. A **definitions journal** held each definition the person installed
+at the listener, as its text and package, and replaying it loaded the text
+again, so a definition came back with its source. A form was journalled
+only when it began with one of eighteen defining operators, `defun`,
+`defvar`, `defclass` and the rest. We chose that because replaying any
+other form, a `store-add` typed at the listener say, would do again what
+the data journal already held. Phase 5's gate then added the listener
+journal, holding what the listener had *shown*, as text, to be put back on
+the screen and never evaluated (chapter 118).
+
+The review after phase 5 (#211) found what that left out. A `defun` inside
+a `progn` or a `let` was not journalled, nor a person's own defining macro,
+nor any `setq`, `push` or `export`. After a reload inside the second and a
+half before a checkpoint, the listener showed `(setq *x* 2)` and its value
+`2`, and `*x*` was 1 (#220): the screen stated what the world did not hold.
+The data journal had a fault of the same kind the other way round. Quokka
+Hop's `(defvar *settings* (store-add ...))` was journalled as a definition,
+and the `store-add` inside it as a transaction, so replay added the
+settings twice (#213).
+
+We considered the narrow repair, journalling a form whenever a definition
+was recorded while it ran. It closed the gap for definitions and left
+`setq` on a `defvar`, which is how a beginner following Practical Common
+Lisp works. Journalling every form was the third way `docs/design.md` had
+kept for research, and the host's answers made it sound. Two other ways of
+handling a form that asked the host something lost on the way: asking the
+host live during replay lets a reload hang on yesterday's question, and not
+replaying such a form loses a `defvar` that read the clock. The definitions
+journal is no longer written; one a world still has is replayed, so a world
+kept before phase 6 still opens.
+
 ## What did it cost?
 
-In Rust, two host requests and the browser host's journals in memory, which
-the page reads and writes. In Lisp, `journals.lisp`: the sequence numbers,
-the listener's definitions, and replay when the environment starts. In the
-page, the storage, the checkpoint and the start page. The test gives a
-fresh world the journals another world wrote, as the page does after a
-crash, and finds its definitions and its store's cards again.
+In Rust, two host requests and the browser host's journals in memory,
+which the page reads and writes; phase 6 added none. In Lisp,
+`journals.lisp`: the sequence numbers and replay when the environment
+starts; in `listener.lisp`, the entry each form writes, the replay of one
+form in a thread and *Run Again*; in `threads.lisp`, `%host-answer`. In the
+page, the storage, the checkpoint and the start page. The tests in
+`crates/quokka-wasm` give a fresh world the journals another world wrote,
+as the page does after a crash: a `setq`, a clock read and a line read come
+back with the values they had and no journal entry written twice, a form
+that does not end on replay is given up by Stop, and a form stopped the
+first time comes back marked and runs when *Run Again* is given.
+
+Opening a world now costs the time its forms took since the last
+checkpoint, less their waiting. Checkpoints keep that short.

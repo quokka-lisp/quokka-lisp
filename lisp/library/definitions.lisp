@@ -81,11 +81,6 @@
 ;;; The defining operators the world records, and the kind each defines.
 ;;; A program's own `def...` macro is not among them: there is no telling
 ;;; from its name what, if anything, it defines.
-;;; True while the listener evaluates a person's forms: the definitions it
-;;; installs then are journalled (`journals.lisp`, #209), never one that
-;;; `load` or a replay makes. Here, before the listener binds it.
-(defvar %journalling-definitions nil)
-
 (defvar %definition-kinds
   '((defun . :function) (defmacro . :macro) (defgeneric . :generic-function)
     (defmethod . :method) (defvar . :variable) (defparameter . :variable)

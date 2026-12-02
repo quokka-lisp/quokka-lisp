@@ -1808,104 +1808,190 @@ fn profile_hundred_rows() {
     eprintln!("{}", quokka_vm::vm::profile::report(200));
 }
 
+/// Type each of FORMS at the listener, one after another, and answer the
+/// last screen.
+fn type_forms(q: &mut Quokka, first: &str, forms: &[&str]) -> String {
+    let mut shown = first.to_string();
+    for form in forms {
+        shown = type_in(q, focused(&shown), form, "Enter");
+    }
+    shown
+}
+
+/// A crash and a reload: a world from the same image as Q's, given the
+/// journals Q wrote, as the page gives them with the snapshot; and what it
+/// showed when it had started.
+fn reopen(q: &mut Quokka) -> (Quokka, String) {
+    let mut again = world();
+    for kind in ["definitions", "data", "listener"] {
+        again.set_journal(kind, &q.take_journal(kind));
+    }
+    again.start("%RUN-ENVIRONMENT").expect("starts");
+    let shown = settle(&mut again);
+    (again, shown)
+}
+
+/// The value FORM shows at the listener of Q, as the page would see it.
+fn ask(q: &mut Quokka, shown: &str, form: &str) -> String {
+    type_in(q, focused(shown), form, "Enter")
+}
+
+/// Every form the listener finishes is journalled, and evaluated again on
+/// replay with the host's answers (#219): a `setq`, a definition inside a
+/// `progn` and inside a `let`, a call, the clock, a line read, and an error
+/// answered at the debugger. Nothing goes to the definitions journal any
+/// more, and a store's transaction made by a listener form is not written
+/// to the data journal on its own account, since the form's replay makes it
+/// again (#213).
+#[test]
+fn every_listener_form_is_replayed_with_its_answers() {
+    let (mut q, first) = listener();
+    let shown = type_forms(
+        &mut q,
+        &first,
+        &[
+            "(defvar *x* 1)",
+            "(setq *x* 2)",
+            "(progn (defun in-progn () 7))",
+            "(let ((c 0)) (defun counter () (incf c)))",
+            "(counter)",
+            "(defvar *t* (get-universal-time))",
+            "(defclass knob () ((n :initform 0 :accessor n)) (:metaclass quokka-stores:stored-class))",
+            "(defvar *knobs* (quokka-stores:make-store :journalled t))",
+            "(defvar *knob* (quokka-stores:store-add *knobs* (make-instance 'knob)))",
+        ],
+    );
+    let asking = type_in(
+        &mut q,
+        focused(&shown),
+        "(defvar *line* (read-line))",
+        "Enter",
+    );
+    let shown = type_in(&mut q, focused(&asking), "hello", "Enter");
+    let debugging = type_in(
+        &mut q,
+        focused(&shown),
+        "(progn (car 5) (setq *x* 3))",
+        "Enter",
+    );
+    assert!(debugging.contains("debugger invoked"), "{debugging}");
+    let shown = type_in(&mut q, focused(&debugging), "0", "Enter");
+    let time = ask(&mut q, &shown, "(format nil \"T=~D=\" *t*)");
+    let time = {
+        let at = time.find("T=").expect("the time");
+        time[at..at + 2 + time[at + 2..].find('=').unwrap()].to_string()
+    };
+
+    assert_eq!(q.take_journal("definitions"), "", "no definitions journal");
+    assert_eq!(
+        q.take_journal("data"),
+        "",
+        "the forms' transactions are theirs"
+    );
+    let (mut again, shown) = reopen(&mut q);
+    let answer = ask(
+        &mut again,
+        &shown,
+        "(list *x* (in-progn) (counter) *line* (length (quokka-stores:store-items *knobs*)) \
+               (eq *knob* (first (quokka-stores:store-items *knobs*))))",
+    );
+    assert!(answer.contains("(2 7 2 \\\"hello\\\" 1 T)"), "{answer}");
+    let again_time = ask(&mut again, &answer, "(format nil \"T=~D=\" *t*)");
+    assert!(
+        again_time.contains(&time),
+        "the clock's answer: {time} in {again_time}"
+    );
+    assert_eq!(again.take_journal("data"), "", "replay writes nothing");
+    assert_eq!(again.take_journal("listener").matches("*t*").count(), 1);
+}
+
 /// Replaying the journals writes nothing to them (#213): the entry being
-/// replayed is already there. Quokka Hop's `defvar` whose value form adds to
-/// a journalled store wrote a data entry during replay, numbered as the
-/// entry being replayed, and every reload before a checkpoint added one.
+/// replayed is there already. Quokka Hop's `defvar` whose value form adds
+/// to a journalled store once wrote a data entry during replay, numbered as
+/// the entry being replayed, and every reload before a checkpoint added one.
 #[test]
 fn replaying_the_journals_writes_none() {
     let (mut q, first) = listener();
-    let mut at = focused(&first);
-    for form in [
-        "(defclass knob () ((n :initform 0 :accessor n)) (:metaclass quokka-stores:stored-class))",
-        "(defvar *knobs* (quokka-stores:make-store :journalled t))",
-        "(defvar *knob* (quokka-stores:store-add *knobs* (make-instance 'knob)))",
-    ] {
-        let after = type_in(&mut q, at, form, "Enter");
-        at = focused(&after);
-    }
-    let definitions = q.take_journal("definitions");
-    let data = q.take_journal("data");
-    assert!(data.contains(":ADD 1"), "{data}");
-
-    let mut again = world();
-    again.set_journal("definitions", &definitions);
-    again.set_journal("data", &data);
-    again.start("%RUN-ENVIRONMENT").expect("starts");
-    settle(&mut again);
-    assert_eq!(
-        again.take_journal("data"),
-        "",
-        "replay wrote to the journal"
+    type_forms(
+        &mut q,
+        &first,
+        &[
+            "(defclass knob () ((n :initform 0 :accessor n)) (:metaclass quokka-stores:stored-class))",
+            "(defvar *knobs* (quokka-stores:make-store :journalled t))",
+            "(defvar *knob* (quokka-stores:store-add *knobs* (make-instance 'knob)))",
+        ],
     );
-    assert_eq!(again.take_journal("definitions"), "");
+    let (mut again, _) = reopen(&mut q);
+    for kind in ["definitions", "data", "listener"] {
+        assert_eq!(again.take_journal(kind), "", "replay wrote to {kind}");
+    }
 }
 
-/// The journals (#209 G3): what a person installs at the listener goes to
-/// the definitions journal, and a journalled store's transactions to the
-/// data journal; a world given those journals when it starts, as the page
-/// gives a snapshot after a crash, replays them, in the order they were
-/// written, and has the definitions and the store's contents again.
+/// A form that does not end on replay cannot keep a world from opening
+/// (#223): Stop gives up the entry being replayed, says so, and replay
+/// goes on with the next, which runs. The entry is shown marked as not run
+/// again (#220).
 #[test]
-fn a_world_replays_its_journals_when_it_starts() {
-    let (mut q, first) = listener();
-    let mut at = focused(&first);
-    for form in [
-        "(defpackage :rolo (:use :common-lisp :quokka-stores))",
-        "(in-package :rolo)",
-        "(defun twice (x) (* 2 x))",
-        "(defclass card () ((name :initarg :name :accessor name)) (:metaclass stored-class))",
-        "(defvar *cards* (make-store :journalled t))",
-        "(store-add *cards* (make-instance 'card :name \"Ada\"))",
-        "(store-add *cards* (make-instance 'card :name \"John\"))",
-        "(with-transaction (*cards*) (setf (name (first (store-items *cards*))) \"Ada L.\"))",
-    ] {
-        let after = type_in(&mut q, at, form, "Enter");
-        at = focused(&after);
+fn stop_gives_up_an_entry_that_does_not_end_on_replay() {
+    let entry = |sequence: u32, text: &str| {
+        let payload = format!(
+            "{sequence} (\"COMMON-LISP-USER\" \"COMMON-LISP-USER\" {} NIL NIL :DONE NIL T)",
+            lisp_string(text)
+        );
+        format!("{}:{payload}", payload.chars().count())
+    };
+    let mut q = world();
+    q.set_journal(
+        "listener",
+        &format!("{}{}", entry(1, "(loop)"), entry(2, "(defvar *after* 5)")),
+    );
+    q.start("%RUN-ENVIRONMENT").expect("starts");
+    for _ in 0..200 {
+        q.run(10_000);
     }
-    let definitions = q.take_journal("definitions");
-    let data = q.take_journal("data");
-    assert!(definitions.contains("(defun twice"), "{definitions}");
-    assert!(
-        !definitions.contains("store-add"),
-        "only definitions: {definitions}"
-    );
-    assert!(data.contains(":ADD 2"), "{data}");
-    assert_eq!(q.take_journal("data"), "", "taken once");
+    assert!(q.busy(), "still replaying the loop");
+    q.interrupt();
+    let shown = settle(&mut q);
+    assert!(shown.contains("\"(loop)\""), "{shown}");
+    assert!(shown.contains("not run again"), "marked: {shown}");
+    let answer = ask(&mut q, &shown, "*after*");
+    assert!(answer.contains("NIL \"5\")"), "{answer}");
+}
 
-    let transcript = q.take_journal("listener");
-    assert!(transcript.contains("(in-package :rolo)"), "{transcript}");
-
-    // A crash: a world from the same image, with the journals the page kept.
-    let mut again = world();
-    again.set_journal("definitions", &definitions);
-    again.set_journal("data", &data);
-    again.set_journal("listener", &transcript);
-    again.start("%RUN-ENVIRONMENT").expect("starts");
-    let shown = settle(&mut again);
-    // The listener is as it was (#210): every entry with what it showed,
-    // prompted in the package it ran in, and the form at the bottom waits
-    // in the package the last one left.
-    assert!(shown.contains("\"(defun twice (x) (* 2 x))\""), "{shown}");
-    assert!(shown.contains("\"ROLO> \""), "{shown}");
-    assert!(
-        shown.contains("\"TWICE\n\""),
-        "the value as it was printed: {shown}"
-    );
-    assert_eq!(
-        shown.matches("NIL \"ROLO> \")").count(),
-        7,
-        "six entries ran in ROLO, and the form at the bottom: {shown}"
-    );
-    let at = focused(&shown);
-    let answer = type_in(
+/// A form stopped at the listener is not replayed: after a reload its entry
+/// is shown marked as not run again (#220), and Run Again runs the marked
+/// entries, in order.
+#[test]
+fn a_stopped_form_comes_back_marked_and_runs_again() {
+    let (mut q, first) = listener();
+    let shown = type_forms(&mut q, &first, &["(defvar *stop-me* t)"]);
+    // Typed as `type_in` types, without waiting for a form that loops.
+    let text = "(progn (when *stop-me* (loop)) (defvar *done* :yes))";
+    let (id, n) = (focused(&shown), text.chars().count());
+    q.post_event(&format!(
+        "(:edit :target {id} :text {} :start {n} :end {n})",
+        lisp_string(text)
+    ));
+    q.post_event(&format!(
+        "(:key :target {id} :key \"Enter\" :code \"Enter\" :modifiers () :start {n} :end {n})"
+    ));
+    for _ in 0..50 {
+        q.run(10_000);
+    }
+    assert!(q.busy());
+    q.interrupt();
+    let shown = settle(&mut q);
+    let shown = type_forms(&mut q, &shown, &["(setq *stop-me* nil)"]);
+    let _ = shown;
+    let (mut again, shown) = reopen(&mut q);
+    assert!(shown.contains("not run again"), "marked: {shown}");
+    let answer = ask(&mut again, &shown, "(boundp '*done*)");
+    assert!(answer.contains("NIL \"NIL\")"), "not replayed: {answer}");
+    let ran = ask(
         &mut again,
-        at,
-        "(list (rolo::twice 21) (mapcar #'rolo::name (rolo::store-items rolo::*cards*)))",
-        "Enter",
+        &answer,
+        "(quokka-ui:post-to-command-loop (lambda () (quokka::run-entries-not-run quokka::*listener*)))",
     );
-    assert!(
-        answer.contains("(42 (\\\"Ada L.\\\" \\\"John\\\"))"),
-        "{answer}"
-    );
+    let answer = ask(&mut again, &ran, "*done*");
+    assert!(answer.contains("NIL \":YES\")"), "{answer}");
 }

@@ -203,9 +203,54 @@
                  ((stringp woken) (return (funcall test))))))
     (%process-stop-waiting)))
 
+;;; ------------------------------------------------------------------------
+;;; The host's answers to a listener form (#219)
+;;;
+;;; Every form the listener finishes is journalled and evaluated again when
+;;; the world is opened from an earlier snapshot. That gives the same
+;;; result only if the form is told what it was told the first time: the
+;;; time, the lines it read, the text of a file it loaded. A host request
+;;; is the only way out of a world (rule 4), so those answers are all the
+;;; difference there can be, and the listener keeps them with the form.
+;;;
+;;; `%host-answers` says what the current thread does with them: nil, the
+;;; host answers; `(:record . answers)`, the host answers and the answer is
+;;; kept, newest first; `(:replay . answers)`, the kept answers are given
+;;; back, oldest first, and the host is not asked. It is bound in a listener
+;;; form's thread, so a thread the form starts, which begins with the global
+;;; value, is not covered, as `docs/design.md` says.
+(defvar %host-answers nil)
+
+;;; Replay asked for an answer the journal does not hold next: the form did
+;;; something it did not do the first time. Not an `error`, so that the
+;;; debugger a replayed form is in does not take it: whoever replays
+;;; handles it, and gives the form up.
+(define-condition %replay-diverged (condition)
+  ((kind :initarg :kind :reader %diverged-kind)))
+
+;;; The answer of KIND that ASK, a function, gets from the host, or that the
+;;; journal holds for it.
+(defun %host-answer (kind ask)
+  (let ((answers %host-answers))
+    (cond ((null answers) (funcall ask))
+          ((eq (car answers) :record)
+           (let ((answer (funcall ask)))
+             (setf (cdr answers) (cons (list kind answer) (cdr answers)))
+             answer))
+          (t
+           (let ((next (car (cdr answers))))
+             (unless (and next (eq (car next) kind))
+               (signal '%replay-diverged :kind kind)
+               (error "replay asked the host for ~S, which the journal does not hold next" kind))
+             (setf (cdr answers) (cdr (cdr answers)))
+             (second next))))))
+
+(defun %replaying-answers-p ()
+  (and %host-answers (eq (car %host-answers) :replay)))
+
 ;;; The time, as the host tells it, in milliseconds since 1970: the machine
 ;;; has no clock of its own, and never will (`docs/processes.md`).
-(defun %now () (values (parse-integer (%current-time))))
+(defun %now () (%host-answer :time (lambda () (values (parse-integer (%current-time))))))
 
 ;;; The host time SECONDS from now, a real number of them.
 (defun %deadline (seconds)
@@ -218,6 +263,10 @@
 ;;; idle while it sleeps.
 (defun sleep (seconds)
   (let ((deadline (%deadline seconds)))
+    ;; A listener form replayed does not wait (#219): the time it read after
+    ;; is the time the journal holds.
+    (when (%replaying-answers-p)
+      (return-from sleep nil))
     (%process-wait nil)
     (unwind-protect
          (do () ((stringp (%with-interrupts (%process-park deadline)))))

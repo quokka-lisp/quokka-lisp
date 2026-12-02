@@ -116,9 +116,10 @@ gained since, and replay gives it its initform.
 `change-class` looks like the same thing and is the opposite case. CLOS lets
 one object become an instance of another class, keeping its identity, so a
 plain card can become a `vip` card and every reference to it still finds it.
-A redefinition is kept by the definitions journal and comes back with it;
-a `change-class` is something a program did to one object, a command like a
-`setf`, and nothing brings it back unless the data journal holds it. So it
+A redefinition is a form typed at the listener, and comes back when the
+listener journal replays it (chapter 114); a `change-class` is something a
+program did to one object, a command like a `setf`, and when a command does
+it nothing brings it back unless the data journal holds it. So it
 is made in a transaction, and logged as a line of its own that keeps the
 object's layout and slot vector from before. The journal writes it as
 `(:class n vip)` in its place among the other changes, and replay calls

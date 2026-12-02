@@ -95,11 +95,20 @@ stopped the program; and since the page reopens the last snapshot on load,
 every reload came up blank. A prompt method that signals, the very hook
 this section invites you to write, did the same.
 
+An entry can also come back from the world's journal when the page is
+reloaded (chapter 114). Its form is evaluated again, out of sight, and the
+entry shows what it showed the first time. One whose form was not run again,
+because Stop ended it or because on replay it asked for something it had
+not asked for before, carries a note under it saying so, and *Run Again* in
+the listener's command bar runs those forms in order.
+
 ## Running a form
 
-A form runs in the command loop's process, inside the command that handles
-Enter, with the standard streams bound to the listener's own stream. That
-stream is a Gray stream (chapter 95) that goes both ways. What a form
+A form runs with the standard streams bound to the listener's own stream.
+As this chapter built it, the form ran in the command loop's process, inside
+the command that handles Enter; chapter 107 moved it into a thread of its
+own, so that the page keeps turning while it runs. The stream is a Gray
+stream (chapter 95) that goes both ways. What a form
 writes goes into its entry's output block. What it reads comes from lines
 typed into the entry: when a read finds nothing, the stream shows the
 prompt the reader asked for, adds an editor for the line, and runs the

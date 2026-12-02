@@ -230,16 +230,24 @@ The listener's editors help while you type (phase 5 step H):
 form that will not end, and **Save world** downloads the world as an image
 — serve it as `world.qi` to carry on from it.
 
-**A world in the browser keeps itself** (#209): the page stores worlds in
-the browser's Origin Private File System, and reloading the tab opens the
-world you had, with its listener as it was. The world journals each
-definition you install, each transaction of a journalled store and each
-entry the listener finishes (as text, shown again and never re-run, #210),
-and the page takes a checked snapshot whenever the world has been idle a
-moment. A presentation the listener shows can be dragged into an editor,
-which writes the object there as it prints.
+**A world in the browser keeps itself** (#209, #219): the page stores
+worlds in the browser's Origin Private File System. It takes a checked
+snapshot whenever the world has been idle a moment and when the tab is
+hidden or closed, and between snapshots the world journals every form the
+listener finishes, with what the host answered it (the lines it read, the
+clock), and each transaction a command makes in a journalled store.
+Reloading the tab opens the last snapshot and evaluates those forms again,
+so the listener and every variable a form set are as they were. What a
+command did outside a journalled store since the last snapshot is lost,
+and so is a form still running when the tab closed. A form that is not run
+again (Stop ended it, or on replay it asked for something it did not ask
+for the first time) comes back marked, and *Run Again* in the listener's
+bar runs the marked forms. A presentation the listener shows can be dragged
+into an editor, which writes the object there as it prints.
 **Worlds** in the bar opens the start page: your worlds with their sizes,
-New, Upload, and for each Open, Download and Delete. **Download** saves the
+New, Upload, and for each Open, Open without replaying (the last snapshot,
+dropping the journals written since: for a world whose replay does not
+end), Download and Delete. **Download** saves the
 open world as a `.qi` file. A form after `#` in the address always runs in a
 new world kept nowhere, never in one of yours.
 
@@ -364,7 +372,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3093 :REPLACED 2220)`, and the numbers
+- Every rebuild reports `(:FORMS 3109 :REPLACED 2226)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its

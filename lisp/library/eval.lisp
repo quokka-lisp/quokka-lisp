@@ -380,7 +380,7 @@
 
 (defun load (source)
   (let ((stream (if (stringp source)
-                    (make-string-input-stream (%read-source source))
+                    (make-string-input-stream (%host-answer :source (lambda () (%read-source source))))
                     source))
         (*load-pathname* (if (stringp source) source nil))
         (*load-truename* (if (stringp source) source nil))

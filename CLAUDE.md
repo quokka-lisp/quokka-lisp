@@ -43,7 +43,7 @@ read the issue before working near one:
   told inside it.
 
 Two numbers that are asserted in tests and change with the library: a warm
-rebuild reports `(:FORMS 3093 :REPLACED 2220)` (`differential.rs`), and the
+rebuild reports `(:FORMS 3109 :REPLACED 2226)` (`differential.rs`), and the
 image format is 12.
 
 **Where the history is.** This file holds what is standing. How each step
@@ -88,7 +88,7 @@ Each of these was learned by breaking it. They are worded as they hold now;
   is in `packages.lisp`, the last file; call `%accessible-symbols`).
 - **A special variable must be proclaimed before anything binds it.** In a
   file, a `defvar` goes above the first function that binds the variable
-  (`reader.lisp` opens with `(defvar *package*)`; `%journalling-definitions`
+  (`reader.lisp` opens with `(defvar *package*)`; `%host-answers`
   is in `definitions.lisp` because that loads first).
 - **The cold build's Rust reader knows no float literal and no `#x`**: in the
   library write `(%parse-double "1.5")` and decimal integers.

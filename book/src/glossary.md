@@ -627,7 +627,7 @@ times a limb plus a carry still fits in a fixnum.
 **Listener.** The window where you type a form and see its value: the [REPL](#repl) as something on a screen. Quokka's is designed as live text, so an earlier form can be edited and run again. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [98](part-12-display/98-the-listener.md))
 
 <a id="listener-journal"></a>
-**Listener journal.** The third of a world's journals: each entry the [listener](#listener) finished, kept as text (its form, what it printed, its values as printed), so that reloading the browser tab shows the listener as it was. It is shown again and never evaluated, since what the form did that lasts is in the other two journals. ([118](part-13-presentations/118-the-tutorial-as-a-test.md))
+**Listener journal.** The journal of every form the [listener](#listener) finished: its text, what it printed and its values as text, how it ended, and the answers the host gave it while it ran. Opening a world evaluates each form again with those answers ([record and replay](#record-and-replay)) and shows the entry as it was. Until phase 6 it kept only the text and was never evaluated. ([114](part-13-presentations/114-a-world-that-keeps-itself.md), [118](part-13-presentations/118-the-tutorial-as-a-test.md))
 
 <a id="literal"></a>
 **Literal.** An object written directly in the source — `"hello"`, `#(1 2 3)`,
@@ -1247,6 +1247,9 @@ simple copying collector here does not.
 
 <a id="write-ahead-logging"></a>
 **Write-ahead logging.** Writing a record of a change to a log before making it, so that after a crash the log can be replayed. Quokka's journalled stores log commands, such as *add this card*, rather than every write. ([113](part-13-presentations/113-a-store-that-remembers.md))
+
+<a id="record-and-replay"></a>
+**Record and replay.** Making a computation repeatable by recording everything it received from outside, and on replay giving it the recorded answers instead of asking again. Deterministic replay debuggers such as rr work this way; a Quokka world can, because a host request is its only way out, and it records the clock, lines read and files loaded for each listener form. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))
 
 <a id="system-prevalence"></a>
 **System prevalence.** Keeping a program's state in memory and making it durable with snapshots and a journal of the changes since the last one, replayed on start. Prevayler named it; a Quokka world in the browser saves itself this way. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))

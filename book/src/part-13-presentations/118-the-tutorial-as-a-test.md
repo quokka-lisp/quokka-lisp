@@ -197,8 +197,8 @@ browser drags HTML elements, and the picture is SVG.
 
 Chapter 114 made a world keep itself: a snapshot of the whole heap is taken
 once the world has been idle for a second and a half, and between
-snapshots two journals record every definition installed and every
-transaction of a journalled store. We tried the gate's second half in the
+snapshots, as it was built in phase 5, two journals recorded every
+definition installed and every transaction of a journalled store. We tried the gate's second half in the
 browser. A reload after a snapshot showed the listener exactly as it had
 been. A reload a few tenths of a second after a form brought the form's
 definition back, since the definitions journal had it, but not the form
@@ -224,14 +224,24 @@ one it left, the form, what it printed, and its values as printed.
        (%records-text (listener-entry-values entry))))
 ```
 
-Replay puts each such entry back above the form waiting at the bottom and
-evaluates nothing, and the prompt at the bottom is drawn in the package the
-last entry left. Like the other two journals, its entries carry the world's
-sequence number, so replay merges all three in the order they were written,
-and skips what the snapshot already holds. The cost is that a value comes
-back as text and not as a presentation: the objects themselves are gone,
-and right-clicking one no longer offers *Inspect*. The text is what the
-person saw, which is what the gate asks for.
+Replay put each such entry back above the form waiting at the bottom and
+evaluated nothing, and the prompt at the bottom was drawn in the package the
+last entry left. Like the other two journals, its entries carried the
+world's sequence number, so replay merged all three in the order they were
+written, and skipped what the snapshot already held. The cost was that a
+value came back as text and not as a presentation: the objects themselves
+were gone, and right-clicking one no longer offered *Inspect*. The text was
+what the person saw, which is what the gate asked for.
+
+It was not what the world held, though. The review after phase 5 found that
+a `(setq *x* 2)` came back on the screen with its value while `*x*` was
+still 1, because only definitions were replayed (#220). Phase 6 chose the
+second of the three ways after all, with the answer to its objection: every
+form the listener finishes is journalled with the answers the host gave it
+and evaluated again, and a transaction made inside a form is no longer
+written to the data journal as well. Chapter 114 tells how. The entry keeps
+the text it showed, so the screen still comes back as it was, and values
+still come back as text.
 
 ## The test
 
