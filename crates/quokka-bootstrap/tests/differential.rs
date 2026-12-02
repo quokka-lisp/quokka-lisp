@@ -424,7 +424,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 3224 :REPLACED 2286)".into())],
+        [Outcome::Value("(:FORMS 3233 :REPLACED 2295)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -3174,4 +3174,103 @@ fn a_stored_class_takes_a_new_slot() {
         lines[11], "=> ((\"Ada\" \"1815\") (\"John\" \"\"))",
         "{out}"
     );
+}
+/// A store undoes its own last changes (#305), newest first, each one
+/// transaction: an add, a remove (put back at its place), a slot written,
+/// a transaction of several, a `change-class`; and once there is nothing
+/// left, `store-undo` answers nil.
+#[test]
+fn a_store_undoes_its_own_changes() {
+    let lines = after_cards(
+        "(progn (defclass vip (private-object) \
+                  ((name :initarg :name :accessor name) \
+                   (friend :initarg :friend :initform nil :accessor friend) \
+                   (level :initform 0 :accessor level)) \
+                  (:metaclass stored-class)) \
+                (dolist (n '(\"A\" \"B\" \"C\")) (store-add *cards* (make-instance 'card :name n))) \
+                :ok) \
+         (list (store-can-undo-p *cards*) (store-undo *cards*) (names)) \
+         (progn (store-remove *cards* (first (store-items *cards*))) (names)) \
+         (progn (store-undo *cards*) (names)) \
+         (progn (store-update *cards* (first (store-items *cards*)) :name \"Ada\") (names)) \
+         (progn (store-undo *cards*) (names)) \
+         (progn (with-transaction (*cards*) \
+                  (store-add *cards* (make-instance 'card :name \"D\")) \
+                  (setf (name (first (store-items *cards*))) \"X\")) \
+                (names)) \
+         (progn (store-undo *cards*) (names)) \
+         (progn (with-transaction (*cards*) (change-class (first (store-items *cards*)) 'vip)) \
+                (class-name (class-of (first (store-items *cards*))))) \
+         (progn (store-undo *cards*) (class-name (class-of (first (store-items *cards*))))) \
+         (list (store-undo *cards*) (store-undo *cards*) (names) \
+               (store-can-undo-p *cards*) (store-undo *cards*))",
+    );
+    assert_eq!(lines[1], "=> (T T (\"A\" \"B\"))", "{lines:#?}");
+    assert_eq!(lines[2], "=> (\"B\")", "{lines:#?}");
+    assert_eq!(lines[3], "=> (\"A\" \"B\")", "put back first: {lines:#?}");
+    assert_eq!(lines[4], "=> (\"Ada\" \"B\")", "{lines:#?}");
+    assert_eq!(lines[5], "=> (\"A\" \"B\")", "{lines:#?}");
+    assert_eq!(lines[6], "=> (\"X\" \"B\" \"D\")", "{lines:#?}");
+    assert_eq!(lines[7], "=> (\"A\" \"B\")", "both undone: {lines:#?}");
+    assert_eq!(lines[8], "=> VIP", "{lines:#?}");
+    assert_eq!(lines[9], "=> CARD", "{lines:#?}");
+    assert_eq!(lines[10], "=> (T T NIL NIL NIL)", "{lines:#?}");
+}
+
+/// An undo is journalled, and replay rebuilds the history from the values
+/// each entry overwrites (#305): the journal replayed into an emptied
+/// store has the same cards and undoes the same change next.
+#[test]
+fn an_undo_survives_a_replay() {
+    let lines = after_cards(
+        "(defun replay-afresh () \
+           (setf (quokka::store-history *cards*) nil) \
+           (replay)) \
+         (progn (dolist (n '(\"A\" \"B\")) (store-add *cards* (make-instance 'card :name n))) \
+                (store-update *cards* (first (store-items *cards*)) :name \"Ada\") \
+                (store-add *cards* (make-instance 'card :name \"C\")) \
+                (store-undo *cards*) \
+                (names)) \
+         (find \"(:UNDO 1)\" quokka::%data-journal :test #'equal) \
+         (replay-afresh) \
+         (progn (store-undo *cards*) (names)) \
+         (length (quokka::store-history *cards*)) \
+         (handler-case (replay-data-journal (list \"(:UNDO 1)\" \"(:UNDO 1)\" \"(:UNDO 1)\")) \
+           (error () :refused))",
+    );
+    assert_eq!(lines[1], "=> (\"Ada\" \"B\")", "{lines:#?}");
+    assert_eq!(lines[2], "=> \"(:UNDO 1)\"", "{lines:#?}");
+    assert_eq!(lines[3], "=> (\"Ada\" \"B\")", "replayed: {lines:#?}");
+    assert_eq!(lines[4], "=> (\"A\" \"B\")", "the same undo: {lines:#?}");
+    assert_eq!(lines[5], "=> 2", "{lines:#?}");
+    assert_eq!(lines[6], "=> :REFUSED", "{lines:#?}");
+}
+
+/// The history is bounded by `:undo-limit`, 0 keeping none; and a store
+/// that is not journalled keeps one too, of its additions, removals and
+/// the writes made inside a transaction.
+#[test]
+fn the_history_has_a_limit_and_every_store_keeps_one() {
+    let lines = after_cards(
+        "(defvar *small* (make-store :undo-limit 2)) \
+         (progn (dolist (n '(\"P\" \"Q\" \"R\")) (store-add *small* (make-instance 'card :name n))) \
+                (list (store-undo *small*) (store-undo *small*) (store-undo *small*) \
+                      (mapcar #'name (store-items *small*)))) \
+         (let ((p (first (store-items *small*)))) \
+           (with-transaction (*small*) (setf (name p) \"Z\")) \
+           (setf (name p) \"outside\") \
+           (store-undo *small*) \
+           (name p)) \
+         (let ((none (make-store :undo-limit 0))) \
+           (store-add none (make-instance 'card :name \"N\")) \
+           (store-can-undo-p none)) \
+         (handler-case (make-store :undo-limit -1) (error () :refused))",
+    );
+    assert_eq!(lines[1], "=> (T T NIL (\"P\"))", "{lines:#?}");
+    assert_eq!(
+        lines[2], "=> \"P\"",
+        "the transaction's write undone: {lines:#?}"
+    );
+    assert_eq!(lines[3], "=> NIL", "{lines:#?}");
+    assert_eq!(lines[4], "=> :REFUSED", "{lines:#?}");
 }

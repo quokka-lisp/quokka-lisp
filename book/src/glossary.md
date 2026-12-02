@@ -1205,6 +1205,9 @@ and delivered it again, which was *almost* right. ([23](part-2-reading-and-runni
 <a id="unbound"></a>
 **Unbound.** A variable or function cell with no value at all, which is not `nil`, since `nil` is a value. Reading one is an error. Inside, the cell holds a marker only Rust can see, so that the difference between "this variable does not exist" and "this variable holds the empty list" is one the system can tell; `boundp` asks, and `makunbound` puts the marker back. ([8](part-2-reading-and-running/08-text-becomes-structure.md), [44](part-6-self-hosting/44-the-last-three.md))
 
+<a id="undo-history"></a>
+**Undo history.** The logs of a store's last transactions, which `store-undo` reverses newest first. Each log is the one the transaction kept to undo itself if it failed. Replay rebuilds the history after a reload, from the values it overwrites. ([124](part-14-tables/124-undo.md))
+
 <a id="uninterned-symbol"></a>
 **Uninterned symbol.** A symbol that is not in the [obarray](#obarray), so
 reading its printed name produces a *different* symbol. Nothing a program can

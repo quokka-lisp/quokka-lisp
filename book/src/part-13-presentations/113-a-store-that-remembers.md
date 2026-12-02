@@ -217,5 +217,5 @@ refused whole, and a card that becomes a `vip` card. A store is named in message
 finding the variable that holds it would need the package iterator, which
 the library defines only in its last file.
 
-Undo, which a journalled store could offer from the old values its log
-keeps, is not built yet.
+The log that undoes a transaction cut short is kept after the transaction
+ends, too, and undoes it on request; chapter 124 tells how.

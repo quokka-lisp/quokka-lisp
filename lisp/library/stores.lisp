@@ -50,7 +50,11 @@
   (objects (make-hash-table))
   (next-number 1)
   ;; The transaction open on it, or nil.
-  transaction)
+  transaction
+  ;; The logs of its last transactions, newest first, which `store-undo`
+  ;; reverses; at most UNDO-LIMIT of them (#305).
+  (history nil)
+  (undo-limit 100))
 
 ;;; Every store, by number; the store each stored object is in.
 (defvar %stores (make-hash-table))
@@ -61,9 +65,14 @@
 ;;; own, and are not journalled again.
 (defvar %replaying nil)
 
-(defun make-store (&key journalled private name)
+;;; UNDO-LIMIT is how many of its last transactions the store can undo
+;;; (`store-undo`); 0 keeps none.
+(defun make-store (&key journalled private name (undo-limit 100))
+  (unless (and (integerp undo-limit) (>= undo-limit 0))
+    (error "make-store's :undo-limit is a count of transactions, not ~S" undo-limit))
   (let ((store (%make-store :id (setq %store-count (+ %store-count 1))
-                            :journalled journalled :private private :name name)))
+                            :journalled journalled :private private :name name
+                            :undo-limit undo-limit)))
     (setf (gethash (store-id store) %stores) store)
     store))
 
@@ -111,6 +120,12 @@
 ;;; undone. The store forgets it only when the undo has finished, so an undo
 ;;; cut short (by the step budget, by Stop) leaves the store saying so
 ;;; (#217).
+;;;
+;;; A transaction that ends normally leaves its log in the store's history,
+;;; which `store-undo` reverses later by the same walk (#305). A store that
+;;; is not journalled keeps one too, so its writes inside a transaction are
+;;; logged as a journalled store's are; outside one, they are not, and
+;;; cannot be undone.
 (defstruct (transaction (:constructor %make-transaction (store)) (:copier nil))
   store (log nil) (state :open))
 
@@ -130,6 +145,7 @@
              (unwind-protect
                   (multiple-value-prog1 (funcall thunk)
                     (%journal-transaction transaction)
+                    (%remember-transaction store (transaction-log transaction))
                     (setq done t))
                (unless done
                  (setf (transaction-state transaction) :undoing)
@@ -152,16 +168,75 @@
 ;;; thousand once went back through the store's method, about 1,200 steps
 ;;; each, and a step budget could stop the undo half done (#217).
 (defun %undo-transaction (transaction)
-  (let ((store (transaction-store transaction)))
-    (dolist (entry (transaction-log transaction))
-      (case (car entry)
-        (:slot (%restore-slot (second entry) (third entry) (fourth entry)))
-        ;; The old layout and slot vector, exactly: `change-class` back
-        ;; would lose the slots the change dropped and run initforms again.
-        (:class (%set-instance-slots (second entry) (fourth entry))
-                (%set-instance-wrapper (second entry) (third entry)))
-        (:add (%forget-object store (second entry)))
-        (:remove (%remember-object store (second entry) (third entry) (fourth entry)))))))
+  (%undo-log (transaction-store transaction) (transaction-log transaction)))
+
+(defun %undo-log (store log)
+  (dolist (entry log)
+    (case (car entry)
+      (:slot (%restore-slot (second entry) (third entry) (fourth entry)))
+      ;; The old layout and slot vector, exactly: `change-class` back
+      ;; would lose the slots the change dropped and run initforms again.
+      (:class (%set-instance-slots (second entry) (fourth entry))
+              (%set-instance-wrapper (second entry) (third entry)))
+      (:add (%forget-object store (second entry)))
+      (:remove (%remember-object store (second entry) (third entry) (fourth entry))))))
+
+;;; ------------------------------------------------------------------------
+;;; Undo (#305)
+;;;
+;;; A store keeps the logs of its last transactions, and `store-undo`
+;;; reverses the newest by the walk that undoes a transaction cut short.
+;;; The undo is journalled as `(:undo store-number)`, and replay undoes
+;;; too: replay rebuilds the history as it applies each entry, from the
+;;; values the entry overwrites, which are the ones the live transaction
+;;; overwrote, since replay starts from the same snapshot. So a world
+;;; reloaded can undo exactly what it could before, and the journal holds
+;;; no old values.
+
+;;; Keep LOG, a transaction's that ended, as STORE's newest change, the
+;;; history cut to the store's limit.
+(defun %remember-transaction (store log)
+  (when log
+    (let ((limit (store-undo-limit store)))
+      (if (= limit 0)
+          (setf (store-history store) nil)
+          (let ((history (cons log (store-history store))))
+            (let ((last (nthcdr (- limit 1) history)))
+              (when last (setf (cdr last) nil)))
+            (setf (store-history store) history))))))
+
+;;; Is there a change STORE can undo?
+(defun store-can-undo-p (store)
+  (if (store-history store) t nil))
+
+;;; Reverse STORE's newest transaction not yet undone, as one change: an
+;;; object added is taken out, one removed put back at its place under its
+;;; number, a slot written back, a class changed back. True, or nil when
+;;; there is nothing to undo. An undo is not undone by the next, which goes
+;;; on to the change before; there is no redo.
+(defun store-undo (store)
+  (let ((open (store-transaction store)))
+    (cond ((null open))
+          ((eq (transaction-state open) :open)
+           (error "store-undo is called inside a transaction on ~A: undo its changes by~%leaving the transaction with an error, or undo after it ends."
+                  (%store-label store)))
+          (t (%store-damaged store))))
+  (when (store-history store)
+    (%undo-newest store)
+    t))
+
+;;; Undo the newest log in STORE's history and journal that it was undone.
+;;; The store says it is undoing until the end, so an undo cut short leaves
+;;; it damaged, as a transaction's does (#217).
+(defun %undo-newest (store)
+  (let ((undoing (%make-transaction store)))
+    (setf (transaction-state undoing) :undoing
+          (store-transaction store) undoing)
+    (%undo-log store (car (store-history store)))
+    (setf (store-history store) (cdr (store-history store)))
+    (when (and (store-journalled store) (not %replaying))
+      (funcall %journal-data (%journal-text (list :undo (store-id store)))))
+    (setf (store-transaction store) nil)))
 
 (defun %restore-slot (object name old)
   (let ((slot (find name (class-slots (class-of object)) :key #'slot-definition-name)))
@@ -200,20 +275,29 @@
 (defun %watch-write (class object slot write)
   (let ((store (and (not %replaying) (not (eq object %updating-instance))
                     (object-store object))))
-    (if (or (null store) (not (store-journalled store)))
-        (funcall write)
-        (%journalled-change
-         store object
-         (lambda (transaction)
-           (when transaction
-             (let ((name (slot-definition-name slot)))
-               (unless (%slot-logged-p (transaction-log transaction) object name)
-                 (push (list :slot object name
-                             (if (slot-boundp-using-class class object slot)
-                                 (slot-value-using-class class object slot)
-                                 %slot-unbound-marker))
-                       (transaction-log transaction)))))
-           (funcall write))))))
+    (cond ((null store) (funcall write))
+          ((store-journalled store)
+           (%journalled-change
+            store object
+            (lambda (transaction)
+              (when transaction (%log-write transaction class object slot))
+              (funcall write))))
+          ;; Not journalled: a write inside a transaction is logged, for
+          ;; its undo and the store's (#305); any other is simply made.
+          (t (let ((transaction (store-transaction store)))
+               (when (and transaction (eq (transaction-state transaction) :open))
+                 (%log-write transaction class object slot))
+               (funcall write))))))
+
+;;; Note in TRANSACTION's log what OBJECT's SLOT held, at its first write.
+(defun %log-write (transaction class object slot)
+  (let ((name (slot-definition-name slot)))
+    (unless (%slot-logged-p (transaction-log transaction) object name)
+      (push (list :slot object name
+                  (if (slot-boundp-using-class class object slot)
+                      (slot-value-using-class class object slot)
+                      %slot-unbound-marker))
+            (transaction-log transaction)))))
 
 ;;; Make a change to OBJECT, in journalled STORE, by calling CHANGE with the
 ;;; open transaction, which CHANGE logs itself in; outside a transaction,
@@ -256,7 +340,17 @@
                                  &rest initargs)
   (let ((store (and (not %replaying) (object-store instance))))
     (if (or (null store) (not (store-journalled store)))
-        (call-next-method)
+        ;; Not journalled: logged inside a transaction, for undo (#305).
+        (let ((transaction (and store (store-transaction store))))
+          (if (and transaction (eq (transaction-state transaction) :open))
+              (progn
+                (%ensure-current-instance instance)
+                (let ((wrapper (%instance-wrapper instance))
+                      (slots (%instance-slots instance)))
+                  (multiple-value-prog1 (call-next-method)
+                    (push (list :class instance wrapper slots initargs)
+                          (transaction-log transaction)))))
+              (call-next-method)))
         (progn
           (unless (typep new-class 'stored-class)
             (error "~A is in ~A, so it can become an instance only of a class whose~%metaclass is stored-class, which ~S is not."
@@ -308,28 +402,24 @@
 (defun store-add (store object)
   (when (object-store object)
     (error "~A is already in a store" object))
-  (if (store-journalled store)
-      (progn
-        (unless (typep (class-of object) 'stored-class)
-          (error "~S cannot be kept in ~A: a journalled store keeps only instances of a class~%whose metaclass is stored-class, since only their changes are seen."
-                 object (%store-label store)))
-        (with-transaction (store)
-          (let ((number (store-next-number store)))
-            (%remember-object store object number)
-            (push (list :add object number) (transaction-log (store-transaction store))))))
-      (%remember-object store object (store-next-number store)))
+  (when (and (store-journalled store) (not (typep (class-of object) 'stored-class)))
+    (error "~S cannot be kept in ~A: a journalled store keeps only instances of a class~%whose metaclass is stored-class, since only their changes are seen."
+           object (%store-label store)))
+  ;; A transaction in every store, so that it can be undone (#305).
+  (with-transaction (store)
+    (let ((number (store-next-number store)))
+      (%remember-object store object number)
+      (push (list :add object number) (transaction-log (store-transaction store)))))
   object)
 
 (defun store-remove (store object)
   (unless (eq (object-store object) store)
     (error "~A is not in this store" object))
-  (if (store-journalled store)
-      (with-transaction (store)
-        (let* ((position (position object (store-contents store)))
-               (number (%forget-object store object)))
-          (push (list :remove object number position)
-                (transaction-log (store-transaction store)))))
-      (%forget-object store object))
+  (with-transaction (store)
+    (let* ((position (position object (store-contents store)))
+           (number (%forget-object store object)))
+      (push (list :remove object number position)
+            (transaction-log (store-transaction store)))))
   object)
 
 ;;; `(store-update store object :email "…")`: a transaction of OBJECT's
@@ -348,7 +438,8 @@
 ;;; ------------------------------------------------------------------------
 ;;; The data journal
 ;;;
-;;; An entry is the text of one transaction, `(:transaction store-number
+;;; An entry is `(:undo store-number)`, the store's newest change undone
+;;; (#305), or the text of one transaction, `(:transaction store-number
 ;;; change...)`, each change one of
 ;;;
 ;;;   (:add number class (slot value)...)   an object made; an `:add` names
@@ -475,9 +566,31 @@
 ;;; changes, so that a slot may refer to an object added later in the same
 ;;; entry. With one pass, such a reference was found missing and became nil
 ;;; without a word (#214).
+;;;
+;;; As it applies a transaction, replay writes the log the live transaction
+;;; wrote, each slot's value read before it is overwritten, and keeps it in
+;;; the store's history, so that a later `(:undo n)`, and a `store-undo`
+;;; after the reload, find what they would have found (#305).
 (defun %replay-entry (entry)
+  (if (and (consp entry) (eq (car entry) :undo))
+      (%replay-undo entry)
+      (%replay-transaction entry)))
+
+(defun %replay-undo (entry)
+  (unless (and (%proper-list-p entry) (= (length entry) 2))
+    (error "not a journal entry: ~S" entry))
+  (let ((store (gethash (second entry) %stores)))
+    (unless store
+      (error "the journal names a store this world does not have: ~S" (second entry)))
+    (unless (store-history store)
+      (error "the journal undoes a change of store ~S, which has none to undo" (second entry)))
+    (when (store-transaction store) (%store-damaged store))
+    (%undo-newest store)))
+
+(defun %replay-transaction (entry)
   (let ((store (%check-entry entry))
-        (made nil))
+        (made nil)
+        (log nil))
     (dolist (change (cddr entry))
       (when (eq (car change) :add)
         (let ((object (allocate-instance (find-class (third change)))))
@@ -486,12 +599,28 @@
     (dolist (change (cddr entry))
       (let ((object (gethash (second change) (store-objects store))))
         (case (car change)
-          (:add (%fill-added (cdr (assoc (second change) made)) (cdddr change)))
-          (:remove (%forget-object store object))
-          (:set (setf (slot-value object (third change)) (%journal-object (fourth change))))
-          (:unset (slot-makunbound object (third change)))
-          (:class (apply #'change-class object (find-class (third change))
-                         (%journal-object (cdddr change)))))))))
+          (:add (let ((object (cdr (assoc (second change) made))))
+                  (%fill-added object (cdddr change))
+                  (push (list :add object (second change)) log)))
+          (:remove (let ((position (position object (store-contents store))))
+                     (%forget-object store object)
+                     (push (list :remove object (second change) position) log)))
+          (:set (push (%replay-old-value object (third change)) log)
+                (setf (slot-value object (third change)) (%journal-object (fourth change))))
+          (:unset (push (%replay-old-value object (third change)) log)
+                  (slot-makunbound object (third change)))
+          (:class (%ensure-current-instance object)
+                  (let ((wrapper (%instance-wrapper object))
+                        (slots (%instance-slots object))
+                        (initargs (%journal-object (cdddr change))))
+                    (apply #'change-class object (find-class (third change)) initargs)
+                    (push (list :class object wrapper slots initargs) log))))))
+    (%remember-transaction store log)))
+
+;;; The log entry for a slot replay is about to write: what it holds now.
+(defun %replay-old-value (object name)
+  (list :slot object name
+        (if (slot-boundp object name) (slot-value object name) %slot-unbound-marker)))
 
 ;;; Fill the slots of OBJECT, made by replay, from SLOTS, an `:add`'s list.
 ;;; A slot the entry does not name is one the class gained after the object

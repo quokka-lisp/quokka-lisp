@@ -434,9 +434,8 @@ Rolodex, because `*cards*` is a private store. Your cards stay with you.
 
 ## Try next
 
-- *Undo* instead of asking before Delete. A journalled store can undo its
-  own last change, because its journal holds what each change overwrote:
-  `(store-undo *cards*)`. The store does not know about commands, so the
+- *Undo* instead of asking before Delete. A store can undo its own last
+  changes, one transaction at a time: `(store-undo *cards*)`. The store does not know about commands, so the
   Rolodex wires it up itself, with an *Undo* command in the list's bar
   (`:when (store-can-undo-p *cards*)`) and Delete without its `:confirm`.
 - A package `rolodex.import` in the same system that reads vCard files,

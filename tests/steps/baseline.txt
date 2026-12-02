@@ -18,8 +18,8 @@ structure-accessor 15
 make-instance 642
 stored-accessor 146
 stored-slot-value 177
-stored-setf-accessor 941
-make-stored-instance 2687
+stored-setf-accessor 935
+make-stored-instance 2681
 make-instance-10-slots 1056
 make-structure 26
 make-text-record 1559
