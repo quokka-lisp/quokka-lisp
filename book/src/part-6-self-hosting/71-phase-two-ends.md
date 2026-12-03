@@ -54,22 +54,69 @@ already did (chapter 69).
 
 ## The gate
 
-With those, the full ansi-test run over the fifteen tier-1 groups gives
-this. Of 13,559 tests, the rest pass or are explained: each fails or does
-not finish because it uses `loop`, CLOS, the full condition system,
-pathnames, `typep`, complex numbers, random numbers or something else
-decided to come later, or because SBCL gives the same answer we do. No
-test fails for a reason we have not chosen, no error escapes every handler,
-and nothing needs a part of tier 1 that Quokka lacks.
+With those, the full ansi-test run over the fifteen tier-1 groups gave
+this, on 26 Nov 2026. Of 15,472 tests, 8,970 passed and the other 6,502
+were explained: each failed or did not finish because it used `loop`,
+CLOS, the full condition system, pathnames, `typep`, complex numbers,
+random numbers or something else decided to come later, or because SBCL
+gives the same answer we do. No test failed for a reason we had not
+chosen, no error escaped every handler, and nothing needed a part of tier 1
+that Quokka lacked. The next section says why that count is a day later
+and nearly two thousand tests larger than the one we first declared the
+gate on.
 
-It is worth saying what this does not mean. Passing tests are evidence,
+It is worth saying what this did not mean. Passing tests are evidence,
 not proof, and ansi-test does not test everything. More than five thousand
-of the tests in these groups do not run at all yet, because nearly every
-test of a sequence function also uses `loop` to build its data, and those
-tests will first run when tier 2 brings `loop`. When they do, some will
-find bugs in tier 1. The ratchet (chapter 49) will then do its job:
-each test that starts to pass is added to the baseline and cannot quietly
-fail again.
+of the tests in these groups did not run at all, because nearly every test
+of a sequence function also uses `loop` to build its data, and we expected
+some of them to find bugs in tier 1 when `loop` came. It came in phase 5
+(chapter 107), and they did: 110 plain failures and 473 tests out of steps,
+none of them a test that used to pass. Today the run counts 18,481
+tests, with one plain failure and 481 timeouts (`docs/ansi-test.md`).
+Through all of it the ratchet (chapter 49) kept every passing test
+passing: a test that starts to pass is added to the baseline and cannot
+quietly fail again.
+
+## Counting again
+
+We first declared the gate met on 25 Nov 2026, over 13,557 tests, and it
+was wrong. The same day, fixing how the runner printed its report, we found
+that it had never reported a test that ansi-test defines through one of
+its own macros, `def-syntax-test`, `def-print-test` and about thirty more
+(#122). The runner bound its list of results, `*produced*`, in a `let`
+about 110 lines above the `defvar` that made the name special.
+`load` compiles a file form by form, so when that function was compiled
+`*produced*` was an ordinary lexical variable, and the macro-made tests
+pushed their results onto the global list, which nothing read. Issue #122
+reduced the fault to four lines. `f` is compiled before the `defvar`, so
+its `*zz*` is a lexical variable that `g` cannot see, and `g` pushes onto
+the global one:
+
+<!-- example -->
+```lisp
+(defun f () (let ((*zz* nil)) (g) *zz*))
+(defvar *zz* nil)
+(defun g () (push 1 *zz*))
+(f)   ; => NIL
+```
+
+The 1,915 tests that had run unseen were then counted. 53 of the new
+failures had a reason we had chosen that the runner did not recognise: 52
+`format` strings used `~<`, which belongs to the pretty printer of a later
+tier, and `format` now names it as a directive it lacks; one read `#C(1 0)`
+from a string. The other 20 were real faults in tier 1's reader. Under
+`*read-suppress*` it still checked what it should only skip (`#*` with too
+few bits, `#n(` with too many elements, `#\` followed by a long token),
+`#<` and `1/0` signalled the wrong condition where a `reader-error` is
+required, and `#(1 . 2)` was accepted. All 20 were fixed in `reader.lisp`,
+and the runner now records a test as `rt.lsp` does, when the file is read,
+and reports a test whose macro cannot expand under its own name. The gate
+held again with the count above.
+
+Since then a `defvar` in a file goes above the first function that binds
+the variable, one of the project's standing rules.
+
+## The fixpoint
 
 The other half of the gate is the fixpoint, and it held through every
 step of this part of the book. The compiler changed many times on the way,
@@ -87,5 +134,5 @@ on what earlier files had made.
 Phase 3 starts from here: conditions and restarts, processes, and a
 debugger in which a function can be fixed from inside an error and the
 frame retried (`docs/design.md`). Tier 2, which `loop`, CLOS and the full
-condition system belong to, arrives over phases 3 to 5, and most of the
-tests that do not run yet are waiting for it.
+condition system belong to, arrived over phases 3 to 5, and with it most of
+the tests that did not run at the end of phase 2.

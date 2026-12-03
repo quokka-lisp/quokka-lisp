@@ -12,8 +12,8 @@
 > matters, and a check in CI that keeps every passing test passing. It is
 > the instrument phase 2's last stretch is steered by.
 
-*Status: done, issue #60. Step N of phase 2. The gate it defines is not yet
-met.*
+*Status: done, issue #60. Step N of phase 2. The gate it defines was met on
+25 Nov 2026, at the end of phase 2 (chapter 71).*
 
 ## Why test against someone else's tests?
 
@@ -68,8 +68,9 @@ and then hands the world one file at a time and one form at a time. Each
 form is a separate call with its own **step budget**, the limit rule 4 gave
 every computation (chapter 2), so a test that never finishes is reported as
 a timeout and the run carries on. Being an ignored integration test, the
-driver did not count against the line budget the Rust had then. When tier 2 makes `rt.lsp`
-loadable, issue #61 replaces our runner with it.
+driver did not count against the line budget the Rust had then. We meant
+our runner to give way to ansi-test's own harness, `rt.lsp`, once tier 2
+made it loadable (#61); the end of this chapter says where that stands.
 
 ## What counts as passing?
 
@@ -197,22 +198,24 @@ current, so a structure defined in the suite's package `CL-TEST` has no
 constructor there. And `(funcall 'eql 1 1)` fails, because calling a symbol
 as a function, which Common Lisp allows everywhere, does not work at all.
 
-## Where does tier 1 stand?
+## Where did tier 1 stand?
 
-Over 12,488 tests in the fourteen groups (more than the files' own count,
-since the suite's macros generate tests), 4,058 pass. 573 fail, 1,455
-escape, 13 time out, 3,221 need something tier 1 should have and 3,168 need
-only deferred features. The whole run takes about five minutes.
-`docs/ansi-test.md` has the table per group, rewritten with every update.
+The first full run counted 12,488 tests in the fourteen groups (more than
+the files' own count, since the suite's macros generate tests), and 4,058
+passed. 573 failed, 1,455 escaped, 13 timed out, 3,221 needed something
+tier 1 should have and 3,168 needed only deferred features. The whole run
+took about five minutes. `docs/ansi-test.md` has the table per group,
+rewritten with every update; today it counts 18,481 tests in eighteen
+groups (arrays, types, CLOS and conditions joined since), and 16,772 pass.
 
 The list of gaps ordered by how many tests each blocks is the most useful
-thing the run produces, because it says what to build next. At the top are
-`#+` and `#-`, the reader's feature conditionals, behind about 1,100 tests
-(mostly through helpers in the support files); `declare`, which Quokka does
-not accept at all, behind 742; then `with-standard-io-syntax`, `compile`,
+thing the run produces, because it says what to build next. At the top of
+the first list were `#+` and `#-`, the reader's feature conditionals,
+behind about 1,100 tests (mostly through helpers in the support files).
+Next came `declare`, which Quokka did not accept at all then, behind 742; then `with-standard-io-syntax`, `compile`,
 `macro-function`, the package functions `delete-package`,
 `package-used-by-list` and `unuse-package`, `readtable-case` and `fboundp`.
-Among the deferred features, `loop` alone blocks 2,907 tests.
+Among the deferred features, `loop` alone blocked 2,907 tests.
 
 ## What did it cost?
 
@@ -225,16 +228,18 @@ in the system changed. A CI job of its own runs the suite and the ratchet.
 
 ## What is still missing?
 
-The gate itself. Phase 2 ends when every test in the fourteen groups that
-does not pass is explained by a deferred feature, and today 573 plain
-failures, 1,455 escapes and 3,221 tier-1 needs stand in the way. The order is
-set by the table: the reader's `#+` and `#-`, declarations, the escaping
-keyword errors and `:allow-other-keys`, `defstruct` in the current package,
-calling a symbol as a function, then the long tail of missing functions.
-Some entries may turn out to belong on the deferred list instead, which is a
-decision to make in the open, one entry at a time. And the runner itself is
-temporary: when `loop`, `handler-bind` and `typep` exist, #61 replaces it
-with ansi-test's own harness.
+When this chapter was written, the gate itself was missing: 573 plain
+failures, 1,455 escapes and 3,221 tier-1 needs stood between it and the
+end of phase 2. The table set the order: the reader's `#+` and `#-`,
+declarations, the escaping keyword errors and `:allow-other-keys`,
+`defstruct` in the current package, calling a symbol as a function, then
+the long tail of missing functions. Chapters 50 to 71 worked down that
+list, and the gate was met on 25 Nov 2026 (chapter 71), over 15,472
+tests once the runner was found to have left 1,915 of them uncounted.
+
+The runner is still our own. Ansi-test's harness, `rt.lsp`, needs `loop`,
+`handler-bind` and `typep`, which all exist now, and #61, to run the suite
+with it, is open.
 
 ---
 
