@@ -40,7 +40,7 @@ winding down), #265 (a background debugger says one line before it waits),
   told inside it.
 
 Two numbers that are asserted in tests and change with the library: a warm
-rebuild reports `(:FORMS 3330 :REPLACED 2359)` (`differential.rs`), and the
+rebuild reports `(:FORMS 3331 :REPLACED 2359)` (`differential.rs`), and the
 image format is 14.
 
 **Where the history is.** This file holds what is standing. How each step
@@ -284,8 +284,9 @@ find out why** (dumps in `target/fixpoint/`).
   that watches writes lets it through (#212).
 - **`typep` never builds canonical types**; `subtypep` does.
   **`subtypep` remembers answers for specifiers made only of `COMMON-LISP`
-  symbols, numbers and characters, and never forgets one** (#264 asks for a
-  bound; #253 makes its premise true).
+  symbols, numbers and characters**, which never go stale (#253 makes the
+  premise true); the table of compound ones is emptied when it holds
+  `%standard-subtypes-limit` answers, 1,024 (#264).
 - **Only `%ratio` makes a ratio**, so every ratio is canonical. The upgraded
   type `(unsigned-byte 8)` is always the one list in `%octet`, compared by
   `eq`.

@@ -65,7 +65,10 @@ for page_name in console.html index.html; do
   page=$("$browser" --headless=new --no-sandbox --disable-gpu \
     --virtual-time-budget=30000 --dump-dom \
     "http://localhost:$port/$page_name#$form" 2>/dev/null)
-  if printf '%s' "$page" | grep -qF "$wanted"; then
+  # A here-string, not a pipe: `grep -q` stops reading at the first match,
+  # and under `pipefail` the printf writing into the closed pipe would fail
+  # the test of a page that passed (#307).
+  if grep -qF "$wanted" <<< "$page"; then
     echo "smoke-browser: $page_name evaluated a form and printed $wanted"
   else
     echo "smoke-browser: $page_name did not print $wanted. Its body:" >&2
@@ -82,7 +85,7 @@ check_view() {
   page=$("$browser" --headless=new --no-sandbox --disable-gpu \
     --virtual-time-budget=30000 --dump-dom \
     "http://localhost:$port/index.html#$1" 2>/dev/null)
-  if printf '%s' "$page" | grep -qF "$2"; then
+  if grep -qF "$2" <<< "$page"; then
     echo "smoke-browser: index.html showed $3"
   else
     echo "smoke-browser: index.html did not show $3 ($2). Its body:" >&2

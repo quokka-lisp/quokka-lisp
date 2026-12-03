@@ -288,7 +288,7 @@ word, as do a `defun` inside a function body and a program's own macro that
 expands into a `defun` without a `progn`. These are deliberate acts more
 than slips, and full locks could be built on this later. The check also
 makes true what `subtypep` (chapter 72) assumes when it remembers an
-answer for good: that a type specifier made only of `COMMON-LISP` symbols
+answer without ever checking it again: that a type specifier made only of `COMMON-LISP` symbols
 can never change its meaning, since `(deftype cdr () 'integer)` is now
 refused (#264).
 

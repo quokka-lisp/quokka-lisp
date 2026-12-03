@@ -168,6 +168,19 @@ numbers and characters, which no program may give another meaning (CLHS
 11.1.2.1.2), so the answers never go stale; an expansion is about 40,000
 steps. The rest is #204.
 
+Never stale is not the same as never too many. A specifier can hold any
+number, and a program that asked about `(integer 0 i)` for three thousand
+values of `i` left three thousand answers in the table, kept for as long as
+the world lived and saved with every snapshot of it; the review after
+phase 5 (#211) measured it. The table of compound specifiers now has a
+bound, `%standard-subtypes-limit`, 1,024 answers, and is emptied when it
+reaches it (#264). SBCL bounds its type caches too, with a fixed number of
+slots picked by a hash and each answer replaced when another needs its
+slot. We kept the hash table, which hashes in Rust, over that layout, which
+would hash in Lisp on every question, because a built world starts with an
+empty table and a `loop` expansion adds a handful of answers: emptying a
+table that size is rare, and costs only the questions asked again.
+
 ## What did it cost?
 
 No Rust. About 1,900 lines of Lisp that we did not write, which is the

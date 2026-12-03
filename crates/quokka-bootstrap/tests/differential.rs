@@ -427,7 +427,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3330 :REPLACED 2359)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3331 :REPLACED 2359)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -3089,6 +3089,24 @@ fn what_is_named_and_not_defined_is_warned_about() {
     );
     assert_eq!(out, "=> \"undefined function: NOPE2-ZZ\"\n=> :MUFFLED\n");
     assert_eq!(errors, "");
+}
+
+/// `subtypep`'s memo of standard specifiers has a bound (#264): a program
+/// asking about `(integer 0 i)` for three thousand values of `i` grew it by
+/// three thousand entries, kept for good and saved with every snapshot.
+/// When it is full it is emptied, and the answers stay right. The limit is
+/// bound low here so that the test asks thirty questions, not thousands.
+#[test]
+fn the_subtypep_memo_is_bounded() {
+    let out = run_compiled(
+        "(let ((quokka::%standard-subtypes-limit 10)) \
+           (dotimes (i 30) (subtypep (list 'integer 0 i) 'fixnum)) \
+           (list (<= (hash-table-count quokka::%standard-subtypes) 10) \
+                 (multiple-value-list (subtypep '(integer 0 5) 'fixnum)) \
+                 (multiple-value-list (subtypep '(integer 0 5) '(integer 1 5))) \
+                 (multiple-value-list (subtypep '(integer 0 25) 'fixnum))))",
+    );
+    assert_eq!(out, "=> (T (T T) (NIL T) (T T))\n");
 }
 
 /// A variable declared special where it is read is not undefined, and a

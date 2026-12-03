@@ -22,7 +22,7 @@ done
 
 present=$(cd "$SRC" && find . -name '*.md' ! -name 'SUMMARY.md' | sed 's|^\./||' | sort -u)
 for path in $present; do
-  if ! printf '%s\n' "$listed" | grep -qxF "$path"; then
+  if ! grep -qxF "$path" <<< "$listed"; then
     echo "orphan: $path exists but is not listed in $SUMMARY" >&2
     status=1
   fi

@@ -84,7 +84,7 @@ done <<< "$duplicates"
 
 while read -r space name _; do
   case "$space" in ''|'#'*) continue ;; esac
-  if ! printf '%s\n' "$duplicates" | grep -qF -- "$space $name "; then
+  if ! grep -qF -- "$space $name " <<< "$duplicates"; then
     echo "listed in $allowed but no longer defined twice: $space $name" >&2
     status=1
   fi

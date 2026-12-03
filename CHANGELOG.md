@@ -284,6 +284,14 @@ undefined, and an undefined setf function is named as written, `(SETF
 FOO)`, not by the symbol that holds it
 ([#263](https://github.com/quokka-lisp/quokka-lisp/issues/263)).
 
+`subtypep`'s memo of compound standard specifiers holds at most 1,024
+answers and is emptied when full, where three thousand `(integer 0 i)`
+questions left three thousand answers in it for good
+([#264](https://github.com/quokka-lisp/quokka-lisp/issues/264)).
+`smoke-browser.sh` no longer fails a page that passed: `grep -q` stopping
+early broke the pipe from `printf`, which `pipefail` counted as a failure
+([#307](https://github.com/quokka-lisp/quokka-lisp/issues/307)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

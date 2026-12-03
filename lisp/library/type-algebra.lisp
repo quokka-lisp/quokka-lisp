@@ -984,6 +984,9 @@
            (if known
                (values (car known) (cdr known))
                (multiple-value-bind (subtype-p certain) (%subtypep-in-full type-1 type-2)
+                 (if (and (eq table %standard-subtypes)
+                          (>= (hash-table-count table) %standard-subtypes-limit))
+                     (clrhash table))
                  (setf (gethash key table) (cons subtype-p certain))
                  (values subtype-p certain)))))
         (t (%subtypep-in-full type-1 type-2))))
@@ -1000,6 +1003,21 @@
 ;;; the algebra costs tens of thousands of steps a question: one `loop`
 ;;; expansion asked it a quarter of a million steps' worth. A string is left
 ;;; out, since `(member "a")` and another `(member "a")` are different sets.
+;;;
+;;; The table of compound specifiers is bounded (#264). A specifier may hold
+;;; any number, so a program asking about `(integer 0 i)` for each of
+;;; thousands of `i` grew it by thousands of entries, never forgotten and
+;;; saved with every snapshot. When it holds `%standard-subtypes-limit`
+;;; answers it is emptied, and the questions asked again fill it again.
+;;; SBCL bounds its type caches too, with a fixed number of slots chosen by
+;;; a hash, each holding one answer and replaced when another needs it.
+;;; That layout would hash in Lisp on every question, where this table
+;;; hashes in Rust; emptying a table a few hundred times larger than a
+;;; program normally fills (a built world starts with none, and a `loop`
+;;; expansion adds a handful) costs a little recomputation, rarely. The
+;;; table of symbol pairs is left unbounded: it can hold at most the
+;;; pairs of `COMMON-LISP`'s 978 symbols, and holds tens.
+(defvar %standard-subtypes-limit 1024)
 (defvar %standard-subtypes (make-hash-table :test 'equal))
 (defvar %standard-symbol-subtypes (make-hash-table :test 'eq))
 
