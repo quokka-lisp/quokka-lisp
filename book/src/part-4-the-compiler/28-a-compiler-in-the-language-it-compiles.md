@@ -1,7 +1,7 @@
 # A compiler in the language it compiles
 
-> *Where this fits.* Part III built a machine: thirty-six instructions, a
-> stack, a verifier, and no way to produce a program for it except by hand.
+> *Where this fits.* Part III built a machine: forty instructions, a stack,
+> a verifier, and no way to produce a program for it except by hand.
 > This part is the program that produces them, and it is a different kind of
 > thing from everything before it, not a piece of the runtime but a **Lisp
 > program** which happens to take Lisp as input. By the end you will have read
@@ -22,18 +22,18 @@
 cargo run -p quokka -- bootstrap --compile
 ```
 
-The ordinary REPL interprets and does not load the compiler at all. This one
+The bootstrap's ordinary REPL interprets and does not load the compiler at all. This one
 loads it, and then evaluates every form by **compiling it and running the
 result on the VM**:
 
 ```lisp
-quokka> (+ 1 2)
+boot> (+ 1 2)
 3
-quokka> ((lambda (n) ((lambda (x) (+ x n)) 5)) 37)
+boot> ((lambda (n) ((lambda (x) (+ x n)) 5)) 37)
 42
-quokka> (labels ((down (n) (if (= n 0) 'done (down (- n 1))))) (down 20000))
+boot> (labels ((down (n) (if (= n 0) 'done (down (- n 1))))) (down 20000))
 DONE
-quokka> (when t 'macros-work)
+boot> (when t 'macros-work)
 MACROS-WORK
 ```
 
@@ -48,7 +48,7 @@ before running them, which is the only way to check that a compiler is doing
 what you think:
 
 ```
-quokka> ((lambda (x) (+ x 1)) 41)
+boot> ((lambda (x) (+ x 1)) 41)
 COMPILED-FORM NIL  ; stack 2
      0  CLOSURE 0  ; #<compiled LAMBDA>
      3  FIX 41
@@ -84,9 +84,15 @@ down, and this is it written down.
 
 ## The smallest real thing
 
+The compiler's entry point is `compile-form`, which takes one form and
+returns a function of no arguments that evaluates it. In a built world, where
+the compiler is itself compiled code, you can call it directly:
+
 ```lisp
-quokka> (compile-form '(+ 1 2))
+quokka> (quokka::compile-form '(+ 1 2))
 #<compiled COMPILED-FORM>
+quokka> (funcall *)
+3
 ```
 
 That function's instructions are:
@@ -142,8 +148,8 @@ is **lifecycle**, not size:
 | `prelude.lisp` | **every boot.** It defines `defun`; nothing works without it |
 | `compiler/` | **once**, to build an image. After that it is compiled code inside that image |
 
-Every REPL start would otherwise interpret six hundred lines of compiler it is
-not going to use. They also fail differently: a broken prelude form means
+Every start of the bootstrap REPL would otherwise interpret the whole compiler,
+which it is not going to use. They also fail differently: a broken prelude form means
 nothing works at all, and a broken compiler form means an image cannot be
 built from source, which is bad in a quite different way.
 
@@ -182,21 +188,51 @@ simply does not arise.
 
 ## What a compiler function looks like
 
-One form in, a list of instructions out, and the instructions leave exactly
-one value on the stack. That last clause is the contract everything else rests
-on:
+One form in, instructions out, and the instructions leave exactly one value
+on the stack. That last clause is the contract everything else rests on:
 
 ```lisp
-(defun %compile (form)
-  (cond ((null form) (list (list 'NIL)))
-        ((eq form t) (list (list 'T)))
-        ((symbolp form) (list (list 'GREF (%constant-index form))))
-        ((consp form) (%compile-cons form))
+(defun %compile (form env tail)
+  (cond ((null form) (%emit (list 'NIL)))
+        ((eq form t) (%emit (list 'T)))
+        ((symbolp form)
+         (let ((macro (%symbol-macro form env)))
+           (if macro
+               (%compile (cdr macro) env tail)
+               (let ((place (%lookup form env 0 ':variable)))
+                 (if place
+                     (%emit (list 'LREF (car place) (cdr place)))
+                     (progn (if (%declared-special-p form env)
+                                nil
+                                (%note-reference ':variable form))
+                            (%emit (list 'GREF (%constant-index form)))))))))
+        ((consp form) (%compile-cons form env tail))
         (t (%compile-value form))))
 ```
 
-Five cases, and four of them are one instruction. A compiler is mostly this:
-a dispatch on the shape of a form, and a lot of appending.
+Five cases. `nil` and `t` are one instruction each. A symbol is the longest:
+it may be a symbol macro, which is compiled as what it stands for; a lexical
+variable, which becomes chapter 26's `LREF` with the coordinates `%lookup`
+finds in `env`; or a global, a `GREF` of the symbol's value cell, which the
+compiler also notes so that it can warn about a variable nobody defined
+(chapter 85). A cons is a special form, a macro or a call, and anything else
+is a constant.
+
+The two arguments after the form are the context it is compiled in. `env` is
+the compiler's picture of the lexical environment: one list, innermost entry
+first, of the variables, functions, macros, blocks and records in scope at
+this point. `tail` says whether the form is in tail position, so that a call
+there can be a `TCALL`. And `%emit` adds one instruction to the code being
+built, a list kept in reverse in a global and turned round once at the end.
+A compiler is mostly this: a dispatch on the shape of a form, and a lot of
+emitting.
+
+The first version was smaller. It took the form alone, returned its list of
+instructions, and the caller joined the lists with `append`. Each argument
+was added as the compiler needed it, `tail` for tail calls and `env` for
+lexical addressing, and `append` went because it copies its first argument,
+so joining n pieces copied n, then n−1, then n−2. The provisional decisions at
+the end of this chapter record both.
 
 ### Constants, and a distinction worth getting right
 
@@ -210,7 +246,20 @@ A small integer goes in the instruction itself:
 because `FIX` has a signed 16-bit operand, and small integers are most of what
 a program mentions. Anything else, meaning a symbol, a string, a list or a
 large number, goes in the function's constants vector, and the compiler
-remembers what it has put there so that two mentions share a slot.
+remembers what it has put there, in an `eq` hash table, so that two mentions
+share a slot:
+
+```lisp
+(defun %constant-index (value)
+  (let ((found (%gethash value %constant-table nil)))
+    (if found
+        found
+        (progn
+          (%set-gethash value %constant-table %constant-count)
+          (setq %constants (cons value %constants))
+          (setq %constant-count (+ %constant-count 1))
+          (- %constant-count 1)))))
+```
 
 Shared by `eq`, not by `equal`, and that is a decision rather than laziness.
 Two occurrences of the symbol `foo` are the same object, because symbols are
@@ -228,19 +277,21 @@ observe the difference, and for strings it can.
 ### `if` is a pair of jumps
 
 ```lisp
-(defun %compile-if (form)
+(defun %compile-if (form env tail)
   (let ((else (gensym))
         (done (gensym)))
-    (append (%compile (second form))
-            (list (list 'JMP-NIL else))
-            (%compile (third form))
-            (list (list 'JMP done))
-            (list (list ':label else))
-            (%compile (nth 3 form))
-            (list (list ':label done)))))
+    (%compile (second form) env nil)
+    (%emit (list 'JMP-NIL else))
+    (%compile (third form) env tail)
+    (%emit (list 'JMP done))
+    (%emit-label else)
+    (%compile (nth 3 form) env tail)
+    (%emit-label done)))
 ```
 
-`gensym` for the labels, because a nested `if` would otherwise collide with
+The test is never in tail position, since the `if` still has work to do with
+its value; each branch is in tail position exactly when the `if` is. `gensym`
+for the labels, because a nested `if` would otherwise collide with
 itself, which is the same reason macros need it (chapter 15), arriving in a
 program that is not a macro.
 
@@ -254,29 +305,51 @@ somewhere far away.
 ### A call reads the function cell
 
 ```lisp
-(defun %compile-call (form)
-  (append (list (list 'GFREF (%constant-index (car form))))
-          (%compile-arguments (cdr form))
-          (list (list 'CALL (length (cdr form))))))
+(defun %compile-call (form env tail)
+  ;; The count is a byte of `CALL`. `apply` passes as many as there are.
+  (if (> (length (cdr form)) 255)
+      (%malformed "call"
+                  "passes more than 255 arguments written out (call-arguments-limit); apply takes a list of any length"))
+  ...
+  (%compile-callee (car form) env)
+  (%compile-arguments (cdr form) env)
+  (%emit (list (if (if tail (not (%never-returns-p (car form) env)) nil) 'TCALL 'CALL)
+               (length (cdr form)))))
 ```
 
-Callee, then arguments, then `CALL`. `GFREF` reads the symbol's function cell
-at run time, so redefining the function takes effect, which is ordinary Lisp
-and has to keep working.
+Callee, then arguments, then `CALL`. For a global function, `%compile-callee`
+emits a `GFREF`, which reads the symbol's function cell at run time, so
+redefining the function takes effect, which is ordinary Lisp and has to keep
+working; for a function `flet` or `labels` made it emits an `FREF` with the
+function's lexical address. The part left out names the function being
+defined when the call is `%set-symbol-function`, which is what `defun`
+expands into, so that the compiled function knows it is `FACT`.
 
-For `+` it is waste. Chapter 25 explained why `+` could be a single `PRIM`
-instruction instead: CLHS 11.1.2.1.2 makes redefining a `COMMON-LISP` symbol
-undefined, which is the standard giving an implementation permission to assume
-it will not happen.
+The last line decides between `CALL` and `TCALL`. A call in tail position is
+a `TCALL`, except a call of `error` or another function that never returns:
+the frame that called it must survive, so that the debugger can show where
+the error was signalled and a person can fix the function and run that frame
+again (chapter 86).
 
-The compiler does not do that yet, on purpose. The uniform version is the one
-to get working first, and an optimisation that changes what a program *means*
-when somebody breaks a rule deserves its own change and its own paragraph.
+For `+` the `GFREF` is waste. Chapter 25 explained why `+` could be a single
+`PRIM` instruction instead: CLHS 11.1.2.1.2 makes redefining a `COMMON-LISP`
+symbol undefined, which is the standard giving an implementation permission to
+assume it will not happen.
+
+The compiler does not do that yet, and did not on purpose at first. The
+uniform version was the one to get working first, and an optimisation that
+changes what a program *means* when somebody breaks a rule deserves its own
+change and its own paragraph. Since then the fixpoint of chapter 42, the check
+that the compiler compiled by itself produces exactly the same code generation
+after generation, has made the change harder: an inlining decision now has to
+produce the same code when the compiler compiles itself, and it changes nearly
+every function the compiler is made of. Chapter 25 lists what else stands
+before it.
 
 ## The decisions that are provisional
 
 Which is the real reason this is a part of its own. The machine is nearly
-settled, at thirty-nine instructions, and changing one is a format change. The
+settled, at forty instructions, and changing one is a format change. The
 compiler is a pile of judgements, and most of today's will not survive.
 
 | decision | why it is that way now | what changes it |
@@ -284,31 +357,29 @@ compiler is a pile of judgements, and most of today's will not survive.
 | Calls go through `GFREF` | uniform, correct, obviously right | inlining `COMMON-LISP` functions to `PRIM`, which is a measurable win on every arithmetic expression |
 | ~~No tail calls~~ | **done.** The compiler threads a tail flag and emits `TCALL`, so a loop written as recursion runs in constant space | — |
 | ~~Instructions accumulated with `append`~~ | **done.** They accumulate reversed in a global and are turned round once; `append` copies its first argument, so joining n of them copied n, then n−1, then n−2 | — |
-| Constants found by scanning a list | fifty constants, scanned linearly | a hash table, when a function has enough constants for it to matter |
-| One global for the constants being built | threading it through every function would be most of the code | special variables, when there are any |
+| ~~Constants found by scanning a list~~ | **done.** An `eq` hash table, `%constant-table`, kept beside the list | — |
+| ~~One global for the constants being built~~ | **done.** Still globals, saved and given back around a nested compilation, and bound afresh at the base of every thread, so two threads can compile at once | — |
 | `if` emits a `JMP` even when the then-branch cannot fall through | simple and always correct | noticing that a branch ending in `RET` needs no jump after it |
 | Lambda lists are rewritten by a primitive | the interpreter already has that rewrite, and a second one in Lisp is a second `&key` to keep in step | nothing — the rewrite has no judgement in it, which is why it is on the Rust side of #28's boundary |
 | `labels` makes a scope of `nil`s and fills it in | the closures must capture a scope that exists | nothing — this is what `labels` *is*, and the instruction it needed (`FSET`) is the thirty-seventh opcode |
 
-One is already struck out, which is the table doing its job: tail calls were
-on it when this chapter was written and were done two days later, and the row
-is left in place rather than deleted so that the list reads as a history
-rather than a wish.
+The struck-out rows are the table doing its job, and they are left in place
+rather than deleted so that the list reads as a history rather than a wish.
+Tail calls were on it when this chapter was written and were done two days
+later. The constants' table replaced the scan on 25 Nov 2026, in the same
+change that gave the compiler its one lexical environment (#111). The
+constants' globals stayed globals: `compile-form` saves them
+and gives them back around a compilation inside another (#47), and when
+threads arrived, `%thread-run` bound the compiler's globals afresh at the
+base of every thread (chapter 91). Two rows have not moved. Calls still go
+through `GFREF`, for the reasons chapter 25 gives, and an `if` whose
+then-branch ends in a return still jumps over its else-branch.
 
 None of the rest is a bug and each is a thing to come back to. The point of
 writing them down here is that a reader of this chapter in a year should be
 able to tell which parts of the compiler were decisions and which were
 accidents, and in a compiler that distinction is harder to recover afterwards
 than anywhere else in the system.
-
-*Later: two rows have been overtaken and two have not, which is about the
-rate the table expected. Special variables arrived in phase 2, so the "when
-there are any" has happened, and `%constants` is still an ordinary global
-because nothing has needed it to be otherwise. Constants are still found by
-scanning. Calls still go through `GFREF`, and the compiler emits no `PRIM`
-instruction at all; the fixpoint in chapter 42 is part of why that change got
-harder rather than easier, since any inlining decision now has to produce the
-same code when the compiler compiles itself.*
 
 ## `handler-case`, and four faults behind one symptom
 
@@ -347,12 +418,19 @@ would have hidden the next.
 ### The clause dispatch is compiled code
 
 `docs/bytecode.md` had already decided the shape, back when the VM was
-specified: a `HANDLER` record stops **every** condition, and deciding whether
-this one was wanted is ordinary compiled code at the handler's label. The VM
-knows *that* a handler is there and nothing about which conditions it likes.
-The alternative, teaching the VM what a clause looks like, would put a
-language decision below the primitive table, and rule 1 says those live above
-it.
+specified: deciding whether a condition is wanted is ordinary compiled code at
+the handler's label. The VM knows *that* a handler is there and nothing about
+which conditions it likes. The alternative, teaching the VM what a clause
+looks like, would put a language decision below the primitive table, and
+rule 1 says those live above it.
+
+What this section describes is the path a condition takes before the library
+is loaded, which is the cold build's and the bootstrap's. There a `HANDLER`
+record stops every condition the machine signals, and the dispatch decides.
+In a built world the library's `signal` chooses first (chapter 80): it walks
+the records, asks each clause's type with `typep`, and unwinds only to a
+`handler-case` that has a clause for the condition. Once it lands, the same
+compiled dispatch runs.
 
 So the compiler turns
 
@@ -370,7 +448,9 @@ into, in effect,
     JMP               →done
 handler:                          ; the condition is on the stack
     BIND #(c)
-    <(cond ((eq (%condition-type c) 'type-error)
+    <(cond ((if (%fboundp 'class-of)
+                (typep c 'type-error)
+                <the lattice test>)
             (let ((e c)) (%condition-type e)))
            (t (error c)))>
     UNBIND 1
@@ -382,23 +462,45 @@ compiles it like any other. Here is the piece that writes each test:
 
 ```lisp
 (defun %handler-test (condition type)
-  (if (or (eq type t) (eq type 'error) (eq type 'condition))
+  (if (or (eq type t) (eq type 'condition))
       t
-      (list 'eq (list '%condition-type condition) (list 'quote type))))
+      (list 'if (list '%fboundp (list 'quote 'class-of))
+            (list 'typep condition (list 'quote type))
+            (%lattice-test condition type))))
 ```
 
-The matching is the same flat matching the interpreter does in Rust, but it is
-decided **at compile time** where it can be: the clause's type is right there
-in the source, so a catch-all clause compiles to no test at all. And a
-catch-all ends the dispatch. The first version went on to emit the re-signal
-after it, which is dead code the verifier would have accepted, and a test
-counting tail calls found two where the source had one.
+Only a clause for `t` or `condition` is decided at compile time: it takes
+everything, so it compiles to no test at all, and it ends the dispatch. The
+first version went on to emit the re-signal after a catch-all, which is dead
+code the verifier would have accepted, and a test counting tail calls found
+two where the source had one.
 
-That last clause, `(t (error c))`, is the re-signal. By the time it runs the
-`HANDLER` record has been popped, so the search for a handler carries on
-*further out*, to whatever encloses this `handler-case`. That is fault 4's
-fix earning its keep: without it, the outer handler would have received a
-`simple-error` instead of the `type-error` it was written for.
+Any other type is asked when the clause is tried, in one of two ways, and
+which one is decided then. Once the library's type system is loaded, which
+`class-of` being defined marks, the test is `typep`, the same question
+`signal` asks when it chooses a record, so the two cannot disagree about which
+clause wanted the condition. Before then every condition is the machine's own
+and an error, and the test is the *lattice test*: an `eq` of the condition's
+type against the clause's type and its subtypes, listed while compiling from
+the prelude's table of standard condition types. The test is written inline,
+calling only primitives, because the bootstrap's own tests run compiled code
+against the interpreted prelude, which compiled code cannot call.
+
+It began as the lattice test alone, with `error` as a third catch-all, since
+every condition the machine signalled then was an error. Both assumptions
+went when the library's conditions arrived: a program can define condition
+types the prelude's table does not know, and a condition need not be an
+error, so a `note` must go past `(handler-case ... (error () ...))`
+untouched. Chapter 80 tells that change.
+
+The last clause, `(t (error c))`, is the re-signal, and it belongs to the
+path before the library, where a `HANDLER` record stops every condition. By
+the time it runs the record has been popped, so the search for a handler
+carries on *further out*, to whatever encloses this `handler-case`. That is
+fault 4's fix earning its keep: without it, the outer handler would have
+received a `simple-error` instead of the `type-error` it was written for. In
+a built world `signal` lands only where a clause wants the condition, and the
+re-signal is not reached.
 
 The protected form is not in tail position, because the record must outlive
 anything it calls, which is the rule `block` already follows. A clause body
@@ -406,52 +508,92 @@ anything it calls, which is the rule `block` already follows. A clause body
 
 ### Which errors are the program's to catch
 
-Fault 3's fix copies the interpreter's rule, *if a handler is open and the
-error is the program's fault, signal it*, with one distinction the interpreter
-never needed.
+Fault 3's fix copied the interpreter's rule, *if a handler is open and the
+error is the program's fault, signal it* (chapter 20), with one distinction
+the interpreter never needed: some errors in compiled code are never the
+program's.
 
-In compiled code, a `BadSyntax` error always means the **bytecode** is wrong.
-The compiler checked the program's syntax before any of it ran, so what is
-left for the VM to complain about is an opcode that is not one, a jump before
-the start of the code, a constant that is not there, or compiled code calling
-an interpreted function. None of those is a mistake in the program. They are
-mistakes in the compiler, or in the bootstrap, and a catch-all `handler-case`
-quietly swallowing one would hide the bug behind whatever the program does
-about errors. So they halt, as `Malformed` already did:
+The compiler checks the program's syntax before any of it runs, so some of
+what is left for the VM to complain about is the bytecode itself: an opcode
+that is not one, a jump before the start of the code, a constant that is not
+there, or compiled code calling an interpreted function. None of those is a
+mistake in the program. They are mistakes in the compiler, or in the
+bootstrap, and a catch-all `handler-case` quietly swallowing one would hide
+the bug behind whatever the program does about errors. So they halt. The
+machine's errors are sorted by kind, each a variant of the Rust type
+`EvalError`:
+
+- `Fault` is the machine's own fault, or the bytecode's, and is never the
+  program's to catch.
+- `Malformed` is a compiled function the verifier refused, a fault in
+  whatever produced it.
+- `BadSyntax` is the program's own syntax, a special form or lambda list
+  written wrongly, and `BadCall` a call whose arguments do not fit the
+  function's lambda list. Both are the program's, and it may catch them as a
+  `program-error`.
+
+The rule is one test of the variant, at the top of the function every error
+in the VM passes through:
 
 ```rust
-fn fail(&mut self, e: EvalError) -> Transition {
-    let the_programs = !matches!(e, EvalError::BadSyntax { .. });
+fn fail_with(&mut self, e: EvalError, culprit: Culprit<'h>) -> Transition {
+    let the_programs = !matches!(e, EvalError::Fault { .. } | EvalError::Malformed(_));
+    if the_programs && !self.signalling {
+        if let Some(handler) = self.machine_error_handler() {
+            ...
+                return transition;
+            ...
+        }
+    }
     if the_programs && self.has_handler() {
         if let Some(condition) = crate::condition::from_eval_error(self.mc, &e) {
             return self.start_unwind(condition, Value::NIL);
         }
     }
+    self.unbind_all();
     self.error = Some(e);
     self.halted = true;
     Transition::Halt
 }
 ```
 
-The plan written in the issue was to change the eleven places that raise such
-an error so that each raised `Malformed` instead. Deciding by variant in one
-place won: it keeps every message as it was, and it is one rule a reader can
-check rather than eleven edits a reader has to trust.
+The first branch is what happens in a built world. Once the library has
+defined `%signal-machine-error`, an error that is the program's becomes a
+call of it at the point of the error, with the frames that failed still on
+the stack, and the library makes the condition and signals it like any other
+(chapter 81). The second branch is the one this section built, and it is
+still the path before the library is loaded: a condition made in Rust, and an
+unwind to the innermost `handler-case`.
+
+When it was built, there was no `Fault`. One variant, `BadSyntax`, meant both
+the machine's faults and the program's syntax, and the rule here was that a
+`BadSyntax` in compiled code always means the bytecode is wrong, so it halts.
+That was true of the eleven places in the VM that raised it, and not of the
+lambda-list binder the two machines share, which raised it for a malformed
+lambda list. `(handler-case (eval '(lambda (5) 1)) (error () :caught))`
+stopped the machine where SBCL returns `:CAUGHT`, since a lambda list is the
+program's own syntax (#97). So the variant was split, and the rule now names
+the machine's two kinds and lets everything else through.
+
+The plan written in the issue at the time was to change those eleven places
+so that each raised `Malformed` instead. Deciding by variant in one place
+won: it keeps every message as it was, and it is one rule a reader can check
+rather than eleven edits a reader has to trust.
 
 ### What it says about having two evaluators
 
 Fault 4 is the one to remember. The interpreter's `error` was right; the VM's
 was subtly different in two ways, and both evaluators had passed their own
-tests for weeks. Nothing compared them. That is precisely the gap the fourth
-leg of the differential tests (step E of #23, and chapter 33) exists to close:
-the same file, interpreted and compiled, must print the same thing. Until it
-exists, every feature implemented twice is a feature that can quietly disagree
-with itself.
+tests for weeks. Nothing compared them then. That is the gap the fourth leg
+of the differential tests closed (step E of #23, and chapter 33): the same
+file, interpreted and compiled, must print the same thing. Before it, every
+feature implemented twice was a feature that could quietly disagree with
+itself.
 
 ## The rest of the special operators
 
-The section above ended by saying the compiler lacked three more operators.
-It lacked ten. The three had come from a comment in the compiler listing what
+When `handler-case` was done, the compiler seemed to lack three more
+operators. It lacked ten. The three had come from a comment in the compiler listing what
 "must cancel tail position, when they are implemented", which is a list of the
 forms that leave a record, not a list of what was missing. Checked against the
 interpreter's own table of special operators, `eval::special::ALL`, the
@@ -488,22 +630,24 @@ and macros there.
 
 `(unwind-protect protected cleanup...)` must run its cleanup however the
 protected form is left: by finishing, or by an unwind passing through on its
-way to a `catch`, a `block` or a handler. Two ways out, and the cleanup is
-compiled once for each:
+way to a `catch`, a `block` or a handler. Two ways out, and the cleanup's code
+is emitted once for each:
 
 ```lisp
-(defun %compile-unwind-protect (form env)
+(defun %compile-unwind-protect-inline (form env)
   (let ((cleanup (gensym))
         (done (gensym)))
     (%emit (list 'PROTECT cleanup))
-    (%compile (second form) env nil)
+    (%compile (second form) (%open-record env) nil)
     (%emit (list 'UNMARK))
     (%emit (list 'MVSAVE))
     (%compile-for-effect (cddr form) env)
     (%emit (list 'MVRESTORE))
     (%emit (list 'JMP done))
     (%emit-label cleanup)
-    (%compile-for-effect (cddr form) env)
+    ;; This copy runs with a paused record on the stack; the inline one above
+    ;; runs after `UNMARK`, with none.
+    (%compile-for-effect (cddr form) (%open-record env))
     (%emit (list 'UNPROTECT))
     (%emit-label done)))
 ```
@@ -514,11 +658,37 @@ it because `unwind-protect` returns *every* value of its protected form
 values behind. The second copy is the fragment the unwinder jumps to: it runs
 the cleanup and `UNPROTECT` picks the interrupted unwind back up.
 
-Compiling something twice sounds wasteful, and it is a deliberate choice made
+Emitting something twice sounds wasteful, and it is a deliberate choice made
 in `docs/bytecode.md`. The alternative is one shared copy that both paths
 call, which needs somewhere to remember where to come back to, which is a
 return address, which means a frame, which is exactly what the record design
 was built to avoid allocating. Code size was the cheaper thing to spend.
+
+The first version did more than emit the code twice: it compiled the cleanup
+forms twice, and that turned out to be a different thing (#111). A macro in
+a cleanup was expanded twice, so an expander with an effect had it twice, and
+a cleanup inside a cleanup was compiled four times, the next level eight.
+Two copies of the code are harmless; two compilations of the source are not.
+So the function above, named *inline*, is used only when the cleanup is
+plain, made of variables, assignments of atoms and calls of a variable, in
+which nothing can expand. Any other cleanup is first made a function, its
+forms compiled once as a closure's body, and what is emitted twice is the
+call of it:
+
+```lisp
+(defun %compile-unwind-protect (form env)
+  (if (%plain-forms-p (cddr form))
+      (%compile-unwind-protect-inline form env)
+      (let ((cleanup (gensym)))
+        (%compile (list 'let
+                        (list (list cleanup (cons 'lambda (cons nil (cddr form)))))
+                        (list 'unwind-protect (second form) (list 'funcall cleanup)))
+                  env nil))))
+```
+
+The closure costs an allocation each time the form runs, on a path that is
+not hot. The JVM solved the same problem with `jsr` and `ret`, a subroutine
+inside the method; a closure needed no new instruction.
 
 `catch` and `throw` are `block` and `return-from` with the identity found at
 run time instead of in the source. `multiple-value-prog1` is the `MVSAVE` and
@@ -683,20 +853,20 @@ it in a state nothing else would notice.
 | `TAG`/`GO` | 3 | works from anywhere |
 | `JMP-TAG` | 1 | only when its tagbody's record is innermost |
 
-### `macrolet` waits
+### `macrolet` and `defmacro`, which waited
 
 A local macro's expander is a function the compiler must *call* while it is
 compiling. The compiler is interpreted until #33, so it can only call
 interpreted functions, and it cannot make one out of a list, because there is
-no `eval`. Once #33 has compiled the compiler, it can compile the expander
-with `compile-form` and call it like anything else. `defmacro` waits for the
-same reason. Building either now would mean building it twice.
+no `eval`. Once #33 had compiled the compiler, it could compile the expander
+with `compile-form` and call it like anything else. `defmacro` waited for the
+same reason, since building either earlier would have meant building it
+twice.
 
-*Later: both arrived, and the reasoning above is exactly why they could. A
-compiled compiler can compile an expander and call it, so `%compile-macrolet`
-and `%compile-defmacro` are ordinary clauses in the dispatch now, and
-`symbol-macrolet` joined them in phase 2 as a kind of scope the compiler steps
-over without counting.*
+Both arrived that way. A compiled compiler compiles an expander and calls it,
+so `%compile-macrolet` and `%compile-defmacro` are ordinary clauses in the
+dispatch, and `symbol-macrolet` joined them in phase 2 as a kind of scope the
+compiler steps over without counting.
 
 ### The differential files, compiled
 
@@ -716,9 +886,8 @@ baseline. Chapter 33 says what that found, and what retiring this cost.
 ## Two things that do not work, and should not
 
 ```lisp
-quokka> (length '(1 2 3))
-; bad CALL: reached an interpreted closure — compiled code can only call
-  compiled code, and the prelude is not compiled yet
+boot> (length '(1 2 3))
+; bad CALL: reached an interpreted closure — compiled code can only call compiled code, and the prelude is not compiled yet
 ```
 
 `length` is in the prelude, which is still *interpreted*, so a compiled
@@ -728,24 +897,23 @@ ruled out. The VM refuses by design rather than by accident.
 The second is funnier and the same rule:
 
 ```lisp
-quokka> (compile-form '(+ 1 2))
+boot> (compile-form '(+ 1 2))
 ; bad CALL: reached an interpreted closure — ...
 ```
 
-The compiler cannot be called from compiled code either, because the compiler
-is interpreted. Typed into the interpreting REPL it works; typed into the
-compiling one it is refused, by the same machinery and for the same reason.
+The compiler cannot be called from compiled code either, because in the
+bootstrap the compiler is interpreted. The compiling REPL refuses it, by the
+same machinery and for the same reason; the interpreting REPL does not load
+the compiler at all, and says `compile-form` is undefined.
 
-Both stop being errors when the prelude and the compiler are themselves
-compiled, which is the next piece of work and most of what phase 1 has left.
-Chapter 29 compiles both of them, and finds that the second half, installing
-what was compiled, cannot be done here at all, and belongs to the image.
-Until then they are the right failure: a rule enforced from the day it is
-made, rather than one observed until something needs breaking it.
-
-*Since chapter 32 they are not errors any more.* In a built image the prelude
-and the compiler are compiled, and both forms above work, from compiled code,
-with the interpreter nowhere in the loop.
+These are the right failure: a rule enforced from the day it was made,
+rather than one observed until something needs breaking it. They are not
+errors in a built world, which is where Quokka runs. Chapter 29 compiles the
+prelude and the compiler, and finds that installing what was compiled cannot
+be done in the bootstrap at all and belongs to the image; since chapter 32 a
+built image holds both compiled, and both forms above work from compiled
+code, with the interpreter nowhere in the loop, as the `compile-form` at the
+start of this chapter did.
 
 ---
 

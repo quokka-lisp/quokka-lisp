@@ -2,7 +2,7 @@
 
 > *Where this fits.* Chapter 28 built a compiler that turns *one* form into a
 > function the machine can run. This chapter turns it loose on a file: on
-> `prelude.lisp`, six hundred lines of Lisp that nobody wrote to flatter a
+> `prelude.lisp`, several hundred lines of Lisp that nobody wrote to flatter a
 > compiler, and then on the compiler's own source. By the end the compiler
 > will have compiled itself, and you will know why none of what it produced
 > may be installed, which is what the image in chapter 30 is actually for.
@@ -24,18 +24,36 @@ true.
 ## The shape of the problem
 
 The compiler is written in Lisp (chapter 28). Here is a fragment of it, the
-part that turns a list of instructions into a function:
+part that compiles one form and turns the instructions into a function:
 
 ```lisp
-(defun compile-form (form)
-  (setq %code nil)
-  (%reset-constants)
-  (%compile form nil t)
-  (%emit (list 'RET))
-  (%assemble (reverse %code) (%constants-vector) nil 'compiled-form))
+(defun %compile-form (form)
+  (let ((outer-code %code)
+        (outer-constants %constants)
+        (outer-count %constant-count)
+        (outer-table %constant-table))
+    (unwind-protect
+         (progn
+           (setq %code nil)
+           (setq %pending-name nil)
+           (%reset-constants)
+           (%compile form nil t)
+           (%emit (list 'RET))
+           (%assemble (reverse %code) (%constants-vector) nil 'compiled-form))
+      (setq %code outer-code)
+      (setq %constants outer-constants)
+      (setq %constant-count outer-count)
+      (setq %constant-table outer-table))))
 ```
 
-Count the prelude functions in five lines: `setq` is a special operator, but
+(`compile-form`, the name the rest of the system calls, is a wrapper around
+it that says which top-level form an error was in. The saving and giving back
+around the middle came later: a macro's expander runs in the middle of
+compiling the form that uses it, and an expander that calls `eval` compiles
+too, which handed the outer compilation the inner one's code (#47). When this chapter was first written the function was the six lines
+in the middle.)
+
+Count the prelude functions in the middle: `setq` is a special operator, but
 `list` and `reverse` are ordinary functions defined in `prelude.lisp`.
 Elsewhere the compiler uses `length`, `second`, `cddr`, `member`, `append` and
 `apply`, all of them prelude functions, all of them interpreted.
@@ -117,7 +135,8 @@ That sounds pointless, and the trick is what it does in between: it hands each
 compiled function to the **verifier** of chapter 25 before discarding it.
 
 ```rust
-crate::code::verify::function(mc, f).err().map(|e| format!("{e:?}"))
+quokka_vm::code::verify::function(mc, f)
+    .map_err(|e| EvalError::Malformed(format!("{e:?}")))?;
 ```
 
 Now the exercise has content. "It compiled" only means the compiler did not
@@ -136,10 +155,16 @@ of a real file, rather than a test of its temper.
 One kind of form is evaluated rather than compiled:
 
 ```rust
-if form.is_cons() && mc.symbol_is(mc.car(form), "DEFMACRO") {
-    // evaluate it in the interpreter
+if mode == Mode::Check && form.is_cons() && mc.symbol_is(mc.car(form), "DEFMACRO") {
+    mc.set_register(Register::Value, form);
+    return Next::Interpret;
 }
 ```
+
+(`Mode::Check` is the file compiler's mode. The same function also builds an
+image, in `Mode::Build`, and there a `defmacro` is compiled like everything
+else and kept for the image, since the macros the compiler expands with
+already exist, interpreted, from the boot.)
 
 A *macro* (chapter 15) is a function that runs at compile time and returns a
 form to compile instead. So when the compiler meets `(when x y)` it **calls**
@@ -162,11 +187,12 @@ cargo run -p quokka -- bootstrap --compile-file lisp/prelude.lisp
 ```
 
 ```
-lisp/prelude.lisp: 45 forms compiled and verified, 13 macro definitions evaluated
+lisp/prelude.lisp: 71 forms compiled and verified, 14 macro definitions evaluated
 ```
 
-Fifty-eight top-level forms, which is what six hundred lines of Lisp comes to
-when a `defun` is twenty lines. All of them: `defstruct` with the ten
+Eighty-five top-level forms. When this chapter was first written it was
+fifty-eight, 45 compiled and 13 macros, and the prelude has grown since. All
+of them: `defstruct` with the ten
 functions it generates (chapter 21), `handler-case` and its unwinding
 (chapter 20), `setf` and its expanders, the sequence functions, multiple
 values (chapter 23).
@@ -178,29 +204,26 @@ cargo run -p quokka -- bootstrap --compile-file lisp/compiler/compile.lisp
 ```
 
 ```
-lisp/compiler/compile.lisp: 40 forms compiled and verified, 0 macro definitions evaluated
+lisp/compiler/compile.lisp: 139 forms compiled and verified, 0 macro definitions evaluated
 ```
 
-The compiler compiles itself.
+The compiler compiles itself. The first time this ran it was forty forms;
+phase 2 gave the compiler special variables, `symbol-macrolet`, compiler
+macros and the rest.
 
 Be precise about what that does and does not mean, because this is the point
 where it is easy to claim too much. This is the compiler *interpreted*,
 compiling the *text* of the compiler, and throwing the answer away. It is not
-self-hosting: nothing is yet running compiled. What it is, is the
+self-hosting, since nothing here runs compiled. What it is, is the
 precondition. An image containing a compiled compiler can only be built if the
-compiler can compile the compiler, and now that is a fact with a test behind
-it rather than a hope.
+compiler can compile the compiler, and this command made that a fact with a
+test behind it rather than a hope. Chapter 42 turned it into something
+stronger: the fixpoint, a compiled compiler that compiles itself into exactly
+the same code, generation after generation.
 
 Zero macro definitions, incidentally, is not an accident either: the compiler
 is written in tier 0 (rule 5) and defines no macros of its own, which is one
 less circularity to think about.
-
-*Later: both files have grown a long way past those counts. The prelude is
-near seven hundred lines, and the compiler is several times the forty forms
-printed above, since phase 2 gave it special variables, `symbol-macrolet`,
-compiler macros and the rest. The numbers are left as the session printed
-them; what matters is that the second command still succeeds, and chapter 42
-turned it into something stronger than a precondition.*
 
 ## Where the second half went
 
