@@ -131,11 +131,24 @@ So the host needed a way to call a Lisp function using only the bytecode VM.
 ```
 
 and runs it. A tiny piece of code whose only job is to jump into something
-else is called a **trampoline**. With it, `vm::compile_and_run_forms` reads a
-form, calls the image's `compile-form` through the trampoline, runs what comes
-back, and hands over the answer, and at no point is there an interpreter in
-the loop. That is the evaluator of a compiled image, and the REPL's `--image`
-(today `quokka WORLD.qi`) mode uses nothing else.
+else is called a **trampoline**. With it, `vm::compile_and_run_forms` read a
+form with the Rust reader, called the image's `compile-form` through the
+trampoline, ran what came back, and handed over the answer, and at no point
+was there an interpreter in the loop. That was the evaluator of a compiled
+image when this chapter was written, and the REPL's `--image` mode used
+nothing else.
+
+The trampoline is still how a host calls into a world: `vm::call_global`
+and `vm::begin_global` build it for whatever function they are given. The
+loop around it has moved. Chapter 40 gave the world a loop of its own, in
+Lisp, and `quokka WORLD.qi` now calls `vm::eval_source`, which goes through
+the trampoline to `%host-source` and `%host-step` in
+`lisp/library/eval.lisp`: the world's own reader reads each form, its
+`eval` evaluates it and its printer prints the result, and no Rust reader
+or printer plays any part. The Rust loop went to the bootstrap crate as
+`boot::compile_and_run_forms`, where the cold build still uses it to load
+the library a form at a time with the compiler it has just installed,
+since a world has no reader of its own until the library has given it one.
 
 ## Proving nothing interpreted survived
 
@@ -191,25 +204,24 @@ and fixed `block`, so compiled code behaved like interpreted code on every
 form that had a test. The work of this chapter was mostly connecting pieces
 that had each been checked on their own.
 
-The compiled image is also *smaller*: 96 KB, against 107 KB for the
+The compiled image was also *smaller*: 96 KB, against 107 KB for the
 interpreted one. Bytecode is more compact than the list structure it
-replaced.
+replaced. (A world today is nearly six megabytes, because it holds the
+whole library; chapter 30 has the figure.)
 
 ## What this chapter did not check
 
 Whether the compiled world gives the same answers as the interpreted one
-across the whole test suite. The tests here check what they check; the
+across the whole test suite. The tests here checked what they checked; the
 seventeen differential files had only ever run interpreted. Chapter 33 runs
 them compiled, and it found two disagreements.
 
-And `mapcar` does not exist, which is not a compiled-world problem, since the
-prelude never had it. Tier 1 will.
-
-*Later: tier 1 did, in chapter 45, where `mapcar` is one of the CLHS 17
-sequence functions written over a single iteration macro. The seventeen
-differential files are forty-four now, and the thing this chapter built
-became the thing chapter 42 tests: a world whose compiler compiles itself
-into exactly the same code, generation after generation.*
+And `mapcar` did not exist, which was not a compiled-world problem, since
+the prelude never had it. Tier 1 has it: chapter 45 wrote `mapcar` as one of
+the CLHS 17 sequence functions, over a single iteration macro. The
+differential files have grown well past seventeen since, and the thing this
+chapter built became the thing chapter 42 tests: a world whose compiler
+compiles itself into exactly the same code, generation after generation.
 
 ## Trying it
 

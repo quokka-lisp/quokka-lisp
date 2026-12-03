@@ -48,10 +48,9 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The phase this build implements, for the banner.
 ///
-/// Phase 5's gate, the Tower of Hanoi tutorial run as written and a
-/// reloaded tab that keeps its listener, passes (#210); phase 4 is complete
-/// (#142).
-pub const PHASE: &str = "5 · Presentations and commands";
+/// Phase 6's gate, the Rolodex tutorial run as written and surviving a
+/// reload, passes (#297, 3 Dec 2026); phase 5 is complete (#199).
+pub const PHASE: &str = "6 · Tables, fields and stores";
 
 #[cfg(test)]
 #[path = "unit/lib.rs"]

@@ -89,7 +89,7 @@ $ quokka build world.qi
 world.qi: 2410904 bytes, 301313 words, sequence 1
 
 $ quokka world.qi
-Quokka 0.0.0 — phase 5 · Presentations and commands
+Quokka 0.0.0 — phase 6 · Tables, fields and stores
 world.qi: 317704 words, sequence 1 · compiled · tier 1
 :save FILE saves this world · Ctrl-D leaves
 quokka> (defun hello () :saved-in-the-world)

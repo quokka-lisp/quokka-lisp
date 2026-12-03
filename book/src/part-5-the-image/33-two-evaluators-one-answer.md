@@ -116,8 +116,8 @@ proved the compiler could handle each form without running anything.
 It is gone. The compiled leg compiles every form with the compiler that
 actually runs in images, runs it, and compares the answer, so it checks
 strictly more. The bootstrap compiler's real job, compiling the prelude and
-itself, is exercised on 103 forms by every build. And the old leg's two
-standing exceptions, `values.lisp` and `structures.lisp`, were not bugs at
+itself, is exercised on every form of the two by every build. And the old
+leg's two standing exceptions, `values.lisp` and `structures.lisp`, were not bugs at
 all, only consequences of compiling without running, so keeping the leg meant
 maintaining a list of things that were not wrong.
 
@@ -155,11 +155,14 @@ the first build byte for byte. The design notes that packages belong at the
 *start* of phase 2, before the compiler's sources would have to be
 re-packaged mid-bootstrap.
 
-*Later: phase 2 grew. Its gate held, in chapter 42, and we chose to extend
-the phase to all of tier 1 rather than stop there, so Part VI runs from
-packages to arrays. The instruction set is at forty opcodes now, and the
-seventeen files are forty-four, which is the measure of how much of Common
-Lisp arrived after this page.*
+Phase 2 grew. Its gate held, in chapter 42, and we chose to extend the phase
+to all of tier 1 rather than stop there, so Part VI runs from packages to
+arrays. The instruction set is at forty opcodes now
+(`there_are_forty_opcodes` pins the number), and the seventeen files have
+been joined by many more, which is the measure of how much of Common Lisp
+arrived after this page. The seventeen still run all four ways. A file
+written for tier 1 runs compiled and on SBCL only, since tier 1 is the
+library, which the interpreter never loads.
 
 ## Status
 
@@ -174,8 +177,12 @@ something not yet seen. It came back green: the compiled world gives the same
 answers on 64-bit native and on wasm32's 32-bit address space, which is rule
 3's word indices earning their keep once more.
 
-Not here: the browser host for requests (chapter 31), which still waits for a
-compiled world in a browser tab.
+When phase 1 ended, the browser host for requests (chapter 31) was not
+built: it waited for a compiled world in a browser tab. Phase 2 gave it one
+(#84). The page carries no interpreter, loads `world.qi`, and runs it in
+slices, answering the world's requests between them; chapter 31's status
+says how that came out against what we expected, and chapter 94 tells the
+loop as phase 4 left it.
 
 ---
 

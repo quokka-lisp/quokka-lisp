@@ -9,12 +9,13 @@
 //! cached; `Register::Process` says which one that is, and the processes are
 //! a ring, through their `NEXT` slots, which the scheduler walks round.
 //!
-//! Special variables are bound shallowly (#40): the value is in the symbol,
-//! and a binding record on the process's stack holds the value from before.
-//! So a switch also **swaps the bindings**: switching out puts back, record by
-//! record from the innermost, the value each symbol had outside the process,
-//! keeping the process's own in the record; switching in does the opposite,
-//! from the outermost. This is how Genera's processes kept their bindings.
+//! Each process has its own value cells for the special variables it has
+//! bound, in its bindings vector (the `Bindings` register, #175); a symbol
+//! the process has not bound reads its global value. So a switch exchanges
+//! one register, however many bindings either process has open. Until #175
+//! the value was in the symbol (#40), and a switch swapped every binding
+//! record, out from the innermost and in from the outermost, as Genera's
+//! processes did.
 //!
 //! The object is opaque to Lisp: only these functions read or write it. A
 //! program that could write a saved stack pointer could make the machine read

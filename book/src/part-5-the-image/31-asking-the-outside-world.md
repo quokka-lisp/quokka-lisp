@@ -134,11 +134,23 @@ There is a name for this arrangement in systems programming: a
 **completion queue**. Linux's io_uring has a submission ring, where programs
 put requests, and a completion ring, where the kernel puts answers. Windows
 has *I/O completion ports*. In design-pattern books it is called the
-**proactor** pattern. Quokka's version holds one request at a time, because
-until phase 3 there is only one computation to make requests. The shape is the
-same.
+**proactor** pattern. Quokka's version held one request at a time when it was
+built, because until phase 3 there was only one computation to make
+requests. Now each process holds its own (chapter 90), and a host can list
+every request that is waiting and answer them in any order (chapter 94),
+which is closer still to a completion queue. The shape is the same.
 
 ## How it is built
+
+The code in this section is as it was first written, for the one request
+there was. The same places now handle ten kinds of request, from console
+output to the journals of chapter 117: nine primitives leave a request, and
+`%process-park` with a deadline leaves a tenth kind, a timer. Each place has
+grown to match. The machine's check in `vm.rs` is a chain over the nine
+primitives, `Request` has ten variants, the native host's `serve` answers a
+timer only once its time has come, and with the library loaded a failure is
+signalled through the library's conditions. The shape of each is the one
+shown here.
 
 The primitive is `%read-source`, with a `%` because it is not Common Lisp
 (chapter 22). It is the first primitive that **does not return**. When the VM
@@ -235,8 +247,10 @@ uses. A `handler-case` written for SBCL will catch it here too.
 ## What it buys
 
 The VM never waits inside a step. The native host answers before the next
-slice; a browser host will answer when a Promise resolves. It is the same
-protocol in both cases.
+slice; the browser host answers between slices when it can, and leaves a
+request waiting, the next event, say, until it can (the status at the end
+of this chapter says how that turned out). It is the same protocol in both
+cases.
 
 Determinism survives. The computation is frozen until the answer arrives, so
 it cannot tell whether it waited a microsecond or a minute. Rule 4 says
@@ -268,11 +282,24 @@ finished with `("hi" . 7)`. With a Rust future or a callback this test could
 not even be written, because the thing that was waiting would have been in
 the process that exited.
 
-And it generalises. In phase 3, *blocked* becomes *parked*: instead of ending
-the slice, the scheduler moves on to another process and comes back once the
-answer is in. Each process will hold its own request, and the `Request`
-register will become the running process's one, kept close to hand. The
-protocol does not change.
+And it generalises. When this chapter was written we predicted that in phase
+3 *blocked* would become *parked*: instead of ending the slice, the scheduler
+would move on to another process and come back once the answer was in; each
+process would hold its own request, and the `Request` register would become
+the running process's one, kept close to hand; and the protocol would not
+change.
+
+The prediction held, with one change of detail. Since processes arrived
+(#34, chapter 90), each process object has a slot for the request it waits
+on, and the `Request` register is the running process's, cached while it
+runs. A process that asks the host for something is parked, and the
+scheduler passes to the next process that can run. The slice still ends
+there, though, even when another process could run: the host answers only
+between slices, and carrying on made the process that asked wait out the
+rest of a slice it did not need (#174). The protocol did not change.
+`pending` and `complete` work as this chapter built them, and phase 4 added
+two functions beside them, `waiting` and `answer`, for a host that leaves
+one request waiting while it answers others (chapter 94).
 
 ## The decision: the interpreter has no I/O
 
@@ -296,8 +323,10 @@ have quietly returned the wrong value when handed compiled code, and drew the
 lesson: a rule enforced on one side only is enforced only where somebody
 happened to test it.
 
-The cost is real, and it is temporary. Until #33 compiles the prelude, the
-only places `%read-source` can run are the compiling REPL and the tests.
+The cost was real, and it was temporary. Until #33 compiled the prelude, the
+only places `%read-source` could run were the compiling REPL and the tests.
+Chapter 32 did that, and since then every world is compiled and can ask the
+host for anything.
 
 ## Found on the way
 
@@ -332,13 +361,13 @@ cargo run -p quokka -- bootstrap --compile
 ```
 
 ```
-quokka> (%read-source "hello.lisp")
+boot> (%read-source "hello.lisp")
 "(+ 1 2)
 "
-quokka> (cons (%read-source "hello.lisp") 7)
+boot> (cons (%read-source "hello.lisp") 7)
 ("(+ 1 2)
 " . 7)
-quokka> (%read-source "nope.lisp")
+boot> (%read-source "nope.lisp")
 ; FILE-ERROR: not found: nope.lisp
 ```
 
@@ -347,27 +376,42 @@ quokka> (%read-source "nope.lisp")
 Built: the protocol, the first request, the synchronous driver, and an image
 that can be saved while a request is waiting.
 
-Not built: the browser's half. The browser console still interprets, and
-compiled code cannot call the interpreted prelude until #33, so there is not
-yet any compiled computation running in a tab that could block. When there
-is, the browser host will be a small JavaScript loop: run a slice; if it
-ended `Blocked`, call `pending`, start the Promise, and when it resolves call
+Built since, in phase 2: output, `load` and the browser's half. Chapters 39
+and 40 tell the first two, and chapter 94 the browser host as phase 4 left
+it; this section tells what we expected of each when this chapter was
+written, and how that came out.
+
+Output was not built then. `write_stdout` was the host writing to its own
+screen. Output in Common Lisp means *streams* and the special variable
+`*standard-output*`, and special variables were #34's third question. And
+`load`, which reads a file and evaluates each form in it, was to be ordinary
+Lisp written on top of `%read-source` once there was a `read-from-string` to
+write it with. Both came out as expected. Special variables are chapter 35;
+`*standard-output*` is a console stream whose every write is a
+`%write-console` request, built on this same protocol (chapter 39); and
+`load` is ordinary Lisp over `%read-source`, written once there was a Lisp
+reader to write it with (chapter 40).
+
+The browser's half was not built either. The browser console interpreted,
+and compiled code could not call the interpreted prelude until #33, so there
+was not yet any compiled computation running in a tab that could block. We
+expected the browser host to be a small JavaScript loop: run a slice; if it
+ended `Blocked`, call `pending`, start the Promise, and when it resolved call
 `complete` and run the next slice.
 
-Also not built: output. `write_stdout` is still the host writing to its own
-screen. Output in Common Lisp means *streams* and the special variable
-`*standard-output*`, and special variables are #34's third question. And
-`load`, which reads a file and evaluates each form in it, will be ordinary
-Lisp written on top of `%read-source` once there is a `read-from-string` to
-write it with.
-
-*Later: all three of those arrived in phase 2, and each came out as this
-section expected. Special variables are chapter 35; `*standard-output*` is a
-console stream whose every write is a `%write-console` request, built on this
-same protocol (chapter 39); and `load` is ordinary Lisp over `%read-source`,
-written once there was a Lisp reader to write it with (chapter 40). The
-browser's half is still the one piece outstanding, for the reason given here:
-its console interprets, and it cannot load a world yet.*
+The loop of slices came as predicted, though written in Rust, and the
+Promise did not. Since #84 the page fetches a world built natively, carries
+no interpreter, and runs the world in slices. The loop is `Quokka::run` in
+`crates/quokka-wasm/src/lib.rs`, and the page calls it from a timer: it
+answers the requests it can, runs a slice, and returns, so that the browser
+paints between calls. It answers from what the page already holds, so no
+request waits on a Promise. A console write goes to the output the page
+collects, an event comes from a queue the page fills, the journals are
+handed over before the world starts, and `%read-source` is always answered
+with a `file-error`, not found. A request it cannot answer yet, the next
+event or a timer not yet due, it leaves waiting, and when nothing can run
+until one is answered the world is idle and `run` returns at once. Chapter 94 tells that loop as phase 4 built it, on this
+chapter's protocol.
 
 ---
 

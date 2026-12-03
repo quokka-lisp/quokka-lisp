@@ -18,19 +18,29 @@ An **image** is that heap, written to a file.
 cargo run -p quokka -- build world.qi
 ```
 
+The first time we ran this, at the end of phase 1, it printed
+
 ```
 world.qi: 107144 bytes, 13347 words, sequence 1
 ```
 
-A hundred kilobytes is the entire system above the Rust line: the prelude, the
-compiler, every symbol either of them interned. And:
+A hundred kilobytes was then the entire system above the Rust line: the
+prelude, the compiler, every symbol either of them interned. That was the
+tier-0 world, with the prelude and the compiler interpreted into the heap;
+chapter 32 made it compiled. A world built the same way today also holds
+the whole library, everything of Common Lisp the prelude leaves out, and is
+nearly six megabytes: the one the browser loads,
+`crates/quokka-wasm/www/world.qi`, was 5,957,664 bytes on 4 December 2026.
+It is still one heap written to a file. And:
 
 ```bash
 cargo run -p quokka -- world.qi
 ```
 
 ```
-Loaded world.qi: 13347 words, sequence 1.
+Quokka 0.0.0 — phase 6 · Tables, fields and stores
+world.qi: 772600 words, sequence 1 · compiled · tier 1
+:save FILE saves this world · Ctrl-D leaves
 quokka> (reverse '(1 2 3))
 (3 2 1)
 ```
@@ -65,12 +75,13 @@ Garbage Collection Handbook* (2012), §11.
 Quokka's entire save is this:
 
 ```rust
-for word in header.iter().chain(words.iter()) {
+for word in header.into_iter().chain(body()) {
     bytes.extend_from_slice(&word.to_le_bytes());
 }
 ```
 
-and the entire load is that backwards.
+where `body()` is the few numbers described below under *The format*,
+followed by the heap's words; the entire load is that backwards.
 
 ## The rule that made it free
 
@@ -146,7 +157,8 @@ fall out of the same property, and none of them needed a line of code here.
 
 ## The format
 
-Little-endian `u64`s, all the way down.
+Little-endian `u64`s, all the way down. This is format 1, the layout as this
+chapter first wrote it:
 
 | word | what |
 | --- | --- |
@@ -157,15 +169,62 @@ Little-endian `u64`s, all the way down.
 | 4–21 | the *scalars*: 18 fields that are not in the heap's words |
 | 22… | the heap |
 
-The scalars are everything about the heap that is not one of its words: the
-root, the obarray (the list of every interned symbol), the evaluator's eight
-registers, the bytecode VM's program counter, stack pointer, frame pointer and
-mark pointer, the evaluator's mode, the `gensym` counter, and where the static
-area ends.
+The scalars were everything about the heap that is not one of its words: the
+sequence number (below), the root, the obarray (the list of every interned
+symbol), the evaluator's eight registers, the bytecode VM's program counter,
+stack pointer, frame pointer and mark pointer, the evaluator's mode, the
+`gensym` counter, and where the static area ends.
 
-That list *is* the resumable state. If you want to know what a Quokka
-computation consists of, it is those eighteen numbers plus the heap, and the
-honest way to say so is that the image format is the definition.
+That list *was* the resumable state. If you wanted to know what a Quokka
+computation consisted of, it was those eighteen numbers plus the heap, and
+the honest way to say so is that the image format is the definition.
+
+### The format today
+
+The definition has grown since, and the format is at version 14
+(`FORMAT_VERSION` in `crates/quokka-vm/src/image.rs`). The header is now
+this:
+
+| word | what |
+| --- | --- |
+| 0 | magic |
+| 1 | format version |
+| 2 | how many heap words follow |
+| 3 | checksum of everything after word 3 |
+| 4–25 | the scalars: 22 fields |
+| 26–27 | how many primitives and how many opcodes the image was built against |
+| 28… | the heap |
+
+Four scalars arrived after format 1, each appended at the end so that every
+earlier word kept its place and the byte offsets the image tests name stayed
+true. The `Request` register, where a computation leaves what it has asked
+the host for, came two days after format 1 was fixed (format 2, #35, chapter
+31). The running process came with processes (format 10, #34, chapter 90).
+The running process's bindings vector, and a count of how many special
+variables have been given a cell index, came with per-process value cells
+(format 12, #175, chapter 105). So there are eleven registers now, and the
+scalars are the sequence number, the root, the obarray, the eleven
+registers, the program counter, the stack, frame and mark pointers, the
+mode, the `gensym` counter, where the static area ends, and the cell count.
+The two words after them came with format 7 (#98, #99): an image whose code
+names a primitive or an opcode this machine does not have is refused on
+load, rather than run into an index out of range.
+
+Most of the other versions added no word to the header. They changed what an
+object in the heap looks like: constant strings packed eight characters to a
+word (format 3), a structure made an instance (format 5), a call frame that
+keeps its call (format 9), a process with a slot more (formats 11 and 13).
+`image.rs` lists each version with its reason. A reader for one layout would
+misread a heap of another, so `load` checks the version first and refuses
+any it was not built for.
+
+There is no reader for an older format, and there will not be one. A world
+moves to a new format **through its source** (#145): it writes out its
+definitions, whose text it keeps (chapter 84), and its data, and a fresh
+world of the new format reads them in. Readers in Rust for old formats
+would grow with every layout the heap has had. That path is decided and not
+yet built, so today a change of format loses a stored world, and the
+browser's start page says so (chapter 117).
 
 ### What is deliberately not saved
 
@@ -338,7 +397,9 @@ bootstrap, and prompts `boot>`.
 ## Status
 
 Built, and phase 1's gate is met: images save, reload, and resume
-mid-computation.
+mid-computation. The format has moved from version 1 to version 14 since,
+and *The format today* tells what changed and why; moving a stored world to
+a new format through its source (#145) is decided and not yet built.
 
 When this chapter was written, the world in that image was still
 *interpreted*: `prelude.lisp` had been interpreted into it, so `length` in

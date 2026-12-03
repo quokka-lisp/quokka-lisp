@@ -290,11 +290,27 @@ block, `return-from` inside a function simply did not work at all.
 So this is deferred, deliberately, and the decision is worth stating in full
 because "we will fix it in the compiler" hides two things.
 
-The first is that the compiler will not fix this. It will fix *compiled* code.
-The interpreter does not retire when the compiler arrives, because it runs the
-REPL, `eval`, macro expansion during compilation, and the bootstrap itself. So
-the real decision is not when the interpreter gets this, but whether it ever
-does. The answer is probably not, which is exactly what SBCL does.
+The first is that the compiler will not fix this, for either evaluator. The
+interpreter never got the fix, and today it hardly needs it. It lives in a
+crate of its own, `quokka-bootstrap`, and what it runs is the cold build,
+which interprets the prelude and the compiler so that the compiler can
+compile the first world. Otherwise it runs only the interpreted leg of the
+differential tests and the bootstrap REPL (`quokka bootstrap`). A form typed
+into a world, a call of `eval` and a macro's expander are all compiled code
+run by the bytecode machine. And the compiler does not remove the cost from
+compiled code either: `%compile-block` in
+`lisp/compiler/compile.lisp` cancels tail position inside a `block`, for the
+same reason, because the block's record has to outlive the call. Compiled,
+`blocked` still takes a frame a call, and `(blocked 1000000)` returns `DONE`
+only because a compiled frame is a few words on a stack that grows.
+
+When this chapter was written we saw it differently. We expected the
+interpreter to stay in use after the compiler arrived, running the REPL,
+`eval`, macro expansion during compilation and the bootstrap, so the real
+decision seemed to be whether the interpreter would ever get the fix, and we
+answered probably not, as in SBCL. That expectation was a premise nobody had
+checked. Chapter 24 found it and reversed it: the interpreter became the
+bootstrap evaluator only, and is cold once the first world is built.
 
 The second is that the nearer obstacle is not flow analysis at all. A sound
 interpreter-level fix is available: the block's marker can only escape through
