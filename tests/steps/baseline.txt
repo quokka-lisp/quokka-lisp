@@ -19,7 +19,7 @@ make-instance 641
 stored-accessor 145
 stored-slot-value 177
 stored-setf-accessor 943
-make-stored-instance 2681
+make-stored-instance 2804
 make-instance-10-slots 1055
 make-structure 26
 make-text-record 1558
@@ -28,7 +28,7 @@ class-of-structure 52
 typep-class 366
 typep-integer-range 923
 handler-case-quiet 4
-handler-case-caught 1828
+handler-case-caught 1843
 restart-case-quiet 119
 dolist-10 272
 mapcar-10 400

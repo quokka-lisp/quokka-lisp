@@ -49,7 +49,22 @@ and `double-float`, so `(integer 0 255)` and `(mod 256)` become bytes and,
 since Quokka has one float format, every float type becomes doubles. SBCL
 has more packed kinds than we do, and keeps `(unsigned-byte 4)` as itself
 where we give it bytes; an upgrade only has to be a supertype, so both
-answers are correct. The type algebra learned the two new element types,
+answers are correct.
+
+The integer types that `make-array` is given most, `(unsigned-byte N)`,
+`(signed-byte N)` and `(mod N)`, are answered at once by looking at N
+(`%integer-element-upgrade`): an `(unsigned-byte 1)` holds bits, anything
+up to `(unsigned-byte 8)` or `(mod 256)` bytes, and the rest, with every
+`signed-byte`, general elements. At first they went through the five
+questions like any other type, and each question of `subtypep` asked
+afresh costs tens of thousands of steps. Nobody noticed while `subtypep`
+kept every answer it had ever worked out, because some earlier test had
+always asked the same question. When we bounded that memo (#264, chapter
+104), ansi-test's PRINT.VECTOR.2, which makes a vector of each
+`(unsigned-byte 2)` to `(unsigned-byte 100)`, found its answers gone and
+took fifteen million steps where ten were allowed (#308).
+
+The type algebra learned the two new element types,
 and the sequence functions make their results the same kind as their
 argument, so `subseq` of a byte vector is a byte vector.
 

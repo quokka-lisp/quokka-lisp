@@ -292,6 +292,18 @@ questions left three thousand answers in it for good
 early broke the pipe from `printf`, which `pipefail` counted as a failure
 ([#307](https://github.com/quokka-lisp/quokka-lisp/issues/307)).
 
+`defclass` refuses to change a class's metaclass, as SBCL does, and forgets
+the slot functions' remembered plain layout when it redefines a class, so a
+metaclass given a watching superclass is seen at once; `shared-initialize`
+asks `slot-boundp-using-class` when a program's method is there; a standard
+class under a class of a program's metaclass asks `validate-superclass`
+([#266](https://github.com/quokka-lisp/quokka-lisp/issues/266)).
+
+`upgraded-array-element-type` answers `(unsigned-byte N)`, `(signed-byte N)`
+and `(mod N)` at once instead of asking `subtypep` five questions: with the
+memo bounded, ansi-test's PRINT.VECTOR.2 had come to fifteen million steps
+and timed out ([#308](https://github.com/quokka-lisp/quokka-lisp/issues/308)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

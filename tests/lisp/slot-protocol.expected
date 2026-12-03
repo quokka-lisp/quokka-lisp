@@ -14,3 +14,13 @@
 => :OK
 => 4
 => (4 4)
+=> :OK
+=> 1
+=> :OK
+=> :REFUSED
+=> STANDARD-CLASS
+=> :OK
+=> :REFUSED
+=> NIL
+=> :ACCEPTED
+=> :ACCEPTED

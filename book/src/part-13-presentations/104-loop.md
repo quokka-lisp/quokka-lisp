@@ -179,7 +179,12 @@ slots picked by a hash and each answer replaced when another needs its
 slot. We kept the hash table, which hashes in Rust, over that layout, which
 would hash in Lisp on every question, because a built world starts with an
 empty table and a `loop` expansion adds a handful of answers: emptying a
-table that size is rare, and costs only the questions asked again.
+table that size is rare, and costs only the questions asked again. That
+cost turned out to be larger than we thought for one kind of question.
+`make-array` asked five for an element type like `(unsigned-byte 37)`, and
+an ansi-test that had passed only because earlier tests left those answers
+in the table timed out; chapter 103 tells how it now answers them without
+asking (#308).
 
 ## What did it cost?
 

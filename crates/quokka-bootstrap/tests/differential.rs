@@ -427,7 +427,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3331 :REPLACED 2359)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3333 :REPLACED 2361)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -3091,6 +3091,38 @@ fn what_is_named_and_not_defined_is_warned_about() {
     assert_eq!(errors, "");
 }
 
+/// A metaclass redefined with a superclass that watches writes makes its
+/// classes' instances watched from then on, in the same form too (#266).
+/// The slot functions keep the wrapper of the last instance found plain,
+/// and a redefinition that changes what is plain must forget it, or the
+/// write after it skips the protocol. SBCL differs here: it settles a
+/// class's slot functions when the class is finalized, and runs none of
+/// these writes through the new method, not even for a new instance of a
+/// redefined class (measured); AMOP's rule, that the methods applicable to
+/// the class's class apply, is what we follow, so this is a Rust test and
+/// not in `tests/lisp/slot-protocol.lisp`.
+#[test]
+fn a_redefined_metaclass_is_seen_at_once() {
+    let out = run_compiled(
+        "(use-package :quokka-mop) \
+         (defclass write-watching-class (standard-class) ()) \
+         (defvar *watched* nil) \
+         (defmethod (setf slot-value-using-class) :before \
+             (new (class write-watching-class) object slot) \
+           (push new *watched*)) \
+         (defclass quiet-class (standard-class) ()) \
+         (defmethod validate-superclass ((class quiet-class) (super standard-class)) t) \
+         (defclass quiet () ((v :initform 0 :accessor quiet-v)) (:metaclass quiet-class)) \
+         (let ((q (make-instance 'quiet))) \
+           (setf (quiet-v q) 1) \
+           (defclass quiet-class (write-watching-class) ()) \
+           (setf (quiet-v q) 2) \
+           (setf (slot-value q 'v) 3) \
+           (reverse *watched*))",
+    );
+    assert!(out.ends_with("=> (2 3)\n"), "{out}");
+}
+
 /// `subtypep`'s memo of standard specifiers has a bound (#264): a program
 /// asking about `(integer 0 i)` for three thousand values of `i` grew it by
 /// three thousand entries, kept for good and saved with every snapshot.
@@ -3107,6 +3139,45 @@ fn the_subtypep_memo_is_bounded() {
                  (multiple-value-list (subtypep '(integer 0 25) 'fixnum))))",
     );
     assert_eq!(out, "=> (T (T T) (NIL T) (T T))\n");
+}
+
+/// `make-array` upgrades `(unsigned-byte N)`, `(signed-byte N)` and
+/// `(mod N)` without asking `subtypep`. Asking it was five questions an
+/// element type, each worked out afresh once the memo was emptied (#264):
+/// ansi-test's PRINT.VECTOR.2, a vector of each `(unsigned-byte 2)` to
+/// `(unsigned-byte 100)`, came to fifteen million steps in a fresh world
+/// and stopped passing when the memo stopped staying warm (#308). The
+/// answers are the algebra's.
+#[test]
+fn integer_element_types_upgrade_at_once() {
+    let out = run_compiled(
+        "(with-standard-io-syntax \
+           (loop for i from 2 to 100 \
+                 for a = (make-array '(0) :element-type `(unsigned-byte ,i)) \
+                 for s = (write-to-string a :readably nil :array t :pretty nil) \
+                 unless (string= s \"#()\") collect (list i s))) \
+         (mapcar #'upgraded-array-element-type \
+                 '((unsigned-byte 1) (unsigned-byte 2) (unsigned-byte 8) (unsigned-byte 9) \
+                   (unsigned-byte *) (signed-byte 1) (signed-byte 8) (signed-byte *) \
+                   (mod 1) (mod 2) (mod 3) (mod 256) (mod 257))) \
+         (loop for i in '(1 2 3 4 8 9 255 256 257 1000) \
+               always (equal (upgraded-array-element-type (list 'mod i)) \
+                             (upgraded-array-element-type (list 'integer 0 (- i 1))))) \
+         (loop for i in '(1 2 3 7 8 9 16 20) \
+               always (and (equal (upgraded-array-element-type (list 'unsigned-byte i)) \
+                                  (upgraded-array-element-type (list 'integer 0 (- (expt 2 i) 1)))) \
+                           (equal (upgraded-array-element-type (list 'signed-byte i)) \
+                                  (upgraded-array-element-type \
+                                   (list 'integer (- (expt 2 (- i 1))) (- (expt 2 (- i 1)) 1))))))",
+    );
+    assert_eq!(
+        out,
+        "=> NIL\n\
+         => (BIT (UNSIGNED-BYTE 8) (UNSIGNED-BYTE 8) T T T T T BIT BIT (UNSIGNED-BYTE 8) \
+         (UNSIGNED-BYTE 8) T)\n\
+         => T\n\
+         => T\n"
+    );
 }
 
 /// A variable declared special where it is read is not undefined, and a

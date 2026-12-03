@@ -58,7 +58,32 @@ whose writes are plain gets one; the accessor that reads by place is made
 for a class whose reads are plain, and the one that writes by place for a
 class whose writes are; and `shared-initialize` writes through the protocol
 for a class that is not plain, as AMOP's does, so a store sees the slots a
-new card is given.
+new card is given. It also asks `slot-boundp-using-class` whether a slot is
+still unbound and needs its initform, when that function has a method of
+the program's for the class. At first it looked at the slot vector for
+that, which a metaclass that keeps its slots elsewhere could not answer;
+the review after phase 5 found it (#266), and SBCL asks the protocol. We
+ask only when the boundp bit of the class's mask says a program's method
+is there, because a store watches writes and leaves boundness to the
+system: asking every time a stored card is made cost 270 steps of the
+2,700 its making took, and looking at the mask costs 120.
+
+The variable that remembers the last plain layout is compared before
+anything else, so whatever can make a plain class stop being plain must
+forget it. A method on one of the four functions is the obvious way, and
+adding one forgets it. The review found two more. A `defclass` could give
+an existing class another metaclass, and the class's instances went on
+being written as plain ones, past a store that should have journalled the
+write. And a metaclass redefined with a new superclass brings that
+superclass's methods to every class of the metaclass. Now `defclass`
+refuses to change a class's metaclass, as SBCL does, and forgets the
+remembered layouts whenever it redefines a class. SBCL itself does not see
+the second case: it settles a class's slot functions when the class is
+finalized, and a write after its metaclass gains a watching superclass runs
+no method, even on a new instance. We follow AMOP's rule that the methods
+for the class's class apply, so the test for it is a Rust test,
+`a_redefined_metaclass_is_seen_at_once`, outside the files compared with
+SBCL.
 
 We first kept one answer for all four functions. It was simpler, and it
 made every read of a stored card go through the protocol, and through a
@@ -80,7 +105,11 @@ default says yes to a superclass of the same metaclass, so `(defclass card ()
 () (:metaclass stored-class))`, whose superclass `standard-object` is a
 standard class, is refused until the metaclass's author says that standard
 classes are fine. SBCL refuses it in the same way, and the stores library
-says so for its users.
+says so for its users. The question is asked the other way round as well: a
+standard class whose superclass is of a program's metaclass, `(defclass
+plain (card) ())`, asks `validate-superclass` too, and is refused unless a
+method allows it. Until #266 our `defclass` checked only that the
+superclass's metaclass was made from `standard-class`, and accepted it.
 
 The differential file `slot-protocol.lisp` defines a metaclass that counts
 reads and records writes, and compares every result with SBCL's, the

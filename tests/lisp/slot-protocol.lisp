@@ -35,3 +35,32 @@
 (progn (defvar *p* (make-instance 'plain-spot :x 3)) :ok)
 (setf (plain-x *p*) 4)
 (list (plain-x *p*) (length *writes*))
+
+;; A class keeps its metaclass; shared-initialize asks
+;; slot-boundp-using-class whether a slot needs its initform; a standard
+;; class under a class of a program's metaclass is refused unless a
+;; validate-superclass method allows it (#266).
+(progn
+  (defclass bound-asking-class (standard-class) ())
+  (defmethod validate-superclass ((class bound-asking-class) (super standard-class)) t)
+  (defvar *bound-asks* 0)
+  (defmethod slot-boundp-using-class ((class bound-asking-class) object slot)
+    (incf *bound-asks*)
+    (call-next-method))
+  (defclass asked () ((a :initform 1) (b :initarg :b)) (:metaclass bound-asking-class))
+  :ok)
+(progn (setq *bound-asks* 0) (make-instance 'asked :b 2) *bound-asks*)
+(progn (defclass kept () ()) :ok)
+(handler-case (progn (defclass kept () () (:metaclass bound-asking-class)) :changed)
+  (error () :refused))
+(class-name (class-of (find-class 'kept)))
+(progn (defclass under-asking () () (:metaclass bound-asking-class)) :ok)
+(handler-case (progn (defclass standard-under (under-asking) ()) :accepted)
+  (error () :refused))
+(find-class 'standard-under nil)
+(progn (defclass asking-under (under-asking) () (:metaclass bound-asking-class)) :accepted)
+(progn
+  (defmethod validate-superclass ((class standard-class) (super bound-asking-class)) t)
+  (defclass standard-under-2 (under-asking) ())
+  :accepted)
+

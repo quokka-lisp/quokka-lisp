@@ -750,6 +750,14 @@
                                 (not (eq (%metaclass-kind (class-of found))
                                          (%metaclass-kind metaclass))))
                        (error "defclass cannot redefine a class of this kind" name))
+                     ;; Nor is a class given another metaclass (#266), as
+                     ;; SBCL refuses: its instances' wrappers, the plain
+                     ;; slot functions' memory of them and every method
+                     ;; chosen by its class were made for the old one.
+                     (when (and found
+                                (not (eq (class-of found) (find-class 'forward-referenced-class)))
+                                (not (eq (class-of found) metaclass)))
+                       (error "defclass cannot change a class's metaclass" name))
                      found))
          (class (progn
                   ;; A condition's parents must be defined already: SBCL
@@ -789,10 +797,14 @@
       ;; is `t` (`conditions.lisp`). A class of a program's metaclass asks
       ;; `validate-superclass`, AMOP's generic function, which the program
       ;; specialises to allow what the standard rule does not (#152).
-      (unless (if (%system-metaclass-p metaclass)
-                  (or (%valid-superclass-p metaclass super)
-                      (and (eq name 'condition) (eq super (find-class t))))
-                  (validate-superclass class super))
+      ;; A superclass of a program's metaclass is asked about too, even
+      ;; under a standard class (#266): AMOP's default refuses it, and the
+      ;; program may allow it with a method, as in SBCL.
+      (unless (cond ((and (eq name 'condition) (eq super (find-class t))) t)
+                    ((and (%system-metaclass-p metaclass)
+                          (not (%program-metaclass-p (class-of super))))
+                     (%valid-superclass-p metaclass super))
+                    (t (validate-superclass class super)))
         (error "this class cannot be a superclass of a standard class" (%class-name super))))
     (%set-instance-wrapper class (%class-wrapper metaclass))
     (%set-class-name class name)
@@ -823,6 +835,13 @@
            ;; epoch above, between the two, may have worked something out
            ;; from the old precedence list and kept it with that epoch.
            (%invalidate-dispatch)
+           ;; A redefined class may be a metaclass whose new superclasses
+           ;; bring methods of the slot protocol (#266), and the slot
+           ;; functions compare the last plain wrapper before any epoch.
+           ;; After the epoch, as `%note-slot-protocol` does it.
+           (when existing
+             (setq %plain-wrapper nil
+                   %plain-reader-wrapper nil))
            (setq done t))
       (unless done
         (if existing
@@ -857,6 +876,14 @@
   (or (eq metaclass (find-class 'standard-class))
       (eq metaclass (find-class 'funcallable-standard-class))
       (eq metaclass (find-class 'condition-class))))
+
+;;; Is METACLASS one a program made, from `standard-class` or
+;;; `funcallable-standard-class`? Its classes may be superclasses only where
+;;; `validate-superclass` says so (#266).
+(defun %program-metaclass-p (metaclass)
+  (and (%standard-metaclass-p metaclass)
+       (not (%system-metaclass-p metaclass))
+       (not (eq metaclass (find-class 'forward-referenced-class)))))
 
 ;;; What kind of class METACLASS makes: `:standard` for the classes
 ;;; `defclass` makes, `:condition` for `define-condition`'s, nil for the
@@ -1188,7 +1215,11 @@
 ;;; from its initform. What the standard method of `shared-initialize` does.
 (defun %shared-initialize (instance slot-names &rest initargs)
   (let* ((class (class-of instance))
-         (plain (%plain-slot-class-p class)))
+         (plain (%plain-slot-class-p class))
+         ;; Only the boundp bit matters to the question below: a stored
+         ;; class watches writes and leaves boundness to the system.
+         (plain-boundp
+          (or plain (eq (%fixnum-logand (%slot-dispatch-of class (class-of class)) 4) 0))))
     (dolist (slot (%class-slots class) instance)
       (let* ((name (%slot-definition-name slot))
              (found (%initarg-for (%slot-definition-initargs slot) initargs))
@@ -1198,9 +1229,15 @@
         (cond (found (if plain
                          (%set-slot-value-using-slot instance slot value)
                          (setf (slot-value-using-class class instance slot) value)))
+              ;; Whether the slot is unbound is asked of the protocol too
+              ;; (#266), as AMOP's `shared-initialize` asks
+              ;; `slot-boundp-using-class`, when that function has a
+              ;; method of the program's for the class.
               ((and (or (eq slot-names t) (member name slot-names))
                     (%slot-definition-initfunction slot)
-                    (eq (%slot-value-using-slot instance slot) %slot-unbound-marker))
+                    (if plain-boundp
+                        (eq (%slot-value-using-slot instance slot) %slot-unbound-marker)
+                        (not (slot-boundp-using-class class instance slot))))
                (let ((value (funcall (%slot-definition-initfunction slot))))
                  (if plain
                      (%set-slot-value-using-slot instance slot value)

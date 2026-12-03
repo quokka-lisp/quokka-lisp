@@ -713,12 +713,31 @@
         ((null type) nil)
         ((equal type %octet) %octet)
         ((eq type 'double-float) 'double-float)
+        ((%integer-element-upgrade type))
         ((subtypep type nil) nil)
         ((subtypep type 'bit) 'bit)
         ((subtypep type 'character) 'character)
         ((subtypep type %octet) %octet)
         ((subtypep type 'double-float) 'double-float)
         (t t)))
+
+;;; The upgrade of `(unsigned-byte N)`, `(signed-byte N)` or `(mod N)` for
+;;; a positive fixnum N, or nil for any other specifier (none of these is
+;;; empty, so nil is never their answer). They are the compound element
+;;; types `make-array` is given most, and the algebra would ask `subtypep`
+;;; up to five questions for each, every one worked out afresh once its
+;;; memo has been emptied (#264): ansi-test's PRINT.VECTOR.2, a vector of
+;;; each `(unsigned-byte 2)` to `(unsigned-byte 100)`, came to fifteen
+;;; million steps in a fresh world (#308). The answers are the algebra's.
+(defun %integer-element-upgrade (type)
+  (let ((n (and (consp type) (consp (cdr type)) (null (cddr type)) (cadr type))))
+    (if (and (%fixnump n) (> n 0))
+        (let ((head (car type)))
+          (cond ((eq head 'unsigned-byte) (cond ((eq n 1) 'bit) ((<= n 8) %octet) (t t)))
+                ((eq head 'mod) (cond ((<= n 2) 'bit) ((<= n 256) %octet) (t t)))
+                ((eq head 'signed-byte) t)
+                (t nil)))
+        nil)))
 
 ;;; `make-array` and its relatives specialise by this, so an element type
 ;;; named through `deftype` or as `(member #\a #\b)` upgrades the way

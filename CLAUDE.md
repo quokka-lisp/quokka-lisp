@@ -40,7 +40,7 @@ winding down), #265 (a background debugger says one line before it waits),
   told inside it.
 
 Two numbers that are asserted in tests and change with the library: a warm
-rebuild reports `(:FORMS 3331 :REPLACED 2359)` (`differential.rs`), and the
+rebuild reports `(:FORMS 3333 :REPLACED 2361)` (`differential.rs`), and the
 image format is 14.
 
 **Where the history is.** This file holds what is standing. How each step
@@ -277,7 +277,8 @@ find out why** (dumps in `target/fixpoint/`).
   lock.
 - The slot functions compare the instance's wrapper with `%plain-wrapper`
   (and the readers with `%plain-reader-wrapper`) before asking the slot
-  protocol; `%note-slot-protocol` forgets both. Plainness is a mask of the
+  protocol; `%note-slot-protocol` forgets both, and so does `ensure-class`
+  when it redefines a class (#266). Plainness is a mask of the
   four protocol functions (1 read, 2 write, 4 boundp, 8 makunbound, #227).
 - **A write CLOS makes while it brings an obsolete instance up to date is
   the system's**: `%updating-instance` is the instance, and a metaclass
