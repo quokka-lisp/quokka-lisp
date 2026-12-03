@@ -45,8 +45,9 @@ denominator would be 1. So `(/ 4 2)` is the integer 2, not a ratio with
 denominator 1.
 
 All of that is one function in `lisp/library/ratios.lisp`, and nothing
-makes a ratio except through it:
+makes a ratio except through it. This is `%ratio` as this step wrote it:
 
+<!-- historical -->
 ```lisp
 (defun %ratio (n d)
   (if (eql d 0) (error 'division-by-zero "division by zero" n))
@@ -56,6 +57,13 @@ makes a ratio except through it:
       (if (minusp d) (setq n (- n) d (- d)))
       (if (eql d 1) n (%make-ratio n d)))))
 ```
+
+Those lines are still in the file, as the second branch of today's
+`%ratio`. The first branch, added when phase 5 measured where the Tower of
+Hanoi's time went (chapter 114), takes the usual case of two fixnums with
+Euclid's algorithm and the fixnum quotient directly, because `gcd` and
+`truncate` are general functions that parse their arguments on every
+call; the arithmetic is the same, and so is the answer.
 
 Because the form is unique, two ratios are equal exactly when their
 numerators and denominators are, and `eql` can compare them part by part.

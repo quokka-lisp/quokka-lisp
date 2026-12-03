@@ -157,11 +157,15 @@ The library's `setf` asks that function first, and only sends a place it does
 not know through the five values:
 
 ```lisp
-(defun %setf-pair (place value)
+(defun %setf-pair (place value environment)
   (or (%setf-known-place place value)
-      (multiple-value-bind (vars vals stores writer) (get-setf-expansion place)
+      (multiple-value-bind (vars vals stores writer) (get-setf-expansion place environment)
         ...)))
 ```
+
+The `environment` it passes on is the lexical environment of the `setf`,
+which the last section of this chapter explains; this step's `%setf-pair`
+had no such argument, and it arrived with the next step (chapter 44).
 
 And `get-setf-expansion` builds the five values for a known place from the
 same function, by asking it to write into temporaries:

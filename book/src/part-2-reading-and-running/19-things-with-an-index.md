@@ -104,8 +104,12 @@ other raw codes on the far side of the line above. Nothing above the primitive
 table can tell, and that is the point, because the difference is the
 collector's business and not the program's.
 
-In Rust that is one function answering "how long, and are the slots raw?":
+In Rust that was one function answering "how long, and are the slots raw?".
+This is its signature as that step wrote it; the function is gone, and since
+[Arrays, all of them](../part-6-self-hosting/55-arrays.md) the same questions
+are answered by `length` and `storage` in `array.rs`:
 
+<!-- historical -->
 ```rust
 fn sequence_shape<'h>(mc: &Mutation<'h>, v: Value<'h>, name: &'static str)
     -> Result<(usize, bool), EvalError>
@@ -119,21 +123,24 @@ Seven primitives went in: `%make-vector`, `vector`, `aref`, `%set-aref`,
 `%sequence-length`, `vectorp`, `stringp`. Everything else is prelude:
 
 ```lisp
-(defun make-array (size &key (initial-element nil))
-  (%make-vector size initial-element))
-
-(defun elt (sequence index)
-  (if (listp sequence) (nth index sequence) (aref sequence index)))
-
 (defun length (sequence)
   (cond ((null sequence) 0)
         ((consp sequence) ...walk it...)
         (t (%sequence-length sequence))))
+...
+(defun elt (sequence index)
+  (if (listp sequence) (nth index sequence) (aref sequence index)))
+...
+(defun make-array (size &key (initial-element nil))
+  (%make-vector size initial-element))
 ```
 
 `make-array` is the first thing in the system to use a `&key` parameter with a
 default, so the machinery from chapter 18 earns its place in the first library
-function that wanted it. That is usually how it goes: a feature looks
+function that wanted it. These are still the prelude's, which the compiler
+uses while the world is built. The library replaces `elt` and `make-array`
+with fuller ones once it loads (`sequences.lisp`, and `arrays.lisp`, whose
+story is [Arrays, all of them](../part-6-self-hosting/55-arrays.md)). That is usually how it goes: a feature looks
 speculative until the next thing you write needs it.
 
 Note what `length` became. It was list-only, with a comment saying it would be

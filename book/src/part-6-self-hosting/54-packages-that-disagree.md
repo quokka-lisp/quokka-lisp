@@ -210,6 +210,7 @@ Most Lisp books begin with a few functions you write yourself: your own
 books write them, the first one ended the world. This is what the review
 after phase 5 found (#253):
 
+<!-- example -->
 ```lisp
 (defun length (l) (if (null l) 0 (+ 1 (length (cdr l)))))
 (+ 1 1)   ; a type-error: CDR wants a list
@@ -222,7 +223,11 @@ wrote, which takes only lists. Every later form failed, including the form
 that would have put the old `length` back, so the world could not be
 mended from inside. In the browser it was worse: the listener journals
 every form it finishes (chapter 117), and a reload replayed the
-definition.
+definition. The `defun` above is a person's own `length`, the simple
+version a beginner's book writes, and not the system's, which is in
+`lisp/prelude.lisp` and takes any sequence. Typed into a world
+today, it is refused, as the rest of this section tells, and `(+ 1 1)`
+after it is 2.
 
 SBCL refuses the same form. Each of its packages can be *locked*, and the
 standard ones are; defining, or even binding, a symbol that belongs to a

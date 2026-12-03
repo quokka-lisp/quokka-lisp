@@ -388,8 +388,12 @@ two slots, `:main` for its list of cards and `:detail` for the card being
 edited, which says *Nothing open* until there is one.
 
 The window manager is Lisp, by rule 1, and knows a viewer only through a
-small protocol, again in proposed names from the design:
+small protocol, again in proposed names from the design. This is the
+protocol as the design wrote it that day, with its note on each. All six
+generic functions exist today with these lambda lists, in
+`lisp/library/ui-viewers.lisp`, without the notes beside them:
 
+<!-- example -->
 ```lisp
 (defgeneric viewer-title (viewer))                 ; shown in its title bar
 (defgeneric display-viewer (viewer stream))        ; draw the contents as output records

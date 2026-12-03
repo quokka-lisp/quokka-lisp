@@ -105,13 +105,19 @@ Rust follows a header to its storage, through any chain of displacements:
 pub fn storage<'h>(mc: &Mutation<'h>, v: Value<'h>) -> Option<Storage<'h>> {
     let (mut v, mut start) = (v, 0);
     for _ in 0..MAX_CHAIN {
-        if let Some((kind, _)) = simple(mc, v) {
-            return Some(Storage { simple: v, start, kind });
+        if let Some((kind, len)) = simple(mc, v) {
+            return Some(Storage {
+                simple: v,
+                start,
+                kind,
+                len,
+            });
         }
         if !is_header(mc, v) {
             return None;
         }
-        start += mc.slot(v, OFFSET).as_fixnum().unwrap_or(0) as usize;
+        let offset = mc.slot(v, OFFSET).as_fixnum().filter(|&o| o >= 0)?;
+        start = start.checked_add(offset as usize)?;
         v = mc.slot(v, DATA);
     }
     None
@@ -119,7 +125,14 @@ pub fn storage<'h>(mc: &Mutation<'h>, v: Value<'h>) -> Option<Storage<'h>> {
 ```
 
 The chain has a bound because `adjust-array` can make a cycle, and a
-primitive must stay short (rule 9). `aref` now takes any number of
+primitive must stay short (rule 9). A header's slots are Lisp's to write,
+so Rust trusts none of them: an offset that is not a fixnum of zero or
+more, or that would overflow when added up, ends the walk with `None`, the
+answer for something that is not an array, since no input may panic the
+machine (rule 10). The storage keeps the simple array's real length,
+`len`, so that an index can be checked against what is really there as
+well as against the header's dimensions; an array displaced onto one that
+`adjust-array` has since made smaller would otherwise point past its end. `aref` now takes any number of
 subscripts, checks each against its dimension and computes the row-major
 index; `length` answers a fill pointer when there is one; `vectorp` and
 `stringp` look through a header too. `vectorp` also became true of strings

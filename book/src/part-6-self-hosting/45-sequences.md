@@ -41,10 +41,12 @@ them are precise:
 `eql` exists because of **boxing**. A number too large for one word (a
 bignum), or a float, has to live in the heap as an object of its own, so two
 equal numbers can be two different objects that `eq` calls different. `eql`
-compares such numbers by value. Quokka has no boxed numbers yet: every
-integer is a fixnum held inside the word, and so is every character. On
-everything Quokka can make, `eql` and `eq` give the same answer:
+compares such numbers by value. When this step was written, Quokka had no
+boxed numbers: every integer was a fixnum held inside the word, and so was
+every character. On everything Quokka could then make, `eql` and `eq` gave
+the same answer, so this step defined `eql` as `eq`:
 
+<!-- historical -->
 ```lisp
 (defun eql (a b) (eq a b))
 ```
@@ -52,8 +54,26 @@ everything Quokka can make, `eql` and `eq` give the same answer:
 We were tempted to wait for bignums before defining `eql` at all. But `eql`
 is the default test of almost every function in this step (decision 2), and
 writing them all with `eq` would have meant finding each one again in step
-L. Defined now, `eql` is one function that step L changes, and everything
-built on it becomes right at the same time.
+L. Defined then, `eql` was one function that step L would change, and
+everything built on it would become right at the same time.
+
+That is how it went. Bignums (chapter 47), floats (chapter 48) and ratios
+(chapter 70) each live in the heap, and each added a case to `eql`, which
+is now this, in `lisp/library/lists.lisp`:
+
+```lisp
+(defun eql (a b)
+  (or (eq a b)
+      (and (%bignump a) (%bignump b) (eq (%integer-compare a b) 0))
+      (%double-eql a b)
+      (and (%ratiop a) (%ratiop b)
+           (eql (%ratio-numerator a) (%ratio-numerator b))
+           (eql (%ratio-denominator a) (%ratio-denominator b)))))
+```
+
+The first test is still `eq`, so an object compared with itself, or a
+fixnum, character or symbol compared with an equal one, is answered at
+once, as it was.
 
 ## How is a loop built?
 
@@ -63,14 +83,18 @@ within (both in chapter 14). Here is `dolist`:
 
 ```lisp
 (defmacro dolist ((var list-form &optional result) &body body)
-  (let ((tail (gensym "TAIL")) (top (gensym "TOP")) (end (gensym "END")))
+  (let ((tail (gensym "TAIL"))
+        (top (gensym "TOP"))
+        (end (gensym "END")))
     `(block nil
-       (let ((,tail ,list-form) (,var nil))
+       (let ((,tail ,list-form)
+             (,var nil))
+         ,@(%body-declarations body)
          (tagbody
           ,top
             (if (endp ,tail) (go ,end))
             (setq ,var (car ,tail))
-            ,@body
+            ,@(%body-forms body)
             (setq ,tail (cdr ,tail))
             (go ,top)
           ,end)
@@ -83,7 +107,12 @@ Three of its details come straight from the standard. The `block nil` is why
 every iteration macro opens a block named `nil`. The body is spliced into the
 `tagbody` rather than wrapped in a `progn`, because CL says the body of
 `dolist` *is* an implicit tagbody, which may contain tags of its own; the
-differential file has a loop that skips an element with `(go skip)`. And the
+differential file has a loop that skips an element with `(go skip)`. Only
+the body's leading declarations stay out of the `tagbody`:
+`%body-declarations` puts them on the `let`, where the compiler reads them,
+and `%body-forms` is the rest. As this step wrote it, the whole body went
+into the `tagbody`, declarations too, and a `special` declaration there was
+lost; chapter 54 tells how that was found and moved. And the
 variable is bound once and assigned on each pass, rather than bound afresh
 each time. The standard allows either, the difference only shows when a
 closure captures the variable, and the tests do not depend on it.
@@ -114,14 +143,20 @@ and its `let*` replaces the marker with the default. A `lambda` rewrites its
 own parameter list a second time, and that second rewrite turns the marker
 into `nil` before the first `let*` ever sees it, so the default `4` was lost.
 
-So we gave the compiler a five-line form, `%destructuring-lambda`, which
+So we gave the compiler a small form, `%destructuring-lambda`, which
 compiles the rewrite's output directly, the way `defmacro` does. The
 library's macro is then one line:
 
 ```lisp
 (defmacro destructuring-bind (lambda-list expression &body body)
-  `(apply (%destructuring-lambda ,lambda-list ,@body) ,expression))
+  `(funcall (%destructuring-lambda ,lambda-list ,@body) ,expression))
 ```
+
+The function takes the whole list as its one argument and takes it apart
+itself. This step's version spread the list out with `apply` instead, as
+the arguments of a call, and that failed for a dotted list such as `'(1 .
+2)`, which is no list of arguments; chapter 64 changed it when macros were
+given their whole form.
 
 ## Fixing a bug the new macros made urgent
 
@@ -160,7 +195,8 @@ with `eq` and took no keywords; the library's takes `:key`, `:test` and
 `:test-not` and defaults to `eql`. The compiler calls `member` while it
 compiles, and a call is looked up by name each time it runs, so after a warm
 rebuild (chapter 41) the compiler runs the library's `member`. Its compiled
-code does not change, and neither do its answers, since `eql` is `eq`. The
+code does not change, and neither do its answers, since on the symbols and
+small integers the compiler looks for, `eql` answers as `eq` does. The
 fixpoint, our check that the compiler compiles itself into exactly the same
 code generation after generation (chapter 42), confirms this on every run.
 
@@ -278,10 +314,29 @@ first:
 ```lisp
 (defun %string-compare (a b start1 end1 start2 end2 key)
   ...
-  (values i (cond ((and (>= i e1) (>= j e2)) :equal)
-                  ((>= i e1) :less)
-                  (t :greater))))
+        (do ((i s1 (+ i 1))
+             (j s2 (+ j 1)))
+            (nil)
+          (cond ((not (< i e1)) (return (values i (if (< j e2) :less :equal))))
+                ((not (< j e2)) (return (values i :greater))))
+          (let ((x (aref a i))
+                (y (aref b j)))
+            (if (not (eq x y))
+                (let ((x (funcall key x))
+                      (y (funcall key y)))
+                  (cond ((< x y) (return (values i :less)))
+                        ((> x y) (return (values i :greater))))))))))))
 ```
+
+`KEY` is the function that turns a character into the number compared,
+its code, or the code of its lower-case form when case is ignored. Two
+characters that are `eq` are equal whatever the key says, so the key is
+called only where they differ. The part cut from the top of the block came
+with phase 2's last step: for two simple strings, which is nearly every
+call, the walk is done by a primitive, `%string-mismatch`, and the loop
+above is left for the rest, a string with a fill pointer and the like.
+Chapter 71 tells why sorting a few thousand names made that worth a
+primitive. As this step wrote it, the walk was the whole function.
 
 Each comparison is then one line, generated by a small macro, which answers
 when the order is one it accepts. The answer is not just `t`:

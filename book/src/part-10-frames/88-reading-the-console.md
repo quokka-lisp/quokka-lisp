@@ -17,15 +17,32 @@
 Chapter 40 built the read-eval-print loop in Lisp, and chose to have the
 host drive it. The terminal host reads lines until it has a whole form, and
 hands the text to the world, which reads it, evaluates it, and returns what
-it printed:
+it printed. This is the start of it today, in `lisp/library/eval.lisp`:
 
 ```lisp
 (defun %host-step (ignored)
-  (let ((%aborted-condition nil))
+  (if (null %host-input)
+      ...
+      (list :eof)
+      (%host-step-reading)))
+
+(defun %host-step-reading ()
+  (%repair-syntax)
+  (let ((%aborted-condition nil)
+        (start (%stream-position %host-input))
+        (reading t))
     (restart-case
-        (let* ((start (%stream-position %host-input))
-               (form (read %host-input nil %end-of-input))
+        ...
+        (let* ((%host-abort-restart (find-restart 'abort))
+               (form (read %host-input nil %end-of-input)))
 ```
+
+When this chapter was written it was one function, which began with the
+`let` and the `read`. The rest came with later repairs: a read that failed
+without taking a character gives the input up, and the next `%host-step`
+then tells the host the input has ended (#180), and the `abort` restart is told to the
+host loop before anything is read, so that a reader's error is reported like
+any other (#182).
 
 `%host-input` is a string stream over what the host handed in. The world
 never waits for a person; when it has finished with the text, it returns.
@@ -80,17 +97,25 @@ file:
 
 ```lisp
 (defun %next-char (stream)
-  (let ((at (%string-input-stream-position stream)))
-    (if (< at (%string-input-stream-end stream))
-        (progn (setf (%string-input-stream-position stream) (+ at 1))
-               (aref (%string-input-stream-string stream) at))
-        (if (%refill-console stream) (%next-char stream) nil))))
+  (if (%string-input-stream-p stream)
+      (let ((at (%string-input-stream-position stream)))
+        (if (< at (%string-input-stream-end stream))
+            (progn (setf (%string-input-stream-position stream) (+ at 1))
+                   (aref (%string-input-stream-string stream) at))
+            (if (%refill-console stream) (%next-char stream) nil)))
+      (let ((char (stream-read-char stream)))
+        (if (eq char :eof) nil char))))
 ```
 
 `%refill-console` does nothing unless the stream is the console; for the
 console it asks the host for a line and makes it the stream's string. The
 path a character takes when there is one is the same as before, so reading
-a file costs what it did. `*standard-input*` is now the console. The
+a file costs what it did. The test at the top, and the branch for any other
+stream, which asks it with `stream-read-char`, came later, with the streams a
+program defines for itself
+([Streams a program defines](../part-12-display/95-streams-a-program-defines.md));
+when this chapter was written every input stream was a string stream, and
+the function was the inner `let`. `*standard-input*` is now the console. The
 standard streams that Common Lisp makes two-way, `*terminal-io*`,
 `*debug-io*` and `*query-io*`, were Quokka's console output stream, and
 reading from that stream now reads the console. That also mended
@@ -113,16 +138,25 @@ would have run the budget out and lost the session.
 The budget stands for an interrupt nobody can press yet, and a person
 typing a line is where one piece of work ends and the next begins. So the
 machine's driver now renews the budget when the host answers a console read
-with a line:
+with a line. It does that in `answer`, in `vm.rs`, the function that answers
+whichever request is due next:
 
 ```rust
-                if let Some(crate::host::Request::ReadConsole(prompt)) = crate::host::pending(heap) {
-                    let line = host.read_line(&prompt);
-                    if line.is_some() {
-                        spent = 0;
-                    }
-                    crate::host::complete_line(heap, line);
-                } else if !crate::host::serve(heap, host) {
+fn answer(heap: &mut crate::heap::Heap, host: &mut dyn crate::host::Host, spent: &mut u64) -> bool {
+    let now = host.now();
+    if let Some((at, request)) = crate::host::next_due(heap, now) {
+        if let crate::host::Request::ReadConsole(prompt) = &request {
+            let mains = crate::host::is_mains(heap, at);
+            let line = host.read_line(prompt);
+            if line.is_some() && mains {
+                *spent = 0;
+            }
+            return crate::host::reply_in_order(heap, at, Ok(line));
+        }
+        return crate::host::serve_request(heap, host, at, request);
+    }
+    ...
+}
 ```
 
 Our first version renewed it for the end of the input too, and the first
@@ -130,6 +164,12 @@ test of the debugger never finished. A mistake in the debugger made it read
 the end of the input over and over, each read renewed the budget, and the
 budget was the only thing that could have stopped it. Only a line renews it
 now.
+
+The `mains` test came with processes (chapter 90), when more than one
+process could be waiting for the console. Only a line typed for the main
+process renews the budget: a background thread that reads lines must not
+keep a runaway form alive. As this chapter first wrote it the code sat in
+the driver's loop and asked `pending` for the one request there could be.
 
 ## What did it cost?
 
@@ -142,8 +182,13 @@ like a session at a terminal.
 
 ## What is still missing?
 
-The browser page answers every console read with the end of the input. Its
-input box hands whole forms to the host loop, and making it answer a
-program's reads as well belongs with the listener of phase 4. Streams are
-still the few kinds of struct chapters 38 and 39 began with; general streams, which
-a program can define for itself, are tier 2.
+The browser host has no console of the terminal's kind, and it answers the
+host's console read with the end of the input (`Request::ReadConsole` in
+`crates/quokka-wasm/src/lib.rs`). When this chapter was written the page's
+input box handed whole forms to the host loop, and we left a program's
+reads to the listener of phase 4. That listener became the page's console
+through a stream of its own (#141): a listener form runs with
+`*standard-input*` bound to it, so a `read-line` there waits for a line
+typed into the listener and never reaches the host. Streams were then the few kinds of
+struct chapters 38 and 39 began with; streams a program defines for itself
+came in phase 4, and chapter 95 tells them.

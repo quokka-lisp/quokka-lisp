@@ -21,12 +21,22 @@ A Lisp `eval` can work in two ways. An **interpreting** `eval` walks the form,
 as Quokka's Rust interpreter does. A **compiling** `eval` compiles the form and
 runs the result. SBCL does the second by default (its `*evaluator-mode*` is
 `:compile`), and #25 decided long ago that a built Quokka world never
-interprets, so the decision was already made:
+interprets, so the decision was already made. This is `eval` as this step
+wrote it:
 
+<!-- historical -->
 ```lisp
 (defun eval (form)
   (funcall (compile-form form)))
 ```
+
+Today's `eval`, in `lisp/library/eval.lisp`, still ends in that call, but
+it no longer starts there. It first expands the form and evaluates the parts
+of a top-level `progn` or `eval-when` one by one, as the standard says a
+top-level form is processed; around a defining form it records the
+definition and what it refers to (chapters 84 and 85), and it refuses a
+person's definition of a system name (chapter 54). The core is unchanged:
+whatever is not split up is compiled and the result called.
 
 One line of Lisp, and it did not work the first time. `compile-form` returns a
 raw compiled `Function`: code, constants, nothing else. The VM only knew how to
@@ -164,9 +174,10 @@ Rust reader, calling the image's compiler, running the result and printing with
 the Rust printer. It could live in Lisp, with each host only calling it, or
 stay in Rust, with each step a call into Lisp.
 
-We chose Lisp. The loop is `%host-step`, in `eval.lisp`, and its first
-version was this:
+We chose Lisp. The loop is `%host-step`, in `eval.lisp`, and this was its
+first version, the code of this step:
 
+<!-- historical -->
 ```lisp
 (defun %host-step (ignored)
   (handler-case
@@ -179,9 +190,17 @@ version was this:
 
 A host hands it some text once, then calls it until it says `:eof`. Each call
 reads one form, `eval`s it, and prints the value, or catches the error so the
-next form still runs, as a REPL must. The loop has grown since (chapter 82
-replaced the `handler-case` with an `abort` restart, and chapter 88 let a
-form read the console in the middle of a step), but it is still this shape. The Rust side, `vm::eval_source`, is only
+next form still runs, as a REPL must.
+
+The loop in `eval.lisp` today no longer catches the error. Catching it
+meant that an error at the top level was handled before it could reach the
+debugger, so chapter 82 turned the design round: `%host-step-reading` reads
+and evaluates the form inside a `restart-case` that offers an `abort`
+restart, an unhandled error goes to the debugger like any other, and the
+debugger invokes that `abort`, which tells the host what went wrong. Chapter
+88 then let a form read the console in the middle of a step. What stayed is
+the contract with the host: each call reads one form and answers with
+`:eof`, the form's values, or an error. The Rust side, `vm::eval_source`, is only
 a loop that calls this and relays what comes back. The REPL with an image uses
 it, and so does the compiled leg of the differential tests.
 

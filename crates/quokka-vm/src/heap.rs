@@ -1175,7 +1175,8 @@ impl<'h> Mutation<'h> {
     }
 
     /// Character `index` of a string. This and [`Self::string_length`] are
-    /// the only two places that know there are two layouts.
+    /// the only two places that know there are three layouts: one scalar a
+    /// word, and packed at one byte or two (`PACKED_WIDE`) a character.
     ///
     /// # Panics
     /// If `v` is not a string or `index` is past its end.

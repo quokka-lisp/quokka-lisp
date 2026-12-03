@@ -765,7 +765,14 @@ covers it without being told.
 3. Add new terms to `book/src/glossary.md`, which is in alphabetical order,
    each with an `<a id="..."></a>` line so that other entries can link to it.
 
-`scripts/check-book.sh` checks that every chapter listed exists. CLAUDE.md,
+`scripts/check-book.sh` checks that every chapter listed exists, and, with
+`scripts/check-book-code.mjs`, that every code block defining something the
+system defines is the system's code (#289). A line holding `...` marks a
+cut, and between cuts the block's lines, indentation aside, follow one
+another in one source file exactly, with only blank lines and comments left
+out. A block that shows a first version on purpose has `<!-- historical -->`
+on the line above its fence, and one that simplifies a real definition to
+explain it `<!-- example -->`; each also says so in the text. CLAUDE.md,
 *The book*, has the rules for writing one.
 
 ### A mock-up of the environment

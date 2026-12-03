@@ -101,9 +101,12 @@ This is where the implementation went wrong, instructively.
 
 A condition started as an `ObjectType::Instance`, a general heap object with
 slots, which is exactly what a condition is. But `fresh_marker`, the thing
-that makes a fresh identity for a `block` or `catch`, also allocates an
-`Instance`:
+that makes a fresh identity for a `block` or `catch`, also allocated an
+`Instance`. This is the function as it was then; today's, in the
+interpreter's `eval.rs`, is the same with the type changed, as the end of
+this section tells:
 
+<!-- historical -->
 ```rust
 fn fresh_marker(&mut self) -> Value<'h> {
     self.mc.alloc(ObjectType::Instance, 0)

@@ -162,7 +162,10 @@ form:
   (let* ((package (or (and before (find-package before)) (find-package "COMMON-LISP-USER")))
          (result (list :given-up))
          (finished (vector nil))
+         (allowance %replay-step-allowance)
+         ...
          (thread (make-thread (lambda ()
+                                (%process-allow-steps (%current-process) allowance)
                                 (unwind-protect
                                      (setf (car result) (%replay-form text package answers))
                                   (setf (svref finished 0) t)
@@ -171,10 +174,25 @@ form:
     (do () ((svref finished 0))
       (%wait-until (lambda () (or (svref finished 0) (svref %posted-thunks 0)))
                    :on %posted-thunks)
-      (dolist (thunk (%take-posted)) (%run-command thunk)))
+      (dolist (entry (%take-posted)) (%run-command (car entry))))
     (join-thread thread :default nil)
-    (eq (car result) :done)))
+    (cond ((eq (car result) :done) nil)
+          ((%process-allowance-spent-p (thread-process thread))
+           (format nil "it did not end within ~:D steps" allowance))
+          ((eq (car result) :diverged)
+           "it asked for something it did not ask for the first time")
+          (t "it did not finish"))))
 ```
+
+Three things in it are later than this chapter's step. The thread gives
+itself its step allowance as its first act: given by the main process after
+`make-thread`, it raced the scheduler, and a slice that ended between the
+two let the thread run uncounted, so where a form was given up depended on
+the host's slice size. Each posted entry is a pair, the thunk and whether
+to redraw after it, so the loop runs its `car`. And the function no longer
+answers only whether the form finished. It answers nil when it did, or a
+sentence saying why it was given up, which the listener shows under the
+form as "not run again after the reload", with the reason.
 
 The main process runs only what the form posts. It reads no events, since
 events are not replayed (chapter 117), and it draws nothing, since the

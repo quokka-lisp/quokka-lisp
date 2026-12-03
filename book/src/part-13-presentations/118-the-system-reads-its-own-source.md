@@ -59,6 +59,8 @@ form from its place:
 
 ```lisp
 (defun %record-system-definitions (sources)
+  ;; A rebuild records afresh: a definition gone from the files goes.
+  (clrhash %system-definitions)
   (let ((*package* %quokka-package))
     (dolist (source sources)
       (let* ((name (car source))
@@ -86,7 +88,9 @@ references to find; `who-calls` ran out of its step budget sorting them. So
 the system's definitions live in a table of their own, which
 `find-definition` consults after the person's. If you redefine a system
 function, the system's version becomes the first version of yours, text
-and all.
+and all. `%record-system-definitions` empties that table before it fills
+it, so that a definition the warm rebuild no longer finds in the files is
+gone from it too.
 
 ## What the text weighs
 

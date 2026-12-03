@@ -64,12 +64,22 @@ a recursion in Lisp, one name per level:
   `(%progv ,symbols ,values (lambda () ,@body)))
 
 (defun %progv (symbols values body)
-  (if (null symbols)
-      (funcall body)
-      (%dynamic-bind (car symbols) (car values)
-        (if (null values) (makunbound (car symbols)))
-        (%progv (cdr symbols) (cdr values) body))))
+  (cond ((null symbols) (funcall body))
+        ;; A constant keeps its value (#248): `nil`, `t`, a keyword or a
+        ;; `defconstant` name, as SBCL refuses them, with a `simple-error`.
+        ;; The compiler refuses to bind one by name, and `set` refuses to
+        ;; assign one, so `progv` was the way round both.
+        ((and (symbolp (car symbols)) (%constant-name-p (car symbols)))
+         (error "Cannot bind ~S: it is a constant." (car symbols)))
+        (t (%dynamic-bind (car symbols) (car values)
+             (if (null values) (makunbound (car symbols)))
+             (%progv (cdr symbols) (cdr values) body)))))
 ```
+
+The middle clause came later. As this step wrote it, `%progv` was an `if`
+with only the first and last branches, and `(progv '(t) '(nil) ...)` would
+have rebound `t`. The review after phase 5 found that hole (#248), and a
+constant is now refused as SBCL refuses it.
 
 `%dynamic-bind` is a form only the compiler knows. It compiles the symbol,
 then the value, then `DBIND-SYMBOL`, then the body, then `UNMARK`. So every

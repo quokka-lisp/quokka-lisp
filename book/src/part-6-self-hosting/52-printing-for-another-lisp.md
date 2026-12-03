@@ -211,13 +211,30 @@ With that, the first pass is one `eq` table:
           (setf (gethash object table) :many)
           (progn
             (setf (gethash object table) :once)
-            (cond ((consp object)
+            (cond ((%plain-structure-p object)
+                   (dotimes (i (%layout-length (%structure-layout object)))
+                     (%note-shared (%structure-ref object i) table)))
+                  ((%printed-by-method-p object) (%note-through-method object table))
+                  ((consp object)
                    (%note-shared (car object) table)
                    (%note-shared (cdr object) table))
-                  ((%printed-as-vector-p object)
+                  ((and (%printed-as-vector-p object) (vectorp object))
                    (dotimes (i (length object))
-                     (%note-shared (aref object i) table))))))))
+                     (%note-shared (aref object i) table)))
+                  ((%printed-as-vector-p object)
+                   (dotimes (i (array-total-size object))
+                     (%note-shared (row-major-aref object i) table))))))))
 ```
+
+This step's version walked only conses and vectors, the two kinds of
+object the printer could then show the insides of: the `cond` had the
+`consp` clause and a vector clause, and nothing else. The other clauses
+came as the printer learned more. A structure printed as `#S(...)` has its
+slots walked directly (chapter 61). An object a `print-object` method
+prints is printed once into a stream nobody reads, and whatever the method
+prints is noted, which is also how SBCL does it (chapter 75). And an array
+of more than one dimension is walked in row-major order, element by element
+along each row in turn (chapter 55).
 
 The one subtle part of the second pass is a list's tail. In `(a . #1#)` the
 label stands for the rest of the list, so when the printer is about to

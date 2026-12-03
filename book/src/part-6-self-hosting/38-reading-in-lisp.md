@@ -97,7 +97,7 @@ readtable in place it is short enough to quote nearly whole:
         (%end-of-file eof-error-p eof-value)
         (let ((found (%read-maybe-nothing stream char)))
           (if found (car found) (%read stream eof-error-p eof-value))))))
-
+...
 (defun %read-maybe-nothing (stream char)
   (let ((entry (gethash char (%readtable-macros (%the-readtable *readtable*)))))
     (if entry

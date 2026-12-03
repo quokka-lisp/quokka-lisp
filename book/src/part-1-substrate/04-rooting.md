@@ -185,7 +185,7 @@ any heap logic existed, or if the guarantee could not be proven sound.
 
 ## The mechanism
 
-Thirteen lines, no `unsafe`, and no runtime check.
+A few lines, no `unsafe`, and no runtime check.
 
 ```rust
 pub fn mutate<F, R>(&mut self, f: F) -> R
@@ -196,9 +196,19 @@ where
         storage: &mut self.storage,
         _brand: PhantomData,
     };
-    f(&mut mutation)
+    let result = f(&mut mutation);
+    ...
+    result
 }
 ```
+
+The part cut out of the middle came later and does not change the
+guarantee. It collects once the closure has returned: on every mutation
+under torture mode ([Cheney's algorithm](06-cheneys-algorithm.md)), and
+otherwise when the heap has asked for a collection
+([Objects in the heap](05-objects-in-the-heap.md)). The end of a mutation is
+safe for exactly the reason this section gives, since no `Value` is alive
+outside it.
 
 The higher-ranked bound `for<'h>` means the closure must work for *every*
 brand. `R` is a type fixed outside the closure, so `R` cannot mention `'h`, and

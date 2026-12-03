@@ -142,10 +142,11 @@ So the distinction lives in the type, and everything depends on it:
 
 ```rust
 pub const fn slots_are_values(self) -> bool {
-    (self as u8) < 64      // traced below 64, raw at or above
+    (self as u8) < 64
 }
 ```
 
+Types whose slots are traced are numbered below 64, raw ones at 64 or above.
 The discriminants are chosen so the question is a comparison, which creates a
 hazard: adding a new type on the wrong side of that line is a silent
 heap-corrupting bug, invisible at the call site and invisible in review, because
@@ -178,6 +179,10 @@ text.
 
 ```rust
 pub fn alloc(&mut self, object_type: ObjectType, slots: usize) -> Value<'h> {
+    assert!(
+        slots <= MAX_OBJECT_SLOTS,
+        "object of {slots} slots exceeds the {MAX_OBJECT_SLOTS}-slot header field"
+    );
     let at = self.storage.alloc(HEADER_WORDS + slots);
     self.storage.words[at] = Header { object_type, slots }.encode();
     for slot in 0..slots {
@@ -219,8 +224,10 @@ Allocation happens inside a mutation and collection cannot, so when the heap is
 full in the middle of a mutation it cannot collect and has to grow. Which means
 allocation can never fail for want of space, and a limit cannot be enforced
 where it is reached. What exists instead is a request, and as first written
-it compared the size of the heap with a fixed *soft limit*:
+it compared the size of the heap with a fixed *soft limit*. This is the code
+of that step; today's, in `heap.rs`, is shown in *Where the line is now*:
 
+<!-- historical -->
 ```rust
 pub fn wants_collection(&self) -> bool {
     self.storage.words.len() > self.storage.soft_limit
@@ -285,7 +292,7 @@ fn alloc(&mut self, words: usize) -> usize {
     self.words.resize(at + words, 0);
     at
 }
-
+...
 /// Set the flag if `words` more would pass the hard limit.
 fn note_growth(&mut self, words: usize) {
     if self.words.len() + words - self.dynamic_start > self.hard_limit {

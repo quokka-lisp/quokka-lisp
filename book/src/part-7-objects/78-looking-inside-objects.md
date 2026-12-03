@@ -90,14 +90,18 @@ since chapter 73, whose name starts with `%`:
 ```lisp
 (defun class-precedence-list (class)
   (%check-metaobject class 'class 'class-precedence-list)
+  (%check-finalized class)
   (%class-precedence-list class))
 ```
 
-The check was added after review. A `%` reader only indexes a slot vector,
-so without it `(class-precedence-list #'print-object)` answered with
-whatever a generic function keeps in that place, and an inspector, which
-passes these readers whatever it is shown, would have shown nonsense
-instead of reporting an error, as SBCL does.
+Both checks were added after review. A `%` reader only indexes a slot
+vector, so without the first `(class-precedence-list #'print-object)`
+answered with whatever a generic function keeps in that place, and an
+inspector, which passes these readers whatever it is shown, would have
+shown nonsense instead of reporting an error, as SBCL does. The second is
+for a class whose superclass is not defined yet: it has no precedence list
+to give, and the answer was nil, which reads as "none" (#190); SBCL
+signals an error there too.
 
 AMOP makes every reader a generic function, so that a program's own
 metaclass could add methods to them. Dispatch, slot access and

@@ -95,24 +95,50 @@ critical section. It either completes at once, handing its value straight
 to a waiting partner or through the buffer, or it puts a *waiter* in the
 channel's queue of waiting senders or receivers, and then waits. A waiter
 is completed only by its partner, under the lock, so the waiting thread
-watches one flag that a partner sets once (or that the thread itself sets
-to say it has stopped waiting):
+waits on one flag that a partner sets once (or that the thread itself sets
+to say it has stopped waiting). `send` gives `%exchange` the two halves, one
+that tries to complete at once and one that queues a waiter:
 
 ```lisp
 (defun send (channel value)
-  (let* ((w nil)
-         (result (%with-channels
-                   (or (%try-send channel value)
-                       (progn (setq w (%make-waiter value nil nil))
-                              (%queue-push (channel-senders channel) w)
-                              :wait)))))
-    (when (eq result :wait)
-      (%wait-for w)
-      (setq result (if (%waiter-ok w) :sent :closed)))
-    (when (eq result :closed)
+  (%check-channel channel)
+  (let ((done (%exchange (lambda () (%try-send channel value))
+                         (lambda ()
+                           (let ((w (%make-waiter value nil nil)))
+                             (%queue-push (channel-senders channel) w)
+                             w)))))
+    (when (or (eq done :closed) (and (%waiter-p done) (not (%waiter-ok done))))
       (error 'closed-channel-error :channel channel))
     value))
 ```
+
+and `%exchange`, which `receive` and the rest share, is the critical section
+and the wait:
+
+```lisp
+(defun %exchange (try enqueue)
+  (let ((result nil) (w nil))
+    (%without-interrupts
+      (unwind-protect
+           (progn
+             (%with-channels
+               (setq result (funcall try))
+               (unless result (setq w (funcall enqueue))))
+             (when w (%wait-until (lambda () (%waiter-done w)) :on w)))
+        (when (and w (not (eq (%waiter-done w) t)))
+          (%with-channels (%cancel w)))))
+    (or result w)))
+```
+
+The `send` this chapter first showed wrote its own critical section and
+waited by itself. The shared `%exchange`, with its region that cannot be
+interrupted, is how the cure for the second review's faults, below, went
+in. And its wait was then a loop that yielded until the flag was set;
+since phase 5 the thread parks on its waiter, `:on w`, so that it costs
+nothing until a partner wakes it
+([Waiting that parks](../part-13-presentations/104-waiting-that-parks.md)).
+`%check-channel` is first because an error signalled with the lock held
+would reach handlers that may use a channel themselves.
 
 Closing a channel completes every waiter, a receiver with nothing and a
 sender with a refusal, in the same critical section. A `select` puts one

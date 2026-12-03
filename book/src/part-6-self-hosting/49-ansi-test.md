@@ -105,12 +105,19 @@ name is not mistaken for one. It follows the helpers a test calls, since
 ansi-test's own support files define hundreds, and it counts reader syntax
 Quokka cannot read. Such a test is reported as *needs X*. A second file,
 `tests/ansi/deferred.lisp`, lists the operators Quokka lacks on purpose, each
-with the tier or issue it waits for:
+with the tier or issue it waits for. Two of its entries today:
 
 ```lisp
-(%deferred "tier-2:loop" :loop :loop-finish)
-(%deferred "issue-59:ratios" :numerator :denominator :rational :rationalize)
+(%deferred "deferred:complex-numbers"
+  :complex :complexp :realpart :imagpart :cis :phase :conjugate
+  :upgraded-complex-part-type)
+
+(%deferred "deferred:compile-file" :compile-file :compile-file-pathname :with-compilation-unit)
 ```
+
+When this step wrote the file, its entries included `loop`, waiting for
+tier 2, and the ratio functions, waiting for issue #59. Both have left the
+list since, the ratios with chapter 70 and `loop` with chapter 107.
 
 Anything Quokka lacks that is not on that list is a gap in tier 1. That
 gives every test one of six results: it passes; it fails, meaning Quokka had
@@ -122,17 +129,42 @@ four columns emptied of everything but the last.
 Our first version asked what a test needed *before* running it, and skipped
 the test if the answer was anything. That lost tests that pass: a helper
 might use `loop` only in a branch the test never takes. The runner now runs
-every test first and asks only once it has failed:
+every test first and asks only once it has failed. This is that part of
+`%run-test` in `tests/ansi/runner.lisp`, with the last of the reasons cut:
 
 ```lisp
 (if (and (not (and (consp values) (eq (car values) :signalled)))
          (%same values expected))
-    (format nil "PASS ~A" name)
-    (let ((needs (%needs test)))
+    ;; The expected values are a pass unless an operator Quokka
+    ;; lacks could have supplied the error the test expects.
+    (let ((accident (%caught-needs test)))
+      (if accident
+          (format nil "NEEDS ~A ~{~A~^ ~}" name accident)
+          (format nil "PASS ~A" name)))
+    ;; Every test runs; what it needs is asked only once it has
+    ;; failed, to explain the failure (decision 4). Asking first
+    ;; would skip tests that pass, such as one using a helper that
+    ;; needs LOOP only in a branch the test does not take.
+    (let ((needs (or (%needs test) (%message-needs values)
+                     (%string-syntax-needs test)
+                     ...)))
       (if needs
           (format nil "NEEDS ~A ~{~A~^ ~}" name needs)
-          (format nil "FAIL ~A ~A" name (%one-line (%describe values))))))
+          (format nil "FAIL ~A ~A" name (%one-line (%describe values)))))))))))
 ```
+
+As this step wrote it, a test whose values were the expected ones simply
+passed, and a failure's reasons were `%needs` alone. Both branches have
+grown since. A failure is also explained by its message, which catches an
+error a deferred feature signals only while the test runs, and by syntax
+Quokka cannot read in a string the test hands to the reader, such as
+`(read-from-string "#C(1 0)")`. And a pass is no longer always a pass: a test that
+expects an error is satisfied by any error of the right type, and an
+operator Quokka lacks supplies one, since a form that uses it does not
+compile. Fourteen `loop` tests "passed" that way before Quokka had a `loop`
+(#103), so a test that got its expected values is still reported as needing
+an operator when the operator stands inside a form that catches errors
+(`%caught-needs`).
 
 The helpers tests rely on most, `signals-error` above all, are written in
 ansi-test with `handler-bind` and `typep`. The runner provides its own, over

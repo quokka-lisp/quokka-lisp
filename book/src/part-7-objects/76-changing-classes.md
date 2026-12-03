@@ -166,17 +166,35 @@ from:
   (%ensure-current-instance instance)
   ...
   (let* (...
-         (previous (%allocate-standard-instance old-wrapper (copy-seq old-slots)))
+         (previous (if (%funcallable-instance-p instance)
+                       ...
+                       (%allocate-standard-instance old-wrapper (copy-seq old-slots))))
          ...)
     ...
     (%set-instance-slots instance new-slots)
     (%set-instance-wrapper instance new-wrapper)
-    (apply #'update-instance-for-different-class previous instance initargs)
+    ;; A change whose update does not finish is undone, as in SBCL. ...
+    (let ((done nil))
+      (unwind-protect
+           (let ((%updating-instance instance))
+             (apply #'update-instance-for-different-class previous instance initargs)
+             (setq done t))
+        (unless done
+          (%set-instance-slots instance old-slots)
+          (%set-instance-wrapper instance old-wrapper))))
     instance))
 ```
 
 The instance is brought up to date first, in case its own class was
-redefined since it was last touched. This works only because the slot
+redefined since it was last touched. Two parts of the block are the
+review's findings from the previous section: the copy of a funcallable
+instance is made funcallable, in the branch cut from the block, and the
+`unwind-protect` puts the old wrapper and slot vector back when
+`update-instance-for-different-class` does not return normally. The
+binding of `%updating-instance` came in phase 6. It names the instance
+while the update runs, which tells a metaclass that watches writes, such
+as the store of chapter 116, that these writes are the system's own and
+not the program's (#212, #300). This works only because the slot
 vector is a separate object from the instance (chapter 73): the instance
 keeps its place in the heap and its identity, and only its wrapper and
 vector are replaced. A standard instance cannot become a funcallable one,

@@ -43,6 +43,12 @@ if [ -n "$offenders" ]; then
   status=1
 fi
 
+# Code in the book is real code (#289): a block that defines something the
+# system defines must be found in the tree, line for line.
+if ! node scripts/check-book-code.mjs; then
+  status=1
+fi
+
 if [ "$status" -eq 0 ]; then
   echo "book: $(printf '%s\n' "$listed" | wc -l | tr -d ' ') chapters, all listed and present"
 fi

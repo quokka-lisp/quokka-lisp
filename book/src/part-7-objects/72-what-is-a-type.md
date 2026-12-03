@@ -61,14 +61,20 @@ predicates, a list is handled by its first element.
     (cond (predicate (if (funcall predicate object) t nil))
           ((%structure-type-layout name)
            (%structure-is-a object (%structure-type-layout name)))
-          ((%condition-type-name-p name)
-           (and (%conditionp object) (%condition-subtype-p (%condition-type object) name)))
+          ((find-class name nil) (%class-typep object (find-class name nil)))
           (t (error "unknown type specifier" name)))))
 ```
 
 For a structure's name it walks the structure's `:include` chain (chapter
-61), and for a condition type's name the lattice of standard condition
-types from chapter 69. A compound specifier such as `(integer 0 9)`
+61). For the name of a class it asks whether the object's class has that
+class in its precedence list, the ordered list of a class and everything
+it inherits from (`%class-typep`); every condition type is a class, so this
+branch answers for them too. That branch is not this step's. As this step
+wrote it, the third branch was for a condition type's name, and walked the
+lattice of standard condition types from chapter 69. The next step,
+classes (chapter 73), added the class branch, and when conditions became
+objects with classes of their own (chapter 79) the condition branch went.
+A compound specifier such as `(integer 0 9)`
 checks that the object is an integer and then compares it with the
 bounds; `(and ...)`, `(or ...)` and `(not ...)` call `typep` again on
 their parts.

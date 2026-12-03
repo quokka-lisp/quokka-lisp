@@ -156,10 +156,21 @@ objects, which have a message and no slots:
          (if (or *print-escape* (not (stringp (%condition-message condition))))
              (call-next-method)
              (write-string (%condition-message condition) stream)))
-        (*print-escape* (print-unreadable-object (condition stream :type t)))
+        (*print-escape*
+         (print-unreadable-object (condition stream :type t)
+           (%print-condition-inside condition stream)))
         (t (%report-condition condition stream)))
   condition)
 ```
+
+`%print-condition-inside` writes what SBCL shows between the type and the
+closing `>`: a simple condition's format control, `#<SIMPLE-ERROR "oops
+~A">`, a type error's expected type and datum, `#<TYPE-ERROR
+expected-type: LIST datum: 5>`, the library's own conditions their
+message, and nothing for any other, so a `bad-line` still prints as
+`#<BAD-LINE >`. It came with the next step (chapter 80); as this step
+wrote it, the second branch was the `print-unreadable-object` alone, and
+every condition printed as its type and a space.
 
 A report is kept on its class's property list, and the report of a
 condition is the first one found in its class precedence list, so a

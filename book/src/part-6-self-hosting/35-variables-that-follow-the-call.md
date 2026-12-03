@@ -66,8 +66,11 @@ That is exactly the guarantee a binding needs. So binding a special variable
 pushes one more kind of record, holding the symbol and the value it had before,
 and stores the new value. The instruction is `DBIND`, Quokka's thirty-ninth; it
 finds its symbol among the function's constants and hands it to one small
-function, which as first written was this:
+function, which as first written was this (the code of that step; today's,
+in `crates/quokka-vm/src/vm.rs`, is in the last section, *Where the value
+lives now*):
 
+<!-- historical -->
 ```rust
 fn bind_special(&mut self, symbol: Value<'h>, value: Value<'h>) {
     let old = self.mc.slot(symbol, crate::heap::symbol::VALUE);
@@ -81,6 +84,7 @@ fn bind_special(&mut self, symbol: Value<'h>, value: Value<'h>) {
 
 And every way of dropping a record checks whether it is a binding:
 
+<!-- historical -->
 ```rust
 fn restore_binding(&mut self, at: usize) {
     if self.mark_slot(at, mark::KIND).as_fixnum() == Some(mark::SPECIAL) {
@@ -173,6 +177,7 @@ compiler. The interpreter never sees it.
   (if value-p
       `(progn (%proclaim-special ',name)
               (if (boundp ',name) nil (setq ,name ,value))
+              ,@(%documentation-form name documentation)
               ',name)
       `(progn (%proclaim-special ',name) ',name)))
 ```
@@ -184,6 +189,11 @@ something the file means to set. And the proclamation happens twice: once when
 the macro is *expanded*, which is during compilation, so that a binding
 compiled later in the same top-level form is already special, and once when the
 expansion runs.
+
+The line with `%documentation-form` came later (#204). When the definition
+runs it puts a documentation string, if there is one, on the symbol's
+property list, where `documentation` finds it. As this step wrote it the
+macro ignored the string.
 
 `boundp`, `symbol-value` and `set` came with it, as three small primitives.
 They are the only Rust in this chapter besides the record and the instruction,

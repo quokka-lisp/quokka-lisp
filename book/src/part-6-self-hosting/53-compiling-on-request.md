@@ -132,10 +132,12 @@ written for:
          (let ((rewritten (%apply-compiler-macro form env)))
            (if (eq rewritten form)
                (%compile-call form env tail)
-               (%compile rewritten env tail))))))
+               (%compile rewritten env tail)))))))))
 ```
 
-When this step was done, the global-macro line was `(%compile (%expand
+This is the last clause of the `cond` in `%compile-cons`, in
+`lisp/compiler/compile.lisp`, so its last line closes the `cond`, the `let`
+around it and the function as well. When this step was done, the global-macro line was `(%compile (%expand
 expander (cdr form) env %local-macros) env tail)`: a macro's expander took
 the forms after its name, and the local macros were kept in a variable of
 their own. Chapter 64 gave every expander the whole form and the environment,

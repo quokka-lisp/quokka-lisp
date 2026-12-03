@@ -286,13 +286,16 @@ The retargeted mode does three things:
 ## Verification
 
 ```rust
-pub fn verify(&self) -> Result<(), Inconsistency>
+pub fn verify(&self) -> Result<(), Inconsistency> {
+    ...
+}
 ```
 
 Two passes. The first walks the heap linearly, recording where each object
 begins, so a header that lies about its length makes this overrun and is caught
 directly. The second checks that every reference, in every cons, in every
-object's value slots, and the root, points at one of those recorded boundaries.
+object's value slots, and in every root, points at one of those recorded
+boundaries.
 
 That catches the whole family. A slot the collector failed to update now points
 into the middle of some other object, or past the end, or at a forwarding

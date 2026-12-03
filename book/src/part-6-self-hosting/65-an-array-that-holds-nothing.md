@@ -105,6 +105,14 @@ type into a kind and back:
         ((member type '(character base-char standard-char extended-char)) :character)
 ```
 
+That is the `%element-kind` in `arrays.lisp`, which looks at the element
+type's name. It is not the last word. When phase 3 built the type algebra
+(chapter 72), `type-algebra.lisp`, which loads later, defined
+`%element-kind` again, so that an element type named with `deftype` or
+written as `(member #\a #\b)` upgrades as `upgraded-array-element-type`
+says. That definition asks for the upgraded type first, and its line for
+this chapter's arrays is `((null upgraded) :nil)`.
+
 `upgraded-array-element-type` and `array-element-type` answer `nil` for
 it, and `make-array` refuses an `:initial-element` for a nil array that
 is not empty, since there is nowhere to put one. The printer prints one

@@ -160,8 +160,9 @@ is how the first boot failure was diagnosed, below.
 
 The first entry in the prelude is the one this chapter exists for. Before it,
 `defun` was a special operator written in Rust. In Common Lisp it is a macro,
-and now it is one here:
+and it became one here. This is the macro as that step wrote it:
 
+<!-- historical -->
 ```lisp
 (defmacro defun (name args &body body)
   `(progn
@@ -173,6 +174,14 @@ and now it is one here:
               body)))
      ',name))
 ```
+
+Today's, still in `lisp/prelude.lisp`, differs in two ways (#78). It also
+accepts a name `(setf name)`, which
+[Functions named (setf name)](../part-6-self-hosting/66-setf-functions.md)
+is about, and it hands the body to `%block-body`, which puts any leading
+declarations and documentation string in front of the block, where they
+still belong to the function; inside the block a `special` declaration was
+an ordinary form and declared nothing.
 
 One new primitive was needed. `%set-symbol-function` writes a symbol's
 function cell, which is the one thing `defun` does that Lisp previously had no
@@ -434,20 +443,27 @@ the thing functions cannot do to their own arguments.
 
 ```lisp
 (defun cadr (x) (car (cdr x)))
+...
 (defun not (x) (null x))
-
-(defun length (list)
-  (labels ((walk (rest n)
-             (if (endp rest) n (walk (cdr rest) (+ n 1)))))
-    (walk list 0)))
+...
+(defun length (sequence)
+  (cond ((null sequence) 0)
+        ((consp sequence)
+         (labels ((walk (rest n)
+                    (if (endp rest) n (walk (cdr rest) (+ n 1)))))
+           (walk sequence 0)))
+        (t (%sequence-length sequence))))
 ```
 
-`cadr` in Rust would be a primitive nobody could change. Here it is nine
-characters of Lisp and adds nothing to the Rust.
+`cadr` in Rust would be a primitive nobody could change. Here it is a
+line of Lisp and adds nothing to the Rust.
 
 `length` is written with the tail recursion from chapter 10: the recursive call
 is the last thing `walk` does, so it runs in constant frame stack however long
-the list is. No iteration construct was needed to write any of this. `tagbody`
+the list is. When this chapter was written `length` took only a list, and
+`walk` was the whole of it. Vectors and strings came later (chapter 19), and
+for anything that is not a list it now asks the primitive
+`%sequence-length`. No iteration construct was needed to write any of this. `tagbody`
 exists (chapter 13) and the prelude does not use it once, because tail
 recursion is iteration when the evaluator is honest about tail calls.
 

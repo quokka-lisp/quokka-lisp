@@ -107,7 +107,9 @@ index into the word array, which is what the code actually wants:
 ```rust
 pub fn word_index(self) -> Option<usize> {
     if self.is_heap_ref() {
-        Some((self.0 >> TAG_BITS) as usize)
+        let index = self.0 >> TAG_BITS;
+        debug_assert!(index <= usize::MAX as u64, "heap index wider than usize");
+        Some(index as usize)
     } else {
         None
     }
@@ -115,6 +117,10 @@ pub fn word_index(self) -> Option<usize> {
 ```
 
 That leaves 61 bits of index, which is more heap than any machine will have.
+On a 32-bit host such as wasm32, `usize` is narrower than that, and the
+assertion records why truncation cannot happen there: a heap that large
+could not fit in wasm32's 4 GiB of memory, so the image loader refuses it
+before this is ever asked.
 
 These are offsets, not addresses. The word says "index 4 of the heap array", not "memory location
 0x7fff8a2c0020". An offset means the same thing on a 64-bit Mac and inside a
@@ -176,14 +182,20 @@ words compares the numbers. Multiplication is the one case that needs work:
 shifted down first.
 
 ```rust
-pub fn checked_add(self, other: Value) -> Option<Value> {
+pub fn checked_add(self, other: Value<'h>) -> Option<Value<'h>> {
     if !self.is_fixnum() || !other.is_fixnum() {
         return None;
     }
     let sum = (self.0 as i64).checked_add(other.0 as i64)?;
-    Some(Value(sum as u64))
+    Some(Value(sum as u64, PhantomData))
 }
 ```
+
+The `'h` and the `PhantomData` are not part of the arithmetic. They tie a
+value to the heap it came from, so that the Rust compiler refuses code that
+keeps one past a collection; [Rooting](04-rooting.md) is the chapter that
+added them, and why. Here a `Value` is still one 64-bit word, the `self.0`
+above.
 
 ## Where the range check comes from
 

@@ -169,12 +169,11 @@ the tail callee:
                 let Some((base, n)) = open_frame(self.mc, fp) else {
                     return self.damaged_frame("TCALL");
                 };
-                let stack = self.mc.register(Register::Operands);
                 let header = [
-                    self.mc.slot(stack, base + frame::PC),
-                    self.mc.slot(stack, base + frame::FP),
-                    self.mc.slot(stack, base + frame::FUNCTION),
-                    self.mc.slot(stack, base + frame::ENV),
+                    self.mc.stack_get(base + frame::PC),
+                    self.mc.stack_get(base + frame::FP),
+                    self.mc.stack_get(base + frame::FUNCTION),
+                    self.mc.stack_get(base + frame::ENV),
                 ];
                 self.drop_to(base - n);
                 header
@@ -224,30 +223,46 @@ anonymous `lambda`, is named `(setf f)`.
 ## Reading the frames from Lisp
 
 One primitive reads the stack, `%frames`, which walks down the chain of
-saved frame pointers and returns, for each frame, its place on the stack,
-the callee and the arguments:
+saved frame pointers and returns, for each frame, its place on the stack, a
+token, the callee, the environment the frame's function was running in, and
+the arguments:
 
 ```rust
-pub fn frames<'h>(mc: &mut Mutation<'h>) -> Result<Value<'h>, EvalError> {
-    let mut found: Vec<(usize, Value<'h>, Value<'h>, Vec<Value<'h>>)> = Vec::new();
+pub fn frames<'h>(mc: &mut Mutation<'h>, limit: Option<usize>) -> Result<Value<'h>, EvalError> {
+    type Found<'h> = (usize, Value<'h>, Value<'h>, Value<'h>, Vec<Value<'h>>);
+    let mut found: Vec<Found<'h>> = Vec::new();
     let mut fp = mc.fp();
+    let mut environment = mc.register(Register::Env);
     while let Some((base, n)) = frame_bounds(mc, fp) {
+        ...
+        if limit.is_some_and(|limit| found.len() >= limit) {
+            break;
+        }
         let mut token = mc.slot(mc.register(Register::Operands), base + frame::TOKEN);
         if !token.is_cons() {
             token = mc.cons(Value::NIL, Value::NIL);
-            let stack = mc.register(Register::Operands);
-            mc.set_slot(stack, base + frame::TOKEN, token);
+            mc.stack_set(base + frame::TOKEN, token);
         }
-        let stack = mc.register(Register::Operands);
-        let callee = mc.slot(stack, base + frame::CALLEE);
-        let arguments = (base - n..base).map(|i| mc.slot(stack, i)).collect();
-        found.push((fp, token, callee, arguments));
-        match mc.slot(stack, base + frame::FP).as_fixnum() {
+        let callee = mc.stack_get(base + frame::CALLEE);
+        let arguments = (base - n..base).map(|i| mc.stack_get(i)).collect();
+        found.push((fp, token, callee, environment, arguments));
+        environment = mc.stack_get(base + frame::ENV);
+        match mc.stack_get(base + frame::FP).as_fixnum() {
             Some(caller) if caller >= 0 && (caller as usize) < fp => fp = caller as usize,
             _ => break,
         }
     }
+    ...
+}
 ```
+
+Two things in it came after this chapter. The environment is there so that
+the debugger can show a frame's local variables (chapter 89): a frame's own
+environment is the one its callee saved in its header, which is why the walk
+carries it one frame down. And the limit is there because a walk of a
+runaway stack, a hundred thousand frames deep, was too long for one step;
+the debugger now asks for the innermost few (#177,
+[When something goes wrong](../part-13-presentations/102-when-something-goes-wrong.md)).
 
 Each saved frame pointer must be below the one before it, so a damaged
 stack ends the walk instead of sending it round in a loop, and

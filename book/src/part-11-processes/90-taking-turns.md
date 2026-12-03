@@ -84,10 +84,17 @@ is inside the machine's step:
 
 ```rust
     fn step(&mut self) -> Transition {
-        let transition = self.step_here();
+        ...
         if self.mc.register(Register::Process) == Value::NIL {
-            return transition;
+            return self.step_here();
         }
+        let running = self.mc.register(Register::Process);
+        if crate::process::parked(self.mc, running) {
+            return self.leave_parked();
+        }
+        self.count_allowance(running);
+        self.deliver_termination();
+        let transition = self.step_here();
         match transition {
             Transition::Continue => Transition::Continue,
             Transition::Halt => {
@@ -112,6 +119,15 @@ its result is kept and the next process runs. A process that blocks
 waiting for the host is *parked*. The machine runs the others, and the host
 answers the parked request between slices, so a process waiting for a line
 from the console does not stop the rest.
+
+The three lines before `step_here` came after this step, and each is told
+where it was built. A process that is parked waiting for something inside
+the world, a lock or another thread, gives way at once (chapter 104,
+[Waiting that parks](../part-13-presentations/104-waiting-that-parks.md)).
+A process with a step allowance counts the step against it, and a process
+that has been told to end begins ending if it is safe to; both are in
+*Ending a process*, below. As this step built it, the function ran
+`step_here` first and only then looked for a ring.
 
 ## Bindings, and why they were swapped
 
@@ -217,8 +233,10 @@ run.
 The terminal REPL reads its next line itself, so while it waits, no process
 runs. A world's processes run only while the host is running something, and
 the listener of phase 4, which waits for input as a process like any other,
-will be the first to keep them running. There are no priorities, and no
-sleeping, since the machine has no clock to wake by. And whether a world
+will be the first to keep them running. There are no priorities. There was
+no sleeping either, since the machine has no clock to wake by; since phase 5
+a process that sleeps asks its host for a timer, which the host answers when
+the time has come (#147, chapter 104). And whether a world
 should ever use more than one processor, #34's last question, chapter 92
 answers: never one world on several processors, but several worlds, one per
 processor, which share nothing.

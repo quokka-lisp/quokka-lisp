@@ -115,10 +115,16 @@ empty, or the comparison looks at the wrong thing. So there is a test for the
 test:
 
 ```lisp
-(defun abs (n) (if (minusp n) (- 0 n) n))
+(handler-bind ((package-error #'continue))
+  (eval '(defun abs (n) (if (minusp n) (- 0 n) n))))
 ```
 
-Evaluated in C2, this changes one function. The function comparison must then
+Evaluated in C2, this changes one function. The `handler-bind` is there
+because a world now refuses a person's definition of a `COMMON-LISP` name
+with a `package-error` and offers a `continue` restart to define it anyway
+(chapter 54); the test takes that restart, as a person who means it would.
+When this test was first written there was no such lock, and the `defun`
+stood alone. The function comparison must then
 report exactly one difference, `COMMON-LISP::ABS`, and the whole-world
 comparison must fail. Both do.
 

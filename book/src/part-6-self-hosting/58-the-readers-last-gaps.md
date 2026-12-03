@@ -212,10 +212,11 @@ That number pointed at `read-char`. Every character the reader took went
 through it, and `read-char` is a standard function with a stream designator
 to resolve and four optional arguments to sort out on every call. The
 reader already knows its stream is a string input stream, so we gave it its
-own `%next-char`, five lines that take the next character of the string
-and nothing else, for the loops that run once per character: tokens,
-whitespace, strings and comments.
+own `%next-char`, for the loops that run once per character: tokens,
+whitespace, strings and comments. As this step wrote it, it was five lines
+that took the next character of the string and nothing else:
 
+<!-- historical -->
 ```lisp
 (defun %next-char (stream)
   (let ((at (%string-input-stream-position stream)))
@@ -224,6 +225,27 @@ whitespace, strings and comments.
                (aref (%string-input-stream-string stream) at))
         nil)))
 ```
+
+It has since learned two more things, and is now this, in
+`lisp/library/reader.lisp`:
+
+```lisp
+(defun %next-char (stream)
+  (if (%string-input-stream-p stream)
+      (let ((at (%string-input-stream-position stream)))
+        (if (< at (%string-input-stream-end stream))
+            (progn (setf (%string-input-stream-position stream) (+ at 1))
+                   (aref (%string-input-stream-string stream) at))
+            (if (%refill-console stream) (%next-char stream) nil)))
+      (let ((char (stream-read-char stream)))
+        (if (eq char :eof) nil char))))
+```
+
+At the end of the string it asks `%refill-console` whether more text is
+coming, which is how a form reads the console in the middle of a step
+(chapter 88), and a stream a program defines itself is read through its
+`stream-read-char` (chapter 95). The path for a string with characters
+left in it is the five lines above, behind one more test.
 
 Reading the probe dropped to 3.76 million steps, a quarter less than before
 this step began, and the structures file to 8.46 million. We also turned

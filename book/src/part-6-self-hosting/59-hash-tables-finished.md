@@ -86,7 +86,7 @@ search it:
   (let ((test (if (eq (hash-table-test table) 'equalp) #'equalp #'equal)))
     (dolist (entry (%hash-bucket key table) nil)
       (if (funcall test (car entry) key) (return entry)))))
-
+...
 (defun %generic-set-gethash (key table value)
   (let ((entry (%hash-entry key table)))
     (if entry (setf (cdr entry) value) (%hash-insert key table value))

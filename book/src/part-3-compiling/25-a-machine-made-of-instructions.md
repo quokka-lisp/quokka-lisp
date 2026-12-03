@@ -612,7 +612,9 @@ pub fn bind<'h>(
     mc: &mut Mutation<'h>,
     params: Value<'h>,
     arguments: Value<'h>,
-) -> Result<(Vec<Value<'h>>, Vec<Value<'h>>), EvalError>
+) -> Result<(Vec<Value<'h>>, Vec<Value<'h>>), EvalError> {
+    ...
+}
 ```
 
 No machine. No stack, no frames, no program counter. A heap, a lambda list, and

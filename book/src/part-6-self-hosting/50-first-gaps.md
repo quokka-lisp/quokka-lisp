@@ -166,20 +166,29 @@ scope:
 The compiler already had a scope that exists only while compiling, the one
 `symbol-macrolet` pushes (chapter 44), which `%lookup` steps over without
 counting it as a run-time link. A `special` declaration pushes another, and
-`%lookup` stops at it for the names it lists:
+`%lookup` stops at it for the names it lists. This is its clause in
+`%lookup` today:
 
 ```lisp
-((eq (car (car env)) ':special)
- (if (and (eq tag ':variable) (member name (cdr (car env))))
-     nil
-     (%lookup name (cdr env) depth tag)))
+;; A `special` declaration's scope (#62): a variable it names is
+;; not lexical here, whatever binds it further out.
+((and (eq kind ':special) (eq tag ':variable) (member name (cdr (car env))))
+ nil)
 ```
+
+For any other name the entry falls through to `%lookup`'s last clause, which
+goes on outwards without counting a level, as for a symbol macro's scope.
+This step wrote the same test as a clause of its own that made both
+decisions in an `if`; when the compiler was given one lexical environment
+(#111, chapter 28), the lookup was reordered around the kind of each entry,
+and the answer is the same.
 
 A name the lookup does not find is a global read through the symbol, which
 gives the variable's current dynamic value (chapter 35). `proclaim` and `declaim` of
-`special` work like `defvar` without a value. One gap remains: a macro that
-puts its body somewhere other than the start of a binding form, as `dolist`
-puts it inside a `tagbody`, loses a `special` declaration in that body.
+`special` work like `defvar` without a value. This step left one gap: a
+macro that put its body somewhere other than the start of a binding form,
+as `dolist` put it inside a `tagbody`, lost a `special` declaration in that
+body. Chapter 54 closed it, when `do-symbols` ran into it.
 
 ## The ratchet catches a step backwards
 

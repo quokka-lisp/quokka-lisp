@@ -101,8 +101,10 @@ of comparisons, however many symbols the world has.
 ### The list it was first
 
 When this chapter was written there was no index. The obarray was the list,
-and interning walked it:
+and interning walked it. This is the code of that step; today's is
+`intern_in` above, in `heap.rs`:
 
+<!-- historical -->
 ```rust
 pub fn intern(&mut self, name: &str) -> Value<'h> {
     let mut cursor = Value::from_bits(self.storage.obarray);
@@ -170,8 +172,10 @@ one slot and forbids it.
 Chapter 1 left a question open. `nil` was implemented as an immediate, a fixed
 bit pattern, but Common Lisp says `nil` *is a symbol*, with a name, a package
 and a settable property list. When this chapter was written, that bit in the
-reader, exactly as predicted. This is how `intern` began:
+reader, exactly as predicted. This is how `intern` began, the code of that
+step; today's is at the end of this section:
 
+<!-- historical -->
 ```rust
 pub fn intern(&mut self, name: &str) -> Value<'h> {
     if name.eq_ignore_ascii_case("nil") {

@@ -86,14 +86,22 @@ them):
          (entry (gethash layout %plain-structures)))
     (if (and entry (eq (car entry) %dispatch-epoch))
         (cdr entry)
-        (let ((plain (%only-default-print-methods-p object)))
-          (setf (gethash layout %plain-structures) (cons %dispatch-epoch plain))
+        ;; The epoch is read before the answer is worked out (#254).
+        (let* ((epoch %dispatch-epoch)
+               (plain (%only-default-print-methods-p object)))
+          (setf (gethash layout %plain-structures) (cons epoch plain))
           plain))))
 ```
 
 A structure printed plainly then costs one hash table lookup more than it
 did before, and the measured difference disappeared. When a program adds a
-method, the epoch changes and the answer is worked out again. We checked
+method, the epoch changes and the answer is worked out again. The epoch
+kept with the answer is the one read before the answer was worked out. As
+this step wrote it, the epoch was read after, when the answer was stored;
+with threads, a method defined by another process in between would then
+have been stored with the new epoch beside an answer worked out under the
+old one, and never noticed. The review after phase 5 found that pattern
+in several caches (#254), and they all read the epoch first now. We checked
 that a test notices if it is not: with the epoch comparison taken out, the
 differential file fails at the first structure that gains a method after it
 was printed.
@@ -150,10 +158,15 @@ looks at it:
 
 ```lisp
 (defun %print-top (object out)
-  (cond (%noting (%note-shared object %circle-table))
+  (cond ((and %noting *print-circle*) (%note-shared object %circle-table))
         (%print-nesting
          (let ((level %print-nesting) (%print-nesting nil))
-           (%print-object object out level)))
+           (cond ((not *print-circle*)
+                  (let ((%circle-table nil) (%noting nil))
+                    (%print-object object out level)))
+                 (%circle-table (%print-object object out level))
+                 (t (let ((%circle-table (%find-shared object)) (%circle-label 0))
+                      (%print-object object out level))))))
         (t (let ((%circle-table (if *print-circle* (%find-shared object) nil))
                  (%circle-label 0))
              (%print-object object out 0)))))
@@ -161,7 +174,15 @@ looks at it:
 
 The last clause is a printout starting: it finds the shared objects and
 prints from depth 0. The middle clause is a method's own printing: it
-prints at the method's depth with the table already there.
+prints at the method's depth, and usually with the table already there.
+Its inner `cond` covers a method that changes `*print-circle*` for its own
+printing. One that turns it off, with `(write x :circle nil)`, prints with
+no labels and notes nothing; one that turns it on inside a printout that
+had it off starts a table of its own; both are what SBCL does. As this step
+first wrote it, the middle clause was only the outer `let` and its call,
+and the first clause noted whenever `%noting` was true, so a method that
+turned `*print-circle*` off still had what it printed labelled; the review
+of this step found it.
 
 The first clause is the harder half of `*print-circle*`. Printing with it
 takes two passes over the object (chapter 52). The first walks everything

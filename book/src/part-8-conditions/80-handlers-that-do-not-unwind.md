@@ -85,17 +85,26 @@ handlers Rust has to know; deciding what to do with each is Lisp's:
 
 ```lisp
 (defun %signal (condition)
+  (%break-on-signal condition)
   (dolist (entry (%handler-marks '%handler-clusters '%handler-floor) nil)
-    (let ((place (cadr entry)))
+    (let ((%handler-floor (cadr entry)))
       (if (eql (car entry) 0)
           (dolist (clause (cddr entry))
             (when (typep condition (car clause))
-              (%unwind-to-handler place condition)))
+              (%unwind-to-handler (cadr entry) condition)))
           (dolist (handler (cddr entry))
             (when (typep condition (car handler))
-              (let ((%handler-floor place))
-                (funcall (cdr handler) condition))))))))
+              (funcall (cdr handler) condition)))))))
 ```
+
+Each entry is a list: a 0 for a `handler-case` record or a 1 for a
+`handler-bind` cluster, the entry's place on the mark chain, and its
+clauses or handlers. The binding of `%handler-floor` around each entry is
+explained below, in the section on what a handler sees while it runs. The
+first line, `%break-on-signal`, is for `*break-on-signals*`, the variable
+CLHS gives a programmer to enter the debugger before any handler sees a
+condition of a type they name; it came with the debugger's entry in
+chapter 82, and does nothing while the variable is nil.
 
 An entry for a `handler-case` carries the record's clause list, and when
 one of its clauses wants the condition, `signal` unwinds to that record
@@ -149,7 +158,7 @@ handlers *outside* its cluster are active. Without care, the walk would
 find them all again, since they are still on the stack.
 
 `signal` binds a second special variable, `%handler-floor`, to the place of
-the handler's cluster for the length of the call. When the walk meets that
+the handler's cluster while it calls the handler. When the walk meets that
 binding, it hides every record from the floor up to the binding itself.
 Records above the binding are the handler's own, such as a `handler-bind`
 inside the handler, and stay visible:
@@ -173,7 +182,10 @@ the call. `signal` asks `typep` whether each handler wants the condition,
 and `typep` can itself signal, for a type nobody defined. Without the floor,
 that error was offered to the same handler, whose test failed again, and
 `signal` went round until the step budget ran out. Now the floor is set for
-the tests too, as SBCL's is, and the error goes outwards. A report that
+the tests too, as SBCL's is, and the error goes outwards: in the `%signal`
+above, `%handler-floor` is bound around everything done with an entry, the
+`typep` tests included. As this step first wrote it, the binding was
+around the `funcall` alone. A report that
 fails is the same kind of trap: `error` reports a condition nobody handled,
 and if the report signals an error, that one has to be reported too. A
 report that fails now prints as SBCL prints it, `#<error printing a BAD>`.
@@ -181,18 +193,25 @@ report that fails now prints as SBCL prints it, `#<error printing a BAD>`.
 ## `error` in Lisp
 
 With a way to signal, `error` is three lines: make the condition, signal
-it, and if no handler took a non-local exit, stop.
+it, and if no handler took a non-local exit, enter the debugger.
 
 ```lisp
 (defun error (datum &rest arguments)
   (let ((condition (%designated-condition datum arguments 'simple-error)))
     (%signal condition)
-    (%signalled (%condition-type-of condition) (%condition-text condition))))
+    (invoke-debugger condition)))
 ```
 
-CLHS says `error` should then call the debugger, which is phase 3's step F.
-Until then the machine halts with the condition's type and report, as it
-always has, and a host reports it.
+That last line is what CLHS says, and it is not this step's. When this step
+was done there was no debugger, phase 3's step F, and the last line was
+`(%signalled (%condition-type-of condition) (%condition-text condition))`,
+a primitive that halted the machine with the condition's type and report,
+as an error nobody handled always had, for a host to report. Chapter 82
+gave `error` its `invoke-debugger`. With the debugger off, as it is in a new
+world, that calls a program's `*debugger-hook*` if there is one and then
+invokes the innermost `abort` restart, which the host loop offers, and only
+with no `abort` restart either does the machine halt as before; chapter 89
+builds the debugger a person at the console talks to.
 
 The arguments to `error` *designate* a condition: a condition itself, a
 condition type and its initargs, or a format control and its arguments,

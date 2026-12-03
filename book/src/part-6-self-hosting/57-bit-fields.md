@@ -57,7 +57,7 @@ The operations on fields are a few lines each:
 ```lisp
 (defun ldb (bytespec integer)
   (logand (ash integer (- (byte-position bytespec))) (- (ash 1 (byte-size bytespec)) 1)))
-
+...
 (defun dpb (newbyte bytespec integer)
   (let ((mask (%byte-mask bytespec)))
     (logior (logand integer (lognot mask))

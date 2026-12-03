@@ -185,9 +185,10 @@ The `TAIL` slot is there because of chapter 28's tail calls. If
 instruction. By the time the answer arrives, the machine has forgotten which
 kind of call it was, so the record remembers.
 
-The host's side is two functions. `pending` reads the request out of the heap
-as a Rust value:
+The host's side was two functions. `pending` reads the request out of the
+heap as a Rust value, which in this step had one kind:
 
+<!-- historical -->
 ```rust
 pub enum Request {
     ReadSource(String),
@@ -195,9 +196,13 @@ pub enum Request {
 ```
 
 and `complete` writes the answer back. A host that can answer straight away,
-meaning the native terminal or the tests, uses a third function that does
-both:
+meaning the native terminal or the tests, used a third function that did
+both. This is the code of that step; today's `Request` in
+`crates/quokka-vm/src/host.rs` has a kind for every request that came after
+(the console, the display, events, the clock, timers and journals), and
+today's `serve` follows below:
 
+<!-- historical -->
 ```rust
 pub fn serve(heap: &mut Heap, host: &mut dyn Host) -> bool {
     let Some(request) = pending(heap) else {
@@ -215,11 +220,28 @@ slices. The protocol allows the answer to come later. This host just happens
 to have it already. The old `Host` trait survives, demoted to what it really
 was: a way for a host that can answer at once to answer.
 
+It is still one call between slices, but since processes (chapter 90) there
+can be several requests waiting at once, one for each process that asked,
+and a timer must not be answered before its time. So `serve` now asks
+`next_due` for the first request that can be answered at the host's present
+time, and `serve_request` answers that one by its kind:
+
+```rust
+pub fn serve(heap: &mut Heap, host: &mut dyn Host) -> bool {
+    let now = host.now();
+    let Some((at, request)) = next_due(heap, now) else {
+        return false;
+    };
+    serve_request(heap, host, at, request)
+}
+```
+
 On the next slice the machine sees the register is not empty and picks up the
 answer:
 
 ```rust
 fn resume_request(&mut self, record: Value<'h>) -> Transition {
+    use crate::host::request;
     let state = self.mc.slot(record, request::STATE);
     if self.mc.symbol_is(state, request::WAITING) {
         return Transition::Block;
@@ -228,6 +250,7 @@ fn resume_request(&mut self, record: Value<'h>) -> Transition {
     let tail = self.mc.slot(record, request::TAIL) != Value::NIL;
     self.mc.set_register(Register::Request, Value::NIL);
     if self.mc.symbol_is(state, request::FAILED) {
+        ...
         return self.start_unwind(reply, Value::NIL);
     }
     if tail {
@@ -242,7 +265,8 @@ fn resume_request(&mut self, record: Value<'h>) -> Transition {
 
 A failure becomes a **condition** (chapter 20) of type `file-error`, which is
 Common Lisp's own type for it, signalled through the same unwinding `error`
-uses. A `handler-case` written for SBCL will catch it here too.
+uses. The cut part hands it to the library's handler first, when the library
+is loaded, so that it is signalled in Lisp as every error is (chapter 81). A `handler-case` written for SBCL will catch it here too.
 
 ## What it buys
 

@@ -65,8 +65,11 @@ binding around it supplies.
 
 `%references` is a global of the compiler, like the rest of its state,
 because the compiler is tier-0 Lisp, which has no special variables. `eval`
-sets it to a fresh pair around a defining form, puts it back afterwards
-whatever happens, and gives the definition what was noted. A `progn` at
+sets it around a defining form to a fresh list of three, `(cons nil (cons
+nil nil))`, whose three places hold the macros, the functions and the
+variables, puts it back afterwards whatever happens, and gives the
+definition what was noted. The block above fills one of the three places
+in each branch. A `progn` at
 top level is taken apart, each part a top-level form of its own, as
 `compile-file` treats it (CLHS 3.2.3.1), and each part that defines something is recorded as a definition of its
 own, with its own notes, so that `(progn (defun p1 () (g)) (defun p2 ()
@@ -176,8 +179,11 @@ Common Lisp's and SBCL cannot be the oracle.
 
 ## What is still missing?
 
-The cross-reference covers functions called by name and macros expanded;
-it does not record variables read or set, or functions inlined, since the
+The cross-reference covers functions called by name and macros expanded.
+The variables a definition reads without a binding around them are noted
+too, but only for the warning about undefined variables: a definition does
+not keep them, so nothing answers who reads a variable, and a variable set
+or bound is not noted at all. Nor are functions inlined, since the
 compiler inlines none. A function passed as a value, `(mapcar 'f ...)`, is
 not a call the compiler can see. And the index is a walk over every
 definition, which is quick for the hundreds a person types; the

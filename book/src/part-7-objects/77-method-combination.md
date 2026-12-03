@@ -114,8 +114,9 @@ Each operator combination is registered by one function:
               (%operator-effective-method gf methods name operator identity last)))))
   (%invalidate-dispatch)
   name)
-
+...
 (%define-operator-combination '+ '+ t)
+...
 (%define-operator-combination 'list 'list nil)
 ```
 
@@ -218,7 +219,7 @@ effective method:
 (defun %form-effective-method (gf methods spec form)
   (let* ((shape (%lambda-list-shape (%gf-lambda-list gf)))
          (code `(lambda (%emf-args)
-                  (let* ,(mapcar (lambda (entry) (%argument-binding entry (first shape) (second shape)))
+                  (let* ,(mapcan (lambda (entry) (%argument-bindings entry (first shape) (second shape)))
                                  spec)
                     (macrolet ((call-method (method &optional next-methods)
                                  (%expand-call-method method next-methods))
@@ -229,7 +230,11 @@ effective method:
     (%with-keyword-check gf methods (compile nil code))))
 ```
 
-`call-method` and `make-method` are local macros, which the compiler
+The `let*` binds the variables a long form's `:arguments` option names,
+each entry giving its own binding and, when it has one, its supplied-p
+variable's, which is why `%argument-bindings` returns a list and `mapcan`
+joins them; the section on what the review found says why it is done this
+way. `call-method` and `make-method` are local macros, which the compiler
 expands while it compiles the form. The arguments of the call are in
 `%emf-args`, a symbol of Quokka's own package `QUOKKA`, so no form a
 program writes can capture or shadow it by accident. A `call-method`

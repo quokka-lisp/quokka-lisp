@@ -78,8 +78,11 @@ property list, and Common Lisp says `nil` has all three.
 
 They accumulated quietly. Here is the tally that eventually settled it.
 
-Two are in the reader (chapter 8), in the one function that should need none:
+Two were in the reader (chapter 8), in the one function that should need
+none. This is `intern` as it was then; today's, in `heap.rs`, has no special
+case, and chapter 8 shows it:
 
+<!-- historical -->
 ```rust
 pub fn intern(&mut self, name: &str) -> Value<'h> {
     if name.eq_ignore_ascii_case("nil") { return Value::NIL; }
