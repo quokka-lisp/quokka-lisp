@@ -1,7 +1,7 @@
 # Tables
 
 > *Where this fits.* Chapter 96 made output into records, a tree that the
-> world owns and the page draws, and chapter 109 made some of those records
+> world owns and the page draws, and chapter 112 made some of those records
 > presentations that remember the object they show. So far records could
 > stack downwards or stand side by side, which is enough for a listener and
 > a picture but not for a list of cards whose phone numbers should line up.

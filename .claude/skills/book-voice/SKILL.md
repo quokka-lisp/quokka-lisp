@@ -424,7 +424,7 @@ In the book's voice, asking the reader's question instead of selling it:
      the chapter: what we built first, what it cost, and which chapter
      replaced it. Chapter 35's shallow binding is the model: the chapter
      teaches where a special variable's value lives today, and has a section
-     on shallow binding and why chapter 102 gave it up.
+     on shallow binding and why chapter 105 gave it up.
    - **A prediction that missed.** "This starts meaning something in phase 1",
      and it did not. Take the prediction out of the present tense and say, in
      that history section, what we expected and what happened instead.
@@ -432,7 +432,7 @@ In the book's voice, asking the reader's question instead of selling it:
      that an earlier one builds, because they were written out of order.
      Correct it; nothing needs saying.
 
-   A chapter that only tells a change (102, 111, 117) keeps its place and
+   A chapter that only tells a change (105, 114, 120) keeps its place and
    its story: it is the present for what it built. The chapter it changed
    points forward to it.
 

@@ -2,8 +2,8 @@
 
 > *Where this fits.* Phase 4 made the listener live text: every form you
 > type stays an editor, and Enter runs it (chapters 98 and 99). Phase 5 gave the
-> environment presentations and an inspector (chapter 109), and kept every
-> definition's source, the system's own included (chapters 84 and 115). This
+> environment presentations and an inspector (chapter 112), and kept every
+> definition's source, the system's own included (chapters 84 and 118). This
 > chapter uses all of that to help while you type: Up brings back a form
 > you entered before, Tab completes a name, a parenthesis with no partner is
 > drawn in red, and a click on a name opens its definition. They are the
@@ -17,7 +17,7 @@
 
 The page and the world talk in messages (chapter 94). A key goes to the
 world as an event, the world thinks, and its answer comes back with the next
-batch of messages. At the speeds chapter 111 measured, a round trip takes
+batch of messages. At the speeds chapter 114 measured, a round trip takes
 around 15 milliseconds in the browser. That is quick enough to complete a
 name when you press Tab, since you expect to wait a moment for a list. It
 is far too slow for anything that has to follow the caret: an arrow key
@@ -87,7 +87,7 @@ readtable makes of it, skipping strings, comments and characters as the
 reader does, and collects the *tokens*, the runs of characters the reader
 would turn into a symbol or a number (chapter 38). At first it asked the
 readtable about every character of the whole text, at 230 steps a
-character; chapter 111 tells how it came down to about 65.
+character; chapter 114 tells how it came down to about 65.
 
 Finding the symbol a token names needs care too. The obvious way is to call
 `read-from-string`, but reading a name *interns* it: it makes the symbol
@@ -123,7 +123,7 @@ beginning, the beginning is inserted, as readline does. Otherwise a list
 opens under the name, showing each candidate's kind and, for the chosen
 one, its lambda list: `(mapc function list &rest more)`. The lambda list
 comes from the definition's form, which the system's own definitions keep
-as text since chapter 115. While the list is open, the editor's key table
+as text since chapter 118. While the list is open, the editor's key table
 is the list's: Up and Down choose, Enter or Tab take one, Escape closes,
 and typing on narrows the list.
 
@@ -230,7 +230,7 @@ it one day.
 
 Red and green are the two colours that colour-blind readers most often
 cannot tell apart, which is one reason the marks are also bold. The colours
-are the theme's inks `+unmatched+` and `+matched+` (chapter 110), so a
+are the theme's inks `+unmatched+` and `+matched+` (chapter 113), so a
 theme can change either.
 
 ## Opening a name

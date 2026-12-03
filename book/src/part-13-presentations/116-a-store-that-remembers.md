@@ -1,9 +1,9 @@
 # A store that remembers
 
-> *Where this fits.* Chapter 112 let a metaclass see every write to its
+> *Where this fits.* Chapter 115 let a metaclass see every write to its
 > instances' slots. This chapter builds the first thing that needs it: the
 > core of the stores library, which keeps a collection of objects safe by
-> writing every change to a journal as it is made. Chapter 114 puts the
+> writing every change to a journal as it is made. Chapter 117 puts the
 > journal in the browser's storage, so that a reload brings everything back.
 
 *Status: done, the second sub-step of step G of phase 5 (#209); the
@@ -53,7 +53,7 @@ refused when it is added.
 
 The `setf` inside the transaction is an ordinary one. It reaches
 `stored-class`'s method of `(setf slot-value-using-class)`, the slot
-protocol of chapter 112, which writes a line in the transaction's *log*.
+protocol of chapter 115, which writes a line in the transaction's *log*.
 `slot-makunbound` reaches the same method's twin, since making a slot
 unbound is a change too. The log holds three kinds of line, newest first:
 
@@ -127,7 +127,7 @@ gained since, and replay gives it its initform.
 one object become an instance of another class, keeping its identity, so a
 plain card can become a `vip` card and every reference to it still finds it.
 A redefinition is a form typed at the listener, and comes back when the
-listener journal replays it (chapter 114); a `change-class` is something a
+listener journal replays it (chapter 117); a `change-class` is something a
 program did to one object, a command like a `setf`, and when a command does
 it nothing brings it back unless the data journal holds it. So it
 is made in a transaction, and logged as a line of its own that keeps the
@@ -254,4 +254,4 @@ finding the variable that holds it would need the package iterator, which
 the library defines only in its last file.
 
 The log that undoes a transaction cut short is kept after the transaction
-ends, too, and undoes it on request; chapter 124 tells how.
+ends, too, and undoes it on request; chapter 127 tells how.

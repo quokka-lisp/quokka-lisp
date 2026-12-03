@@ -243,7 +243,7 @@ the first build caught it, and the library's helper is now `%position-of`.
 Nothing structural prevented it from happening again, and it did, four
 times that we know of: `%stream-column` and `%common-lisp-package` were
 two. `%complete` replaced the channels library's function
-of that name (chapter 116), and the first form that waited on a channel
+of that name (chapter 119), and the first form that waited on a channel
 failed. The last went unnoticed until a review read the whole library
 (#211): the display defined a
 `%proper-list-p` of its own, which gives up after a thousand conses, for

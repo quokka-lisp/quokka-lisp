@@ -1,9 +1,9 @@
 # The Rolodex as a test
 
 > *Where this fits.* Phase 6 ends at a tutorial that runs as written, as
-> phase 5 did (chapter 118), and phase 6's is the Rolodex: a card index
+> phase 5 did (chapter 121), and phase 6's is the Rolodex: a card index
 > with a search bar, a table of cards, an editor whose fields check what
-> you type, and a layout with a slot for each. Chapters 119 to 125 built
+> you type, and a layout with a slot for each. Chapters 122 to 128 built
 > what it stands on. This chapter reads the tutorial once more as a list of
 > claims, turns it into a test, and tells the one thing the test found that
 > no earlier test had: a reload that could not open a viewer.
@@ -20,7 +20,7 @@ listed five sentences that could not be true whatever phase 6 built
 (#270). Two of them, a key given as a character, `(#\n)`, and a row's
 button given its card as a second argument, had become true on the way,
 because step E built commands and keys to the tutorial's shape (chapter
-122). The
+125). The
 other three needed changes to the tutorial, to the system, or to both.
 
 The first was a message. Section 3 changes a card outside a transaction to
@@ -43,7 +43,7 @@ store with a name and for one without:
 The second was about drawing. Section 5 said that `present` draws a card's
 name; it draws whatever `print-object` writes, `#<CARD Ada Lovelace>`, until
 the card's type has a presentation method that says otherwise (chapter
-109). The tutorial now defines one, of two lines, and explains it. That
+112). The tutorial now defines one, of two lines, and explains it. That
 changes one thing a reader sees later: the listener shows its values as
 presentations too, so a card it returns after section 5 appears as just
 its name. The tutorial says so where it first prints a card.
@@ -69,7 +69,7 @@ but the order is the tutorial's argument: the list first, then the
 commands that need an editor, then the editor. So the tutorial keeps its
 order and says what the warning means the first time one appears.
 
-Finally, systems. As in chapter 118, *New System*, `define-system` and
+Finally, systems. As in chapter 121, *New System*, `define-system` and
 *Start Application* are the environment proper, phase 8's. The program is
 typed into the listener, and the tutorial ends section 8 with the two forms
 that *Start Application* will one day stand for:
@@ -107,7 +107,7 @@ same object afterwards, and the editor showing the new field.
 
 ## The reload that could not open a viewer
 
-The gate's other half is that the Rolodex survives a reload. Chapter 114
+The gate's other half is that the Rolodex survives a reload. Chapter 117
 described how: the world opens its last snapshot and replays the journals
 written since, which hold every form the listener finished, with the
 host's answers to it. A test in `crates/quokka-wasm/src/unit/lib.rs` types
@@ -128,13 +128,13 @@ surface*. When `open-viewer` ran again, the layout was not there yet.
 
 The missing `open-layout` explained why. Opening a layout changes the
 records on the screen, and only the command loop may touch those (chapter
-107), so `open-layout` posts the work to the command loop and waits until
+110), so `open-layout` posts the work to the command loop and waits until
 it has been done. During a reload the command loop is the main process,
 and the main process was waiting too: replay runs each form in a thread of
 its own and waits for it with `join-thread`. Each was waiting for the
 other. That is a **deadlock**, and Quokka's scheduler notices one when the
 last process that could run parks; it signals `thread-deadlock` in the
-main thread (chapter 101). The replay caught the error, wrote it to the
+main thread (chapter 104). The replay caught the error, wrote it to the
 host's error console, and went on with the next form, which was
 `open-viewer`. The layout was placed only later, when the environment
 started and its command loop found the work still in the queue, which is
@@ -146,11 +146,11 @@ one replayed definitions, values, the clock, lines read and files written,
 and none of those touches the screen.
 
 We considered three ways out. `open-layout` and `open-viewer` could post
-their work and not wait, as they did before chapter 107; but then the
+their work and not wait, as they did before chapter 110; but then the
 layout would not exist when the form that opened it returns, at the
 listener as well as on replay, and the next form could not count on it.
 Replay could run each form in the main process instead of a thread; but
-the thread is what lets Stop, or the form's step allowance (chapter 114),
+the thread is what lets Stop, or the form's step allowance (chapter 117),
 give up one replayed form and go on with the next (#223), and what binds the host's answers for that form alone. Or the
 main process, while it waits for a replayed form, could do the command
 loop's work. We chose the third, since it makes a reload do what the
@@ -177,7 +177,7 @@ form:
 ```
 
 The main process runs only what the form posts. It reads no events, since
-events are not replayed (chapter 114), and it draws nothing, since the
+events are not replayed (chapter 117), and it draws nothing, since the
 surface is shown once replay is over. A process waits on one object, so
 both the form's end and a post wake the same one, the queue: the thread
 does it as it finishes, and `post-to-command-loop` now does it every time

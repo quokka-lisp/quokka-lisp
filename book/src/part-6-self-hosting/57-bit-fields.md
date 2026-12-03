@@ -103,7 +103,7 @@ the field.
 
 Everything above was written for integers of any size, and for a long time
 that was the only path, even for two small numbers. The review after phase
-5 (#211) measured what that cost, in steps of the machine (chapter 111),
+5 (#211) measured what that cost, in steps of the machine (chapter 114),
 for one call on fixnums inside a loop, and found it far out of line with
 the arithmetic around it (#256). Phase 5 had added vectors of bytes, and
 the code that fills one is shifts and masks:

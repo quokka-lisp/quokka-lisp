@@ -146,7 +146,7 @@ shows its source (`%show-code-buttons` and `%drawing-definition` in
 
 We built the recording in phase 4 and left the menu entry for phase 5,
 which then did not build it: for two phases every record paid for the walk
-and nothing read what it found, and the speed work of chapters 111 and 117
+and nothing read what it found, and the speed work of chapters 114 and 120
 went round it twice. The review after phase 5 asked us to build the entry
 or stop recording (#243). Building it showed that the rule was wrong for
 the code that draws most of all. A method counted only by its generic

@@ -1,7 +1,7 @@
 # Colours a program can name
 
 > *Where this fits.* Chapter 96 gave records inks, names such as `:coral`
-> and `:dim`, and left their colours to the page's style sheet. Chapter 109
+> and `:dim`, and left their colours to the page's style sheet. Chapter 112
 > moved a tile's frame into Lisp. This chapter moves the colours there too,
 > so that a program can define an ink of its own, and shade one, as the
 > tutorials do.
@@ -22,7 +22,8 @@ its disks by size with `(shade +teal+ (/ disk n))`. Neither had anything to
 stand on, and rule 1 says that what a user may want to change belongs in
 Lisp.
 
-The review after phase 4 offered three ways out (#150). The world could send
+The review after phase 4 (chapters 101 to 103) offered three ways out
+(#150). The world could send
 the page CSS for its inks, which gives up decision 1. The page's CSS could
 be declared the theme language, which takes `define-ink` out of the
 tutorials. Or the theme could be a Lisp object that the world sends as

@@ -1,6 +1,6 @@
 # Undo
 
-> *Where this fits.* Chapter 113 built stores: objects whose changes are
+> *Where this fits.* Chapter 116 built stores: objects whose changes are
 > made in transactions, journalled so that a reload gives them back, with
 > a log that takes a transaction back when it fails half way. The Rolodex
 > wants an *Undo* command that takes back the last change a person made,
@@ -36,7 +36,7 @@ before, as most programs' *Undo* does. There is no redo.
 Most of the work was there already. A transaction keeps a log of what it
 did, newest first: each object it added, each one it removed with the place
 it was taken from, and the old value of each slot the first time it changed
-it (chapter 113). When the transaction fails, the store walks that log and
+it (chapter 116). When the transaction fails, the store walks that log and
 puts everything back. Undo is the same walk made later, so we kept the log
 when the transaction ends normally instead of dropping it. The function
 that undid a failed transaction became `%undo-log`, which takes a store and
@@ -57,7 +57,7 @@ still be able to offer *Undo* for them, so every store now opens a
 transaction for each `store-add` and `store-remove`, and logs the writes
 made inside `with-transaction`. A write to its objects outside a
 transaction is made as before and cannot be undone. A journalled store
-refuses such a write, with the restarts chapter 113 described; a store that
+refuses such a write, with the restarts chapter 116 described; a store that
 is not journalled has no journal to protect, so it lets the write through.
 
 ## Where the history lives

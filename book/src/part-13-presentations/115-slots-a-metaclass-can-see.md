@@ -2,7 +2,7 @@
 
 > *Where this fits.* Chapter 73 built classes and instances, and chapter 78
 > the half of the metaobject protocol that lets a program look at classes.
-> Chapter 111 made slot access fast. This chapter opens the other half for
+> Chapter 114 made slot access fast. This chapter opens the other half for
 > slots: a program can define a class of classes, a *metaclass*, that sees
 > every read and write of its instances' slots. The stores of the next
 > chapter are built on it.
@@ -24,17 +24,18 @@ and SBCL implements it, answers with four generic functions:
 object's class, the object and the slot's definition, so a method
 specialised on a metaclass runs for every slot read of every instance of
 every class of that metaclass. Chapter 78 had set this aside as a non-goal.
-When the review after phase 4 asked how a store would see writes (#152), it
+When the review after phase 4 (chapters 101 to 103) asked how a store
+would see writes (#152), it
 offered a cheaper protocol of our own: a flag in each class that one generic
 function checks only on writes. We chose the standard one, so that a
 program written for SBCL's MOP works here.
 
 ## Keeping the fast path
 
-The cost was the worry. Chapter 111 had just brought `slot-value` down to
+The cost was the worry. Chapter 101 had just brought `slot-value` down to
 about 140 steps by finding a slot by its place, and a generic function call
 on every access would have doubled that. The answer is the one PCL found
-for SBCL, and the one chapter 74 already used for `make-instance`: a class
+for SBCL, and the one chapter 101 already used for `make-instance`: a class
 is *plain* while only the system's own methods of the four functions apply
 to it, and a plain class's slots are reached as before. Which classes are
 plain is worked out from the methods, and kept until a method is added.
@@ -53,7 +54,7 @@ found to read plainly, so reading the slots of one card after another asks
 nothing at all.
 
 Everything that reached slots by a shortcut had to respect the line. The
-constructor of chapter 111 fills a slot vector directly, so only a class
+constructor of chapter 114 fills a slot vector directly, so only a class
 whose writes are plain gets one; the accessor that reads by place is made
 for a class whose reads are plain, and the one that writes by place for a
 class whose writes are; and `shared-initialize` writes through the protocol

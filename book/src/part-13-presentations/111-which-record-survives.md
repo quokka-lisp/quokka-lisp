@@ -42,7 +42,7 @@ drawn, with nothing to remember, and a pointer to a record made in
 The old record knew some things the fresh one does not, all of them about
 the page: that it is shown; where it sits among its parent's children; how
 much of its text the page already has, so that more text can be sent as an
-append (chapter 99); an editor's caret, where the person left it; the table
+append (chapter 101); an editor's caret, where the person left it; the table
 by which an event finds the record its number names; whether it has the
 focus; and any note of a change already queued for the next message. All of
 that moves to the fresh record, in one function, `%take-identity`. What the

@@ -63,7 +63,7 @@ that `%handler-case` fell between the two answers. The machine's `fboundp`
 is true of any symbol that carries a special operator's code, so it was
 true of `%handler-case`; `special-operator-p` said no, so `fdefinition`
 looked for a function there and signalled, and help while you type, which
-asks what every name it lists is, signalled with it (chapter 116). SBCL's
+asks what every name it lists is, signalled with it (chapter 119). SBCL's
 `special-operator-p` is true of its own internal special forms, such as
 `sb-c::%within-cleanup`, and the standard allows an implementation special
 operators of its own outside the `COMMON-LISP` package. So `%handler-case`

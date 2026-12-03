@@ -360,33 +360,36 @@ Each chapter answers one question.
 | 98 | [The listener](part-12-display/98-the-listener.md) | What is a read-eval-print loop whose every earlier form can be changed and run again, and how does the debugger come to the browser? |
 | 99 | [Editing a form in the browser](part-12-display/99-editing-a-form-in-the-browser.md) | What does phase 4's gate show, and what is not there yet? |
 | 100 | [Drawing](part-12-display/100-drawing.md) | How does a picture become records the world keeps, so that a redrawn shape moves instead of being made again? |
-| 101 | [Waiting that parks](part-13-presentations/101-waiting-that-parks.md) | How does a process wait for another without spinning, and the machine wait for a time without a clock? |
-| 102 | [A value cell for each process](part-13-presentations/102-a-value-cell-for-each-process.md) | How does each thread see its own binding of a special variable without the switch between them walking anything? |
-| 103 | [Bytes and doubles](part-13-presentations/103-bytes-and-doubles.md) | How are arrays of bytes and of doubles stored a byte or a double to an element? |
-| 104 | [LOOP](part-13-presentations/104-loop.md) | Why port a forty-year-old macro instead of writing one, and what did it cost to make it fast enough? |
-| 105 | [A beginner's first pages](part-13-presentations/105-a-beginners-first-pages.md) | What else does a newcomer following a book meet first, and why was each missing? |
-| 106 | [What the tests had not run](part-13-presentations/106-what-the-tests-had-not-run.md) | What did two thousand tests find when `loop` let them run for the first time? |
-| 107 | [The command loop keeps turning](part-13-presentations/107-the-command-loop-keeps-turning.md) | How does the screen keep turning while a form runs, and who may touch the records? |
-| 108 | [Which record survives](part-13-presentations/108-which-record-survives.md) | When redisplay matches a fresh record with an old one, which is kept, and why does it matter? |
-| 109 | [Objects on the screen](part-13-presentations/109-objects-on-the-screen.md) | How does output point back at objects, and a command become a button, a key and a menu entry at once? |
-| 110 | [Colours a program can name](part-13-presentations/110-colours-a-program-can-name.md) | How does a theme move from the page's style sheet into Lisp, so that a program can define and shade a colour? |
-| 111 | [Where the time went](part-13-presentations/111-where-the-time-went.md) | How do you find where a slow system spends its time, in Lisp and in the machine under it? |
-| 112 | [Slots a metaclass can see](part-13-presentations/112-slots-a-metaclass-can-see.md) | How can a library see every write to an object's slots without slowing every other object? |
-| 113 | [A store that remembers](part-13-presentations/113-a-store-that-remembers.md) | How does a collection of objects survive a crash between two snapshots? |
-| 114 | [A world that keeps itself](part-13-presentations/114-a-world-that-keeps-itself.md) | How does a world in a browser tab survive a reload, or a crash, with no Save button? |
-| 115 | [The system reads its own source](part-13-presentations/115-the-system-reads-its-own-source.md) | How can a world with no files beside it show the source of its own functions? |
-| 116 | [Help while you type](part-13-presentations/116-help-while-you-type.md) | What must the screen decide by itself, at once, and what may it ask the program? |
-| 117 | [The second look](part-13-presentations/117-the-second-look.md) | What does the machine work out again on every step, and when may it keep an answer? |
-| 118 | [The tutorial as a test](part-13-presentations/118-the-tutorial-as-a-test.md) | How does a tutorial become a test, and what keeps the records on the page when a drawing changes order? |
-| 119 | [Events are objects](part-14-tables/119-events-are-objects.md) | How does a program say which events it wants, so that the page knows what to send, and how is every part of the screen reached from the keyboard? |
-| 120 | [Tables](part-14-tables/120-tables.md) | Who works out how wide a column is, when the world cannot measure its own text? |
-| 121 | [Fields](part-14-tables/121-fields.md) | Where does the text in a field live while it is not yet a value, and how does a form say why Save does not apply? |
-| 122 | [Commands that take more](part-14-tables/122-commands-that-take-more.md) | Where does a command's second argument come from, and how does a command ask first when nothing may wait? |
-| 123 | [Slots](part-14-tables/123-slots.md) | How does a program name the places on the screen its viewers open into, without teaching the tree of tiles anything new? |
-| 124 | [Undo](part-14-tables/124-undo.md) | How does a store take back its last change, and keep that ability across a reload without writing old values into its journal? |
-| 125 | [Files](part-14-tables/125-files.md) | Where does a file go in a world that may live in a browser tab, and what does closing a stream that failed half way leave behind? |
-| 126 | [The Rolodex as a test](part-14-tables/126-the-rolodex-as-a-test.md) | What did the Rolodex tutorial claim that was not true, and why could a reload not open its viewer? |
-| 127 | [Drawing only what changed](part-14-tables/127-drawing-only-what-changed.md) | How can a viewer drawn again after every event leave alone the rows that did not change? |
+| 101 | [Measured for being right](part-13-presentations/101-measured-for-being-right.md) | What did a generic call, a slot, a new instance and the screen's flush cost when someone first measured them, and how did that come down? |
+| 102 | [When something goes wrong](part-13-presentations/102-when-something-goes-wrong.md) | What must still happen when a computation is given up, two threads intern one name, or a person sets `*package*` to 5? |
+| 103 | [A tutorial for every gate](part-13-presentations/103-a-tutorial-for-every-gate.md) | Why did the roadmap grow to nine phases, each ending at a tutorial that runs as written, and where does a warning go? |
+| 104 | [Waiting that parks](part-13-presentations/104-waiting-that-parks.md) | How does a process wait for another without spinning, and the machine wait for a time without a clock? |
+| 105 | [A value cell for each process](part-13-presentations/105-a-value-cell-for-each-process.md) | How does each thread see its own binding of a special variable without the switch between them walking anything? |
+| 106 | [Bytes and doubles](part-13-presentations/106-bytes-and-doubles.md) | How are arrays of bytes and of doubles stored a byte or a double to an element? |
+| 107 | [LOOP](part-13-presentations/107-loop.md) | Why port a forty-year-old macro instead of writing one, and what did it cost to make it fast enough? |
+| 108 | [A beginner's first pages](part-13-presentations/108-a-beginners-first-pages.md) | What else does a newcomer following a book meet first, and why was each missing? |
+| 109 | [What the tests had not run](part-13-presentations/109-what-the-tests-had-not-run.md) | What did two thousand tests find when `loop` let them run for the first time? |
+| 110 | [The command loop keeps turning](part-13-presentations/110-the-command-loop-keeps-turning.md) | How does the screen keep turning while a form runs, and who may touch the records? |
+| 111 | [Which record survives](part-13-presentations/111-which-record-survives.md) | When redisplay matches a fresh record with an old one, which is kept, and why does it matter? |
+| 112 | [Objects on the screen](part-13-presentations/112-objects-on-the-screen.md) | How does output point back at objects, and a command become a button, a key and a menu entry at once? |
+| 113 | [Colours a program can name](part-13-presentations/113-colours-a-program-can-name.md) | How does a theme move from the page's style sheet into Lisp, so that a program can define and shade a colour? |
+| 114 | [Where the time went](part-13-presentations/114-where-the-time-went.md) | How do you find where a slow system spends its time, in Lisp and in the machine under it? |
+| 115 | [Slots a metaclass can see](part-13-presentations/115-slots-a-metaclass-can-see.md) | How can a library see every write to an object's slots without slowing every other object? |
+| 116 | [A store that remembers](part-13-presentations/116-a-store-that-remembers.md) | How does a collection of objects survive a crash between two snapshots? |
+| 117 | [A world that keeps itself](part-13-presentations/117-a-world-that-keeps-itself.md) | How does a world in a browser tab survive a reload, or a crash, with no Save button? |
+| 118 | [The system reads its own source](part-13-presentations/118-the-system-reads-its-own-source.md) | How can a world with no files beside it show the source of its own functions? |
+| 119 | [Help while you type](part-13-presentations/119-help-while-you-type.md) | What must the screen decide by itself, at once, and what may it ask the program? |
+| 120 | [The second look](part-13-presentations/120-the-second-look.md) | What does the machine work out again on every step, and when may it keep an answer? |
+| 121 | [The tutorial as a test](part-13-presentations/121-the-tutorial-as-a-test.md) | How does a tutorial become a test, and what keeps the records on the page when a drawing changes order? |
+| 122 | [Events are objects](part-14-tables/122-events-are-objects.md) | How does a program say which events it wants, so that the page knows what to send, and how is every part of the screen reached from the keyboard? |
+| 123 | [Tables](part-14-tables/123-tables.md) | Who works out how wide a column is, when the world cannot measure its own text? |
+| 124 | [Fields](part-14-tables/124-fields.md) | Where does the text in a field live while it is not yet a value, and how does a form say why Save does not apply? |
+| 125 | [Commands that take more](part-14-tables/125-commands-that-take-more.md) | Where does a command's second argument come from, and how does a command ask first when nothing may wait? |
+| 126 | [Slots](part-14-tables/126-slots.md) | How does a program name the places on the screen its viewers open into, without teaching the tree of tiles anything new? |
+| 127 | [Undo](part-14-tables/127-undo.md) | How does a store take back its last change, and keep that ability across a reload without writing old values into its journal? |
+| 128 | [Files](part-14-tables/128-files.md) | Where does a file go in a world that may live in a browser tab, and what does closing a stream that failed half way leave behind? |
+| 129 | [The Rolodex as a test](part-14-tables/129-the-rolodex-as-a-test.md) | What did the Rolodex tutorial claim that was not true, and why could a reload not open its viewer? |
+| 130 | [Drawing only what changed](part-14-tables/130-drawing-only-what-changed.md) | How can a viewer drawn again after every event leave alone the rows that did not change? |
 | — | [The environment, on paper](looking-ahead/the-environment-on-paper.md) | What will a person see and use once phases 4 to 6 are built, and what changes when a program is a live database of definitions instead of a pile of files? |
 
 Chapters 3 and 4 come before 5 and 6 because of the contracts-first rule: 3
@@ -441,13 +444,17 @@ Still to come, and deliberately so:
   them in the page; chapter 98 is the listener, live text in which any
   earlier form can be edited and run again; chapter 99 meets phase 4's
   gate, a form edited and evaluated in the browser; and chapter 100 adds
-  pictures, shapes drawn as SVG. Part XIII is phase 5: chapters 101 to 103
+  pictures, shapes drawn as SVG. Part XIII is phase 5, and opens with the
+  review after phase 4: chapter 101 what it measured and how five costs came
+  down, chapter 102 what went wrong when something failed, and chapter 103
+  how each tutorial became a phase's gate and the roadmap nine phases.
+  Chapters 104 to 106
   are its one change of image format (waiting that parks, a value cell for
-  each process, packed arrays), chapters 104 to 106 the library a book needs
-  and what it let the tests find, chapter 107 a screen that keeps turning
-  while a form runs, chapter 108 which of two matching records survives, and
-  chapter 109 presentations, commands and the inspector, chapter 110
-  themes as Lisp objects, chapter 111 the first round of speed work, chapter 112 the slot protocol, chapter 113 journalled stores, chapter 114 a world that keeps itself, chapter 115 the system's own source in the world, chapter 116 help while you type, chapter 117 the third round of speed work, and chapter 118 phase 5's gate, the Tower of Hanoi tutorial run as a test. Part XIV is phase 6, tables, fields and stores, and opens with chapter 119, events as objects that a viewer handles by methods, and the keyboard alone; chapter 120 adds tables, laid out by the page, chapter 121 fields bound to places, checked by their presentation types, and chapter 122 commands of more than one argument, a question asked before a command runs, and objects drawn by their type, chapter 123 layouts of named slots, chapter 124 undo, chapter 125 files kept in the world, chapter 126 phase 6's gate, the Rolodex tutorial run as a test, and chapter 127 `updating-output`, which draws again only the output whose inputs changed.
+  each process, packed arrays), chapters 107 to 109 the library a book needs
+  and what it let the tests find, chapter 110 a screen that keeps turning
+  while a form runs, chapter 111 which of two matching records survives, and
+  chapter 112 presentations, commands and the inspector, chapter 113
+  themes as Lisp objects, chapter 114 the first round of speed work, chapter 115 the slot protocol, chapter 116 journalled stores, chapter 117 a world that keeps itself, chapter 118 the system's own source in the world, chapter 119 help while you type, chapter 120 the third round of speed work, and chapter 121 phase 5's gate, the Tower of Hanoi tutorial run as a test. Part XIV is phase 6, tables, fields and stores, and opens with chapter 122, events as objects that a viewer handles by methods, and the keyboard alone; chapter 123 adds tables, laid out by the page, chapter 124 fields bound to places, checked by their presentation types, and chapter 125 commands of more than one argument, a question asked before a command runs, and objects drawn by their type, chapter 126 layouts of named slots, chapter 127 undo, chapter 128 files kept in the world, chapter 129 phase 6's gate, the Rolodex tutorial run as a test, and chapter 130 `updating-output`, which draws again only the output whose inputs changed.
   Still to come are the
   rest of the condition system, `loop` and the rest, in phases 3 to 5.
 - **Bytecode**, which is two things. A **bytecode VM** in Rust that executes a

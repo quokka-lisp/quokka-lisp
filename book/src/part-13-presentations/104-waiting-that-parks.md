@@ -9,12 +9,13 @@
 > clock. Phase 5's tutorials start processes that wait, and the browser's
 > world can now rest while they do.
 
-*Status: done, issue #147, step B of phase 5, with chapters 102 and 103.*
+*Status: done, issue #147, step B of phase 5, with chapters 105 and 106.*
 
 ## What waiting by yielding cost
 
 Chapter 91 said that a waiting thread costs a few steps each time the
-scheduler comes round to it. The review after phase 4 measured it, and it
+scheduler comes round to it. The review after phase 4 (chapters 101 to
+103) measured it, and it
 was 150 to 650 steps, because each turn runs the test again, and the test
 for a mutex is a compare-and-swap inside a closure called from a loop.
 Those steps are charged to whatever form is running, so a form that fitted
@@ -206,4 +207,4 @@ request and a scheduler that steps over a parked process and finds a
 deadlock in the same place. In Lisp, `%wait-until` is now two short
 functions and every wait names what it waits on. The process object grew,
 which is one of the three changes of image format phase 5 makes together
-before anyone keeps a world; the other two are chapters 102 and 103.
+before anyone keeps a world; the other two are chapters 105 and 106.

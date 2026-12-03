@@ -66,7 +66,7 @@ function is made once for each definition and kept on the symbol, and
 `macro-function` gives back the very function `(setf macro-function)` was
 given, so asking twice gives the same function, as in SBCL. Until #259 it
 made a new one every time, which `documentation` could not recognise
-(chapter 105).
+(chapter 108).
 
 ## Constants, and refusing to rebind them
 

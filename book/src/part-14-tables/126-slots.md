@@ -1,6 +1,6 @@
 # Slots
 
-> *Where this fits.* Chapter 109 put viewers in tiles, a tree of splits
+> *Where this fits.* Chapter 112 put viewers in tiles, a tree of splits
 > that `open-viewer` grows by halving the tile with the focus. That is
 > enough for a listener and a puzzle beside it, but a program of forms
 > wants to say where things go: the list on the left, the card being
@@ -63,7 +63,7 @@ The cost shows where the empty slot behaves like the viewer it is. It has
 a frame with Zoom, Split and Close, and Close must not apply to it, since
 closing an empty slot would take the slot away. Close's `:when` now asks
 whether the tile is an empty slot, and leaves a reason, as
-`viewer-fields-valid-p` does (chapter 121), so its button says *the slot is
+`viewer-fields-valid-p` does (chapter 124), so its button says *the slot is
 empty* when the pointer rests on it, and *the last tile stays* on the only
 tile there is, where it used to show its form, `(CONSP *SURFACE*) is
 false`.

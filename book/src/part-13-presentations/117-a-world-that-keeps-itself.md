@@ -1,6 +1,6 @@
 # A world that keeps itself
 
-> *Where this fits.* Chapter 113 gave stores a journal, kept for the moment
+> *Where this fits.* Chapter 116 gave stores a journal, kept for the moment
 > in a list in the world. This chapter gives the journal a home in the
 > host's storage, adds a journal of every form the listener runs, and
 > teaches the browser page to keep worlds: reload the tab, and the listener
@@ -20,8 +20,8 @@ Until phase 5, reloading the page threw the world away. The page fetched
 work was to download the world and serve the file again. `docs/design.md`
 had decided something else: a world has no Save button, and saves itself
 as you work, by snapshots of the whole world taken from time to time and,
-between them, journals of what changed. The review after phase 4 found
-none of it built (#145), and we chose to build all of it in phase 5 rather
+between them, journals of what changed. The review after phase 4
+(chapter 103) found none of it built (#145), and we chose to build all of it in phase 5 rather
 than a snapshot alone, because without a journal "no Save button" is a
 promise a crash can break.
 
@@ -31,7 +31,7 @@ A world writes two journals. The **listener journal** holds every form the
 listener finishes: its text, the package it ran in and the one it left,
 what it printed and its values as text, how it ended, and every answer the
 host gave it while it ran. The **data journal** holds the transactions of
-journalled stores that commands made, chapter 113's commands. Opening a
+journalled stores that commands made, chapter 116's commands. Opening a
 world loads its last snapshot and replays both: each form is evaluated
 again, and each transaction is made again.
 
@@ -59,7 +59,7 @@ a process switch between the read and the write gave two entries one
 number. Replay then skipped the second, as one the snapshot already had. A
 test that takes 800 numbers in two threads, switched every 37 steps, got
 734 different ones. The counter is now a vector of one, changed by
-compare-and-swap (chapter 91), as a record's identity is (chapter 107): a
+compare-and-swap (chapter 91), as a record's identity is (chapter 110): a
 process that finds the counter changed under it tries again (#228).
 
 The rest of the form is in the snapshot too, since its thread is a record
@@ -153,7 +153,7 @@ since the listener shows what the journal holds and not a second copy.
 While the form runs, the main process runs what the form posts to the
 command loop, and nothing else: a form that opens a viewer waits for the
 command loop to place it, and the main process is the command loop.
-Chapter 126 tells how we found that out. Three things can keep a form from being run again. It may not have finished
+Chapter 129 tells how we found that out. Three things can keep a form from being run again. It may not have finished
 the first time, because Stop ended it, in which case its effects were
 partial and repeating them would be a guess. Its replay may have diverged.
 Or its replay may not end. The first two are shown in the listener as they
@@ -426,7 +426,7 @@ only when it began with one of eighteen defining operators, `defun`,
 other form, a `store-add` typed at the listener say, would do again what
 the data journal already held. Phase 5's gate then added the listener
 journal, holding what the listener had *shown*, as text, to be put back on
-the screen and never evaluated (chapter 118).
+the screen and never evaluated (chapter 121).
 
 The review after phase 5 (#211) found what that left out. A `defun` inside
 a `progn` or a `let` was not journalled, nor a person's own defining macro,

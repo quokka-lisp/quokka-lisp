@@ -1,6 +1,6 @@
 # Commands that take more
 
-> *Where this fits.* Chapter 109 gave Quokka commands: a function with a
+> *Where this fits.* Chapter 112 gave Quokka commands: a function with a
 > name, bound to a button, a key, a menu entry and the command line, which
 > runs on one thing, a viewer or the object of a presentation. The Rolodex
 > needs commands that run on two, *Edit* on the list and the card you
@@ -46,7 +46,7 @@ the command's own, goes with the name, the way `define-command` puts its
 options with the name. The keyword `:object` the old `command-button` took
 is gone; no program used it.
 
-A right press on a card opens its menu (chapter 109), which now lists the
+A right press on a card opens its menu (chapter 112), which now lists the
 commands of a viewer whose second parameter takes a card, beside the
 commands defined on cards themselves. They run on the viewer the card is
 in. A card shown somewhere else, say in the listener after `(first
@@ -99,7 +99,7 @@ command's body is exactly what it would be without the question.
 `present` writes an object as a presentation of its type. Until now it
 wrote it as `prin1` would, which for a card is `#<CARD {4F21}>`. A
 presentation type can now say how its objects are drawn, with the same
-`define-presentation-method` that `parse-input` uses (chapter 121):
+`define-presentation-method` that `parse-input` uses (chapter 124):
 
 ```lisp
 (define-presentation-method present (object (type card) stream view)

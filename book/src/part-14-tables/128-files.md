@@ -1,7 +1,7 @@
 # Files
 
 > *Where this fits.* Quokka has had streams since chapter 95, Gray
-> streams that a program can define, and stores since chapter 113, objects
+> streams that a program can define, and stores since chapter 116, objects
 > kept in the world and journalled. What it did not have was files: a
 > reader following *Practical Common Lisp* got through two chapters and
 > stopped at the third, where the book saves its first database with
@@ -45,7 +45,7 @@ in the heap like any other: a name, a string of text and the time it was
 last written, in a table from names to files. Interlisp had the same idea
 in its `{CORE}` device, files in memory that disappeared when the machine
 was switched off. Quokka's survive that, because the heap does: a snapshot
-of the world (chapter 114) keeps the table with everything else, and when
+of the world (chapter 117) keeps the table with everything else, and when
 a reload replays the listener forms typed since the snapshot, the form that
 wrote a file writes it again. So the image host needed no storage code of
 its own, and that is most of why it came first.
@@ -141,12 +141,12 @@ commands in the listener's bar and at the command line.
 *Upload File* sends the page a message, `(:upload)`. The page asks the
 person to choose a file, reads it, and sends its name and text back to the
 world as an event, `(:upload :name "todo.txt" :text "...")`. Events became
-objects in chapter 119, so this one is an instance of a new class,
+objects in chapter 122, so this one is an instance of a new class,
 `upload`, and the platform puts the file on the image host before any
 viewer is asked. *Download File* asks for a file's name and sends the page
 `(:download name text)`, which the page saves the way it saves a world.
 
-Events are not journalled (chapter 114, #219), so an uploaded file is not
+Events are not journalled (chapter 117, #219), so an uploaded file is not
 made again by replaying anything. It is kept by the next snapshot, which
 the page takes as soon as the world has been idle for a moment.
 

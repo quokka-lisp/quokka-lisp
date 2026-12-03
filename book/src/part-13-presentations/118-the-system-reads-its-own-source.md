@@ -22,7 +22,8 @@ of `mapcar`, the world said it did not know. On a desktop the text is in
 `lisp/library/` and could be fetched, but the browser page has only
 `world.qi`, and its host answers every request for a file with *not found*.
 
-The review after phase 4 listed three ways out (#151). We could record the
+The review after phase 4 (chapters 101 to 103) listed three ways out
+(#151). We could record the
 text of every system definition in the image; we could keep only each
 definition's file and position and serve the `lisp/` files beside the
 world, fetching on demand; or we could embed the sources in the wasm

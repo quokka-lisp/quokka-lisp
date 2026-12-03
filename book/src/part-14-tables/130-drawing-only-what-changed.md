@@ -1,9 +1,9 @@
 # Drawing only what changed
 
-> *Where this fits.* Chapter 108 described how a viewer is drawn again
+> *Where this fits.* Chapter 111 described how a viewer is drawn again
 > after every event: `display-viewer` draws the whole picture into fresh
 > records, and *reconciliation* compares them with the records the page
-> has, so that only what differs is sent. Chapter 118 made that comparison
+> has, so that only what differs is sent. Chapter 121 made that comparison
 > linear in the number of records. This chapter is about the cost that is
 > left, which is drawing everything in the first place, and about the
 > macro CLIM has for not doing it: `updating-output`. With it, a key at a
@@ -18,12 +18,12 @@ hundred rows in under 50 ms, is met for a list that uses
 Phase 6 set itself a speed target when the Rolodex became its gate: a key
 at a list of a hundred rows, each a name, a phone number and a button,
 should take under 50 milliseconds in the browser (#169). The step
-benchmark of chapter 111 has such a list, `redisplay-100-button-rows`, and
-after the fixes of chapter 118 it cost 4.8 million steps a key. The
+benchmark of chapter 114 has such a list, `redisplay-100-button-rows`, and
+after the fixes of chapter 121 it cost 4.8 million steps a key. The
 browser runs about eighteen million steps a second, so 50 ms is about
 0.9 million: we were more than five times over.
 
-The profiler (chapter 111) said where the steps went. A quarter went to
+The profiler (chapter 114) said where the steps went. A quarter went to
 reconciling, which is already linear. Three quarters went to drawing: a
 hundred times `make-instance` for the row's records, `format` writing its
 text, and, for every record made, a walk up the stack to find the function
@@ -68,7 +68,7 @@ the cache value too.
 
 Quokka's redisplay builds a fresh tree of records and reconciles it with
 the old one, and the fresh records stay: each takes the identity of the
-old record it matched, the number the page knows it by (chapter 108). For
+old record it matched, the number the page knows it by (chapter 111). For
 `updating-output` we wanted the opposite for a piece that did not change.
 The old record should stay, and the page should hear nothing about it.
 
@@ -99,7 +99,7 @@ away.
 
 The rest of `%put-back-output` restores what drawing the body would have
 done besides making records. A field drawn inside the piece is registered
-with the viewer while it is drawn (chapter 121), so the record keeps the
+with the viewer while it is drawn (chapter 124), so the record keeps the
 fields drawn inside it and registers them again. And a record stream keeps
 the column it has written up to, which `fresh-line` reads; the record
 keeps the column its output ended in, so a `~&` after a row put back does
@@ -114,7 +114,7 @@ hash table from id to record looked like the obvious way to find one, and
 would not have worked here. An object with identity, such as a card, hashes
 in Quokka by its type alone, never by its address, because the collector
 moves objects (chapter 59), so a hundred cards would all land in one
-bucket. The search the reconciliation of chapter 118 already uses does
+bucket. The search the reconciliation of chapter 121 already uses does
 better: a drawing nearly always draws its pieces in the order it drew them
 last time, so the search starts where the last piece was found, and each
 piece is found at the first place it looks.

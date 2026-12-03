@@ -2,8 +2,8 @@
 
 > *Where this fits.* Part XII gave the world a screen: output records that
 > the world keeps and the page draws (chapter 96), viewers that draw
-> themselves again after every event, and a listener. Chapter 107 let the
-> screen keep turning while a form runs, and chapter 108 made the record on
+> themselves again after every event, and a listener. Chapter 110 let the
+> screen keep turning while a form runs, and chapter 111 made the record on
 > the page the one last drawn. This chapter makes what is on the screen
 > point back at objects: a value you can inspect, a disk you can click, and
 > commands that are buttons, keys and menu entries at once. With it, most of
@@ -36,7 +36,7 @@ of its own, the object and its presentation type:
 We considered two other places for the object. A table from records to
 objects beside the tree would have been two things to keep in step, and a
 property of the record could not hold it, since properties cross to the
-page and an object cannot. Keeping it in the record is what chapter 108
+page and an object cannot. Keeping it in the record is what chapter 111
 made safe: redisplay keeps the freshly drawn record, so a disk on the page
 holds the disk of the latest drawing.
 
@@ -102,8 +102,8 @@ the commands only if that declines it.
 
 Phase 4's page drew each viewer's title bar itself. That was the easy way,
 and it broke rule 1, since nobody could change from inside the world what a
-tile looks like. The review after phase 4 asked for the frame to be drawn by
-Lisp (#150), and the command bar, which lives in the frame, made it urgent.
+tile looks like. The review after phase 4 (chapters 101 to 103) asked for
+the frame to be drawn by Lisp (#150), and the command bar, which lives in the frame, made it urgent.
 Each viewer is now shown in a *tile*, a record holding a frame and then the
 viewer's own record, and the frame is drawn by a generic function,
 `display-viewer-frame`, whose default draws the title and a button for each
@@ -117,7 +117,7 @@ again only when `viewer-frame-cache-value`, its title and each bar
 command's label and whether it applies, has changed. Two more changes
 followed from the same measurement. Records lost their `:after` method on
 `initialize-instance`, so that `make-instance` takes its fast path for them
-(chapter 74's *plain* classes), and reconciliation compares a record's
+(chapter 101's *plain* classes), and reconciliation compares a record's
 properties as they are before turning them into what the page reads, which
 was half of its cost. A key now takes about 200 ms in the browser. The
 target is 4 ms, and the rest is the cost of an accessor and of
@@ -144,7 +144,7 @@ beginner nothing about what they had made; the review after phase 5 noticed
 it (#243).
 
 `open-viewer` makes the viewer where it is called, usually the listener's
-thread, and asks the command loop to place it (chapter 107's rule: only the
+thread, and asks the command loop to place it (chapter 110's rule: only the
 command loop touches the screen). The tile with the focus is split along its
 longer side, which the world knows because the page reports each tile's
 size, and the new viewer takes the focus. One trap was waiting here. The

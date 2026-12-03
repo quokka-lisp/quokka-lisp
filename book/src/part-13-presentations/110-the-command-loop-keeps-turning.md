@@ -3,7 +3,7 @@
 > *Where this fits.* Chapter 98 built the listener, and evaluated each form
 > inside the command loop, in the command that handled Enter: while a form
 > ran, no event was handled, no viewer ticked and nothing redrew. Chapter
-> 101 made waiting cheap. This chapter moves each listener form into a
+> 104 made waiting cheap. This chapter moves each listener form into a
 > process of its own, gives the screen a single owner that other processes
 > post to, and teaches the page to send pointer presses, raw keys and
 > animation frames: what a game and the next chapters' presentations need.
@@ -19,13 +19,14 @@ which kept the browser's world from ever going idle. One process with a
 nested command loop for reading had neither problem. Its cost was that a
 form computing for ten seconds froze every viewer for ten seconds, which
 the Quokka Hop tutorial cannot live with: its game is meant to keep running
-while you type at the listener beside it. Chapter 101 removed the reason,
+while you type at the listener beside it. Chapter 104 removed the reason,
 so the form could move.
 
 ## One owner for the screen
 
 Once two processes run code that draws, the records they draw into are
-shared data, and the review after phase 4 showed what that costs. A thread
+shared data, and the review after phase 4 (chapter 102) showed what that
+costs. A thread
 queued three thousand display notes while the main process flushed them,
 and a few hundred went missing, lost between the line that took the queue
 and the line that emptied it. Two ways out were on the table. One lock
@@ -53,7 +54,7 @@ command loop runs what was posted as it runs a command, and afterwards
 draws every visible viewer again, unless every thunk it ran was posted with
 `:redisplay nil`; then it only sends the page what changed. The last
 wake is for the one time the main process waits for posts without waiting
-for events, while a reload replays the listener's forms (chapter 126).
+for events, while a reload replays the listener's forms (chapter 129).
 `call-in-command-loop` posts and parks until the thunk has run, for a caller
 that needs its values.
 
@@ -62,7 +63,7 @@ next event, `%await-event`, and only an answer from the host ends that
 wait. `%post-event` gives it one, the event `(:posted)`, and the loop runs
 everything posted before it waits again. If the loop is not waiting at that
 moment, the primitive leaves a mark instead, and the loop's next
-`%await-event` answers at once. That is the permit of chapter 101 once more,
+`%await-event` answers at once. That is the permit of chapter 104 once more,
 and for the same reason: a post that falls between the loop's look at its
 queue and its wait would otherwise be lost.
 
@@ -148,7 +149,7 @@ that draws every frame needs frames. The page now sends all three. A viewer
 made with `:raw-keys t` said so on its record, and the page sent it every
 key, `(:key-down ...)` and `(:key-up ...)`, unless an editor inside it had
 the focus; since phase 6 a method for `key-down` is what asks for them
-(chapter 119). A press or release over a record is `(:pointer :target id
+(chapter 122). A press or release over a record is `(:pointer :target id
 :action :down :x x :y y :button b)`, the coordinates in the drawing's own
 units inside a picture. And while a viewer whose display time is
 `:every-frame` is on the page, the page sends `(:frame :seconds s)` at
@@ -161,7 +162,7 @@ A fraction goes as JavaScript writes it, `0.0167` or `1e-7`, which is what
 the world's event reader and the host's merging of frames both read. At
 first the page wrote it as Common Lisp writes a double, `0.0167d0`, so
 that the full reader would read it as one. But the world reads events with
-a small reader of its own since the speed work of chapter 117, and that
+a small reader of its own since the speed work of chapter 120, and that
 reader did not take the `d`, so every event with a fraction was dropped
 without a word: no frame ever ticked, and a click on a presentation worked
 only where both coordinates happened to be whole. Every test passed,

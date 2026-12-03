@@ -1,7 +1,7 @@
 # Fields
 
 > *Where this fits.* Chapter 99 gave the browser an editor for Lisp forms,
-> and chapter 119 let a viewer handle any event by a method. A program of
+> and chapter 122 let a viewer handle any event by a method. A program of
 > forms, such as the Rolodex of phase 6's tutorial, needs something
 > smaller and more common: a box to type a name or a phone number into,
 > which checks what you type and keeps it in the program's data. This
@@ -47,7 +47,7 @@ that reads the place and one that writes it, which the field keeps:
 
 Typing in the field runs one command that the platform provides, *edit
 field*, which writes the place. It runs as every command runs (chapter
-107), so every viewer on the screen is drawn again after it, and the list
+110), so every viewer on the screen is drawn again after it, and the list
 under the search bar shrinks as you type, though the Rolodex wrote no code
 for that.
 
@@ -62,7 +62,7 @@ inspector, than a draft in a slot. So a field never waits: it writes, and
 
 ## Checking what is typed
 
-What a field accepts is its **presentation type**, the type chapter 109
+What a field accepts is its **presentation type**, the type chapter 112
 gave every presentation. A type gets a method, `parse-input`, that turns
 the text into a value, and signals a condition when it cannot:
 
@@ -78,7 +78,7 @@ the text into a value, and signals a condition when it cannot:
 Parsing and checking are one step, so a `date` field would hand the
 program a date, not a string that looks like one. A type with no method
 of its own uses its supertype's: the presentation types form a lattice
-(chapter 109), and a class's name is a type whose supertypes are its
+(chapter 112), and a class's name is a type whose supertypes are its
 superclasses. With none at all, a string type takes the text as it is,
 and any other Lisp type reads the text as Lisp and checks the value with
 `typep`, so `:type 'integer` works without a method.
@@ -168,10 +168,10 @@ first tile has the keys.
 
 ## A form of fields
 
-`accepting-values` lays its fields out as a table (chapter 120), one row a
+`accepting-values` lays its fields out as a table (chapter 123), one row a
 field, its label in the first column and the field in the second, so the
 labels and the fields line up whatever the labels' lengths. Since it is a
-table, output inside it outside a field is the error chapter 120 described.
+table, output inside it outside a field is the error chapter 123 described.
 CLIM's options for `accepting-values` say how its waiting ends (an *OK*
 button, a window of its own) and have nothing to do here, so they are
 refused.
@@ -189,8 +189,8 @@ buttons and the command line share.
 That function cost more than it should have the first time. A tile's
 frame decides whether to draw its buttons again by comparing a short list,
 its title and each bar command's state, with the list it drew from
-(chapter 109), and it builds that list at every redisplay. We put the
-sentence saying why in the list, and the step benchmark (chapter 111)
+(chapter 112), and it builds that list at every redisplay. We put the
+sentence saying why in the list, and the step benchmark (chapter 114)
 measured a frame's redisplay at 81,686 steps where it had been 5,184:
 every redisplay formatted two sentences for every command that did not
 apply, to find out that they had not changed. The list now holds the

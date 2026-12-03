@@ -1,6 +1,6 @@
 # A beginner's first pages
 
-> *Where this fits.* Chapter 104 brought in `loop`, the first thing a
+> *Where this fits.* Chapter 107 brought in `loop`, the first thing a
 > newcomer following a book would miss. This chapter adds the next few:
 > tabulation in `format`, random numbers, the clock, documentation strings
 > and asking yes or no. None is hard, and each was missing for a reason
@@ -70,7 +70,7 @@ the same state, which CLHS asks for.
 
 ## The clock
 
-The time comes from the host (chapter 101), in milliseconds since 1970.
+The time comes from the host (chapter 104), in milliseconds since 1970.
 Common Lisp counts *universal time* in seconds since 1900, so
 `get-universal-time` adds the seventy years between, and
 `decode-universal-time` turns a count of days into a date with Howard

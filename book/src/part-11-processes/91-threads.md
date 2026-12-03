@@ -43,7 +43,7 @@ process to sleep and waking it.
 *Later:* it cost 150 to 650 steps a turn, charged to whatever form was
 running, and a world with a waiting thread in it was never idle. Since
 phase 5 a waiting thread parks in the scheduler until it is woken
-(chapter 101), and the `grab-mutex` below waits that way.
+(chapter 104), and the `grab-mutex` below waits that way.
 
 ## A thread's base
 

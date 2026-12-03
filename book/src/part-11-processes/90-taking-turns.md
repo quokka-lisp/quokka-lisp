@@ -155,7 +155,7 @@ open in the two processes, which in practice is a few dozen.
 *Later:* in practice it was sometimes ten thousand, and a switch took
 milliseconds inside one step. Since phase 5 each process keeps its own
 value cells for the variables it binds, and a switch walks nothing
-(chapter 102).
+(chapter 105).
 
 ## Ending a process
 
@@ -191,7 +191,7 @@ Another process is not the only thing that can ask. Since the end of
 phase 6 a process can be given a *step allowance*, a number of its own
 steps after which the machine makes the same request itself. The page uses
 it to give up a form that does not end when a world replays its journal,
-and chapter 114 tells why it is counted in steps and not in seconds.
+and chapter 117 tells why it is counted in steps and not in seconds.
 
 What we could not do the same way is *interrupt* a process: run a function
 inside it and then let it carry on where it was. That is what Ctrl-C into

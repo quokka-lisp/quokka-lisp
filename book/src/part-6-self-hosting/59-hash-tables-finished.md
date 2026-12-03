@@ -108,9 +108,12 @@ gives its body a local macro that returns the next key and value each time
 it is called, from a list of the entries taken when the form starts.
 
 The standard streams `*terminal-io*`, `*debug-io*`, `*query-io*`,
-`*error-output*` and `*trace-output*` exist now, and each is the console
-stream that `*standard-output*` already was; tier 1 has nowhere else to
-write. Reading from the two-way ones waits for tier 2's streams. With them, a
+`*error-output*` and `*trace-output*` exist now. Each was at first the
+console stream that `*standard-output*` already was, since tier 1 had
+nowhere else to write. `*error-output*` has been a stream of its own since
+the review after phase 4, written through a host request of its own, so
+that a host can keep warnings and errors apart from output (chapter
+103). Reading from the two-way ones waits for tier 2's streams. With them, a
 stream designator of `t` means `*terminal-io*`, as CLHS says, except in
 `format`, where `t` means `*standard-output*`, as CLHS also says.
 

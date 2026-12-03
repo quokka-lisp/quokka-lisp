@@ -194,7 +194,7 @@ evaluates, so the world it leaves holds that form in `+` and its report in
 `*`; the next rebuild moved them to `++` and `**` and added its own, and
 the grandchild was a dozen words larger than its parent. The rebuild now
 sets the REPL's variables to nil as it finishes, as it empties the caches
-chapter 115 describes, and a rebuilt world starts its history afresh.
+chapter 118 describes, and a rebuilt world starts its history afresh.
 
 What this buys is that everything a person might want to change is now
 changeable from inside the running image: how a form is read, how it is

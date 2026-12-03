@@ -7,7 +7,7 @@
 > cell of its own for the variables it binds instead, as SBCL's threads
 > have, so that a switch costs the same however deep the bindings go.
 
-*Status: done, issue #175, step B of phase 5, with chapters 101 and 103;
+*Status: done, issue #175, step B of phase 5, with chapters 104 and 106;
 indices are given back since #247 and checked on load since #244, after
 phase 6.*
 
@@ -15,7 +15,8 @@ phase 6.*
 
 Chapter 90 ended its section on bindings by saying that a switch costs one
 exchange for each binding open in the two processes, "which in practice is
-a few dozen". The review after phase 4 asked what happens when it is not.
+a few dozen". The review after phase 4 (chapters 101 to 103) asked what happens when it
+is not.
 It ran 25 million steps of arithmetic at the bottom of a recursion that
 binds one special variable at each level, alone and with one other thread
 that did nothing but yield:

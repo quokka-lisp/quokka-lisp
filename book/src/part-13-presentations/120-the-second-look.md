@@ -1,8 +1,8 @@
 # The second look
 
-> *Where this fits.* Chapter 111 found where a key at the Tower of Hanoi
+> *Where this fits.* Chapter 114 found where a key at the Tower of Hanoi
 > spent its time and brought it from 290 ms to about 17 ms in the browser,
-> against a target of 4. Chapter 116 then added help while you type, which
+> against a target of 4. Chapter 119 then added help while you type, which
 > makes every listener entry do a little more. This chapter is the third
 > round of the same speed work (#169): what the machine did on every step
 > that it did not need to, and four places in Lisp where the same work was
@@ -17,7 +17,7 @@ targets are 4 and 30.*
 
 ## Measuring first
 
-We measured the way chapter 111 did, with two tests in `crates/quokka-wasm`
+We measured the way chapter 114 did, with two tests in `crates/quokka-wasm`
 that press the arrow keys at the puzzle four hundred times and enter four
 hundred forms at the listener. Run natively they gave a key 12.1 ms and a
 form 13.3 ms. The Lisp profiler (the `step-profile` feature, which notes the
@@ -57,7 +57,7 @@ slot and that vector's header every time.
 The standard answer is an **inline cache**: keep the answer, and the key it
 was found for, and look again only when the key changes. Deutsch and
 Schiffman's Smalltalk-80 kept one at each call site for method lookup
-(chapter 74 uses the idea for generic functions); here it is one cache in
+(chapter 101 uses the idea for generic functions); here it is one cache in
 the machine for the instruction fetch. The machine (`Vm` in
 `crates/quokka-vm/src/vm.rs`) now has a field `fetch` that holds the
 function it is for, where its code lies in the heap, the code's length,
@@ -92,14 +92,14 @@ both tests, and a step now costs about 40 ns.
 
 ## A frame drawn again for one word
 
-The Lisp profile was flat, as chapter 111 left it, but one subtree stood
+The Lisp profile was flat, as chapter 114 left it, but one subtree stood
 out: drawing the tile's frame again took 28% of a key. The frame is the
-title and the command bar's buttons (chapter 109), and it is drawn again
+title and the command bar's buttons (chapter 112), and it is drawn again
 only when its *cache value* changes, the title and each command's state.
 The puzzle's title counts the moves, "Tower of Hanoi · move 3 of 15", so it
 changes on every key, and the whole frame was made again: a text record, a
 button record for each command, each with its closure, and then
-reconciliation (chapter 108) to compare the fresh records with the old ones
+reconciliation (chapter 111) to compare the fresh records with the old ones
 and find that only the title's text differed.
 
 The cache value already says what changed. When the frame is the one the
@@ -125,7 +125,7 @@ In the cache value each command's state is four items: its name, its
 label, whether it applies, and the reason its `:when` test left when that
 test signalled (nil when the test was simply false). It was three items
 when we wrote `%refresh-frame`, and a fourth came when the buttons learned
-to say why they do not apply (#302, chapters 109 and 121). The walks over the states
+to say why they do not apply (#302, chapters 112 and 124). The walks over the states
 went on stepping three at a time. With one command on the bar nothing
 showed, since there was no second state to misread. The puzzle has two,
 Back and Forward, and the walk took Back's reason, usually nil, for the
@@ -147,7 +147,7 @@ the page.
 Two smaller things came out of the same profile. The fast path first
 recognised the title record with `typep`, which looks the class up by name
 each time; it now looks only at the records' properties. And the function
-that finds which function drew a record (chapter 109) called a second
+that finds which function drew a record (chapter 112) called a second
 function for every frame of the stack it walked to turn a name into a
 symbol, where most names already are symbols.
 
@@ -156,7 +156,7 @@ symbol, where most names already are symbols.
 The listener's profile turned up three more costs, two of them our own
 recent work.
 
-The first was chapter 116's. Every new entry is a Lisp editor, and a Lisp
+The first was chapter 119's. Every new entry is a Lisp editor, and a Lisp
 editor announces its syntax, which `editor-syntax` works out by walking the
 readtable: a twentieth of a round trip, to compute the same answer every
 time. It is now kept with the readtable it came from and a token,
@@ -222,6 +222,6 @@ not be drawn again while they are the same; `docs/design.md` names it. The
 other is reconciliation that matches records by what they show and not only
 by their place: when a disk moved from one peg to another, the records after
 it shifted, and at the end of this round they were removed and sent again
-rather than kept. Chapter 118 matches them by what they show. The
+rather than kept. Chapter 121 matches them by what they show. The
 generic call (133 steps, target 100) and `make-instance` (626, target 500)
 were not worked on in this round.

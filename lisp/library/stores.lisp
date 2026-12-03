@@ -13,7 +13,7 @@
 ;;;;
 ;;;; A stored object is an instance of a class whose metaclass is
 ;;;; `stored-class`, which sees every write to its slots through the slot
-;;;; protocol (#152, chapter 112). Inside `with-transaction` a write is
+;;;; protocol (#152, chapter 115). Inside `with-transaction` a write is
 ;;;; noted, and journalled with the others when the transaction ends; a
 ;;;; transaction that does not end normally is undone. Outside one, a write
 ;;;; to an object in a journalled store is an error with restarts, as

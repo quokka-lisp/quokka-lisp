@@ -8,7 +8,7 @@
 > sounds, file contents and network data are made of the one, and the
 > sample buffers of computed sounds of the other.
 
-*Status: done, issue #153, step B of phase 5, with chapters 101 and 102.*
+*Status: done, issue #153, step B of phase 5, with chapters 104 and 105.*
 
 ## A picture at a word a byte
 
@@ -60,7 +60,7 @@ questions like any other type, and each question of `subtypep` asked
 afresh costs tens of thousands of steps. Nobody noticed while `subtypep`
 kept every answer it had ever worked out, because some earlier test had
 always asked the same question. When we bounded that memo (#264, chapter
-104), ansi-test's PRINT.VECTOR.2, which makes a vector of each
+107), ansi-test's PRINT.VECTOR.2, which makes a vector of each
 `(unsigned-byte 2)` to `(unsigned-byte 100)`, found its answers gone and
 took fifteen million steps where ten were allowed (#308).
 

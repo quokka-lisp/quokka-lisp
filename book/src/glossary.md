@@ -102,7 +102,7 @@ uses one to make it impossible to hold a value across a garbage collection.
 **Byte specifier.** What `(byte size position)` returns: the name of a field of SIZE bits in an integer, starting POSITION bits from the least significant. Not eight bits, despite the name. `ldb` reads such a field and `dpb` replaces it; in Quokka, as in SBCL, a byte specifier is a cons of the two numbers. ([57](part-6-self-hosting/57-bit-fields.md))
 
 <a id="cache-value"></a>
-**Cache value.** A summary of what a piece of output shows, kept with it so that the output is drawn again only when the summary changes. CLIM's `updating-output` takes one; Quokka's tile frames use `viewer-frame-cache-value`. ([109](part-13-presentations/109-objects-on-the-screen.md))
+**Cache value.** A summary of what a piece of output shows, kept with it so that the output is drawn again only when the summary changes. CLIM's `updating-output` takes one; Quokka's tile frames use `viewer-frame-cache-value`. ([112](part-13-presentations/112-objects-on-the-screen.md))
 
 <a id="call-frame"></a>
 **Call frame.** The record the bytecode machine keeps on its stack for one call while it runs: where to return to and what the caller was doing, and since #130 the call itself, the callee and its arguments as passed. Not the interpreter's [frame](#frame), which is one pending step of an evaluation. ([25](part-3-compiling/25-a-machine-made-of-instructions.md), [86](part-10-frames/86-frames-keep-their-calls.md))
@@ -170,18 +170,18 @@ turns out to be. ([28](part-4-the-compiler/28-a-compiler-in-the-language-it-comp
 **Collection.** One run of the [garbage collector](#garbage-collection).
 
 <a id="command"></a>
-**Command.** An ordinary function with a description beside it: what it applies to, its label, its keys, whether it is in its viewer's command bar, and when it makes sense. Defined with `define-command`, it is reached by a button, a key, a menu and the command line. From CLIM. ([109](part-13-presentations/109-objects-on-the-screen.md))
+**Command.** An ordinary function with a description beside it: what it applies to, its label, its keys, whether it is in its viewer's command bar, and when it makes sense. Defined with `define-command`, it is reached by a button, a key, a menu and the command line. From CLIM. ([112](part-13-presentations/112-objects-on-the-screen.md))
 
 <a id="command-loop"></a>
 **Command loop.** The environment's top level: wait for an event, give it to the viewer it is for, redraw what changed, and wait again. A form that wants input runs one inside itself until its line arrives. ([96](part-12-display/96-output-records.md))
 
 <a id="compiler-macro"></a>
-**Compare-and-swap.** One indivisible step that changes a place to a new value only if the place still holds an expected old value, and answers what it held. When two threads try at once, exactly one succeeds and the other sees what the first wrote, so it settles a race without a lock. Quokka's `%compare-and-swap-svref` is one primitive, which no process switch can interrupt; the [mutex](#mutex) and the wait queue are built on it. ([91](part-11-processes/91-threads.md), [101](part-13-presentations/101-waiting-that-parks.md))
+**Compare-and-swap.** One indivisible step that changes a place to a new value only if the place still holds an expected old value, and answers what it held. When two threads try at once, exactly one succeeds and the other sees what the first wrote, so it settles a race without a lock. Quokka's `%compare-and-swap-svref` is one primitive, which no process switch can interrupt; the [mutex](#mutex) and the wait queue are built on it. ([91](part-11-processes/91-threads.md), [104](part-13-presentations/104-waiting-that-parks.md))
 
 **Compiler macro.** An optional rewrite of calls to a global function, applied by the compiler before it compiles the call: `(define-compiler-macro square (&whole form x) (if (numberp x) (* x x) form))` turns `(square 5)` into `25` and leaves `(square y)` alone by returning its own form. The function itself is unchanged and still callable. Quokka's compiler applies them, except where a local function of the same name is in scope. ([53](part-6-self-hosting/53-compiling-on-request.md))
 
 <a id="completion-of-names"></a>
-**Completion (of names).** Finishing a half-typed name from the names that exist, on a key such as Tab: one candidate is inserted, several are offered in a list. Quokka's matches by hyphenated parts too, so `m-v-b` finds `multiple-value-bind`, as Zmacs did. ([116](part-13-presentations/116-help-while-you-type.md))
+**Completion (of names).** Finishing a half-typed name from the names that exist, on a key such as Tab: one candidate is inserted, several are offered in a list. Quokka's matches by hyphenated parts too, so `m-v-b` finds `multiple-value-bind`, as Zmacs did. ([119](part-13-presentations/119-help-while-you-type.md))
 
 <a id="completion-queue"></a>
 **Completion queue.** A place where a program leaves requests and the system
@@ -243,10 +243,10 @@ it was in. ([6](part-1-substrate/06-cheneys-algorithm.md))
 **Declaration.** Information about a program written at the start of a body, `(declare ...)`: that a variable is unused, holds a fixnum, or should be fast. An implementation may ignore every kind except `special`, which makes a variable dynamic for one binding or one region of code. ([50](part-6-self-hosting/50-first-gaps.md))
 
 <a id="debounce"></a>
-**Debounce.** Doing something a moment after the last of a run of changes, each change pushing the moment back, so that a burst costs one action, not one each. Alone it never acts while changes keep coming, so the page's checkpoint also has a ceiling, a time after the first change by which it acts anyway. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))
+**Debounce.** Doing something a moment after the last of a run of changes, each change pushing the moment back, so that a burst costs one action, not one each. Alone it never acts while changes keep coming, so the page's checkpoint also has a ceiling, a time after the first change by which it acts anyway. ([117](part-13-presentations/117-a-world-that-keeps-itself.md))
 
 <a id="deadlock"></a>
-**Deadlock.** Every process waiting for another, so that none will ever go on. Quokka's scheduler finds one when the last process that could run parks and nobody waits on the host, and signals `thread-deadlock` in the main thread. ([101](part-13-presentations/101-waiting-that-parks.md), [126](part-14-tables/126-the-rolodex-as-a-test.md))
+**Deadlock.** Every process waiting for another, so that none will ever go on. Quokka's scheduler finds one when the last process that could run parks and nobody waits on the host, and signals `thread-deadlock` in the main thread. ([104](part-13-presentations/104-waiting-that-parks.md), [129](part-14-tables/129-the-rolodex-as-a-test.md))
 
 <a id="debugger"></a>
 **Debugger.** The program that takes over when an error is not handled: it shows the condition, the restarts and the stack, and lets the person evaluate forms where the error happened, choose a restart, return from a frame, or redefine a function and [retry its frame](#retrying-a-frame). Quokka's terminal debugger answers like SBCL's, with a `0]` prompt. ([89](part-10-frames/89-the-debugger.md))
@@ -276,10 +276,10 @@ name) or a character (a string of one); `string` turns any into a string.
 **Desktop.** A named arrangement of viewers that you switch between, one per task. The idea is *Rooms*, built for Interlisp-D at Xerox PARC in 1986. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
 
 <a id="devtools-protocol"></a>
-**DevTools protocol.** The messages a browser's developer tools send it to inspect and drive a page: open one, evaluate an expression in it, reload it, crash it. A test can send them too, which is how the page with storage is tested in a real browser. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))
+**DevTools protocol.** The messages a browser's developer tools send it to inspect and drive a page: open one, evaluate an expression in it, reload it, crash it. A test can send them too, which is how the page with storage is tested in a real browser. ([117](part-13-presentations/117-a-world-that-keeps-itself.md))
 
 <a id="dialog"></a>
-**Dialog.** A question shown over a [viewer](#viewer) with buttons to answer it. In Quokka a command with `:confirm` shows one instead of running, and its first button runs the command, since nothing may wait for the answer. ([122](part-14-tables/122-commands-that-take-more.md))
+**Dialog.** A question shown over a [viewer](#viewer) with buttons to answer it. In Quokka a command with `:confirm` shows one instead of running, and its first button runs the command, since nothing may wait for the answer. ([125](part-14-tables/125-commands-that-take-more.md))
 
 <a id="differential-testing"></a>
 **Differential testing.** Running the same test on several implementations and requiring them to agree. You need not know the right answer — only notice a disagreement, which takes your own understanding out of the loop. Quokka runs each Lisp file interpreted and compiled, natively and under WebAssembly, and on SBCL. ([12](part-2-reading-and-running/12-agreeing-with-something-else.md), [33](part-5-the-image/33-two-evaluators-one-answer.md))
@@ -365,10 +365,10 @@ also counts down a step budget, so it can stop between instructions (rule 4).
 ([25](part-3-compiling/25-a-machine-made-of-instructions.md))
 
 <a id="field"></a>
-**Field.** A box on the screen to type a value into, bound to a [place](#place): it shows what the place holds and writes what is typed, once its [presentation](#presentation) type accepts it. Text not accepted yet is kept by the field, with a complaint under it, and the place is left alone. ([121](part-14-tables/121-fields.md))
+**Field.** A box on the screen to type a value into, bound to a [place](#place): it shows what the place holds and writes what is typed, once its [presentation](#presentation) type accepts it. Text not accepted yet is kept by the field, with a complaint under it, and the place is left alone. ([124](part-14-tables/124-fields.md))
 
 <a id="file-host"></a>
-**File host.** A kind of storage a file can be on, named by the host part of a pathname: Quokka's design has the image host, files in the world's heap; the browser host; the local host, the native machine's disk; and remote hosts. Only the image host is built. ([125](part-14-tables/125-files.md))
+**File host.** A kind of storage a file can be on, named by the host part of a pathname: Quokka's design has the image host, files in the world's heap; the browser host; the local host, the native machine's disk; and remote hosts. Only the image host is built. ([128](part-14-tables/128-files.md))
 
 <a id="fill-pointer"></a>
 **Fill pointer.** An index into a vector saying how many of its elements are in use: `length` answers it, `vector-push` stores at it and moves it on, and the elements after it stay in the vector unseen. ([55](part-6-self-hosting/55-arrays.md))
@@ -530,7 +530,7 @@ where it was. Booting means loading one rather than running a build.
 ([7](part-1-substrate/07-saving-a-world.md))
 
 <a id="image-host"></a>
-**Image host.** The [file host](#file-host) whose files are objects in the world's own heap, so that a snapshot of the world keeps them. In Quokka a plain string names a file there, in the browser and at the terminal alike. Interlisp's `{CORE}` device was the same idea. ([125](part-14-tables/125-files.md))
+**Image host.** The [file host](#file-host) whose files are objects in the world's own heap, so that a snapshot of the world keeps them. In Quokka a plain string names a file there, in the browser and at the terminal alike. Interlisp's `{CORE}` device was the same idea. ([128](part-14-tables/128-files.md))
 
 <a id="immediate"></a>
 **Immediate.** A value stored entirely in its own word, referring to nothing:
@@ -544,13 +544,13 @@ a character, `nil`, `t`. Contrast a *reference*, which points into the heap.
 **Implicit progn.** A body that is a sequence of forms yielding the last — the bodies of `lambda`, `defun`, `let` and most else. Nobody writes the `progn`; it is what a body means. ([13](part-2-reading-and-running/13-the-special-operators.md))
 
 <a id="incremental-redisplay"></a>
-**Incremental redisplay.** Drawing again only the parts of a picture whose inputs changed. CLIM's `updating-output` names a piece of output and says what it depends on, its *cache value*; when the next drawing finds the same piece with an unchanged cache value, the old output is used again without running the code that drew it. ([127](part-14-tables/127-drawing-only-what-changed.md))
+**Incremental redisplay.** Drawing again only the parts of a picture whose inputs changed. CLIM's `updating-output` names a piece of output and says what it depends on, its *cache value*; when the next drawing finds the same piece with an unchanged cache value, the old output is used again without running the code that drew it. ([130](part-14-tables/130-drawing-only-what-changed.md))
 
 <a id="ink"></a>
 **Ink.** A name the theme gives a colour, such as `:accent` or `:error`, which output is written in. The world sends the name; the page's style sheet decides the colour, light and dark. ([96](part-12-display/96-output-records.md))
 
 <a id="inline-cache"></a>
-**Inline cache.** A remembered answer kept with the key it was found for, so that the next time the key is the same the answer is used without looking again. Deutsch and Schiffman's Smalltalk-80 kept one at each call for method lookup; Quokka keeps one in each generic function ([74](part-7-objects/74-generic-functions.md), [111](part-13-presentations/111-where-the-time-went.md)) and one in the machine for the running function's code ([117](part-13-presentations/117-the-second-look.md)).
+**Inline cache.** A remembered answer kept with the key it was found for, so that the next time the key is the same the answer is used without looking again. Deutsch and Schiffman's Smalltalk-80 kept one at each call for method lookup; Quokka keeps one in each generic function ([101](part-13-presentations/101-measured-for-being-right.md), [114](part-13-presentations/114-where-the-time-went.md)) and one in the machine for the running function's code ([120](part-13-presentations/120-the-second-look.md)).
 
 <a id="instruction-selection"></a>
 **Instruction selection.** Choosing *which* instructions express a form, when
@@ -596,7 +596,7 @@ otherwise. ([18](part-2-reading-and-running/18-lambda-lists.md))
 **Kind (of object).** In Quokka's [canonical types](#canonical-type), one of the disjoint groups every object falls into: integers, ratios, floats, characters, symbols, keywords, conses, arrays, structures, instances (conditions among them), functions and a few more. Because no object is of two kinds, `and`, `or` and `not` on types can be worked out one kind at a time. ([72](part-7-objects/72-what-is-a-type.md))
 
 <a id="inspector"></a>
-**Inspector.** A viewer that shows an object and a table of its parts, each a [presentation](#presentation) that a click inspects in turn. ([109](part-13-presentations/109-objects-on-the-screen.md))
+**Inspector.** A viewer that shows an object and a table of its parts, each a [presentation](#presentation) that a click inspects in turn. ([112](part-13-presentations/112-objects-on-the-screen.md))
 
 <a id="instance"></a>
 **Instance.** An object of a class `defclass` made, created by `make-instance`. In Quokka a heap object of its own type, holding a [wrapper](#wrapper) and a vector of slot values. ([73](part-7-objects/73-classes.md))
@@ -653,7 +653,7 @@ times a limb plus a carry still fits in a fixnum.
 **Listener.** The window where you type a form and see its value: the [REPL](#repl) as something on a screen. Quokka's is designed as live text, so an earlier form can be edited and run again. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [98](part-12-display/98-the-listener.md))
 
 <a id="listener-journal"></a>
-**Listener journal.** The journal of every form the [listener](#listener) finished: its text, what it printed and its values as text, how it ended, and the answers the host gave it while it ran. Opening a world evaluates each form again with those answers ([record and replay](#record-and-replay)) and shows the entry as it was. Until phase 6 it kept only the text and was never evaluated. ([114](part-13-presentations/114-a-world-that-keeps-itself.md), [118](part-13-presentations/118-the-tutorial-as-a-test.md))
+**Listener journal.** The journal of every form the [listener](#listener) finished: its text, what it printed and its values as text, how it ended, and the answers the host gave it while it ran. Opening a world evaluates each form again with those answers ([record and replay](#record-and-replay)) and shows the entry as it was. Until phase 6 it kept only the text and was never evaluated. ([117](part-13-presentations/117-a-world-that-keeps-itself.md), [121](part-13-presentations/121-the-tutorial-as-a-test.md))
 
 <a id="literal"></a>
 **Literal.** An object written directly in the source — `"hello"`, `#(1 2 3)`,
@@ -670,7 +670,7 @@ finding it — the `7` in `FIX 7`. Machine-code writing usually calls this an
 Two unrelated meanings, one word. ([25](part-3-compiling/25-a-machine-made-of-instructions.md))
 
 <a id="longest-increasing-subsequence"></a>
-**Longest increasing subsequence.** Of a sequence of numbers, the longest selection, kept in order but not necessarily next to each other, in which each number is larger than the one before. Redisplay uses it to decide which records stay where they are when a drawing changes order: those whose old places form such a selection are already in order, and only the others are moved. Found by *patience sorting* in *n* log *n* steps. ([118](part-13-presentations/118-the-tutorial-as-a-test.md))
+**Longest increasing subsequence.** Of a sequence of numbers, the longest selection, kept in order but not necessarily next to each other, in which each number is larger than the one before. Redisplay uses it to decide which records stay where they are when a drawing changes order: those whose old places form such a selection are already in order, and only the others are moved. Found by *patience sorting* in *n* log *n* steps. ([121](part-13-presentations/121-the-tutorial-as-a-test.md))
 
 <a id="macro"></a>
 **Macro.** A function from code to code. Its [expander](#expander) is
@@ -705,7 +705,7 @@ surrounding variables, because at expansion time they do not have values yet.
 **Marker.** A zero-slot object, equal to nothing but itself, used as the identity of a `block` or `tagbody`. The name cannot serve, because two recursive entries to the same block must be two different targets. Markers have a header type of their own, so that nothing else can be mistaken for one. ([14](part-2-reading-and-running/14-leaving-early.md), [61](part-6-self-hosting/61-structures.md))
 
 <a id="metaclass"></a>
-**Metaclass.** The class of a class. `standard-class` is the metaclass of the classes `defclass` makes; a program can define its own, a subclass of it, to change how its classes behave, as the stores library's `stored-class` changes how slots are written. ([112](part-13-presentations/112-slots-a-metaclass-can-see.md))
+**Metaclass.** The class of a class. `standard-class` is the metaclass of the classes `defclass` makes; a program can define its own, a subclass of it, to change how its classes behave, as the stores library's `stored-class` changes how slots are written. ([115](part-13-presentations/115-slots-a-metaclass-can-see.md))
 
 <a id="method"></a>
 **Method.** One piece of a generic function's code, with a specializer for each required argument saying when it applies, and qualifiers such as `:before` saying how it combines with the others. ([74](part-7-objects/74-generic-functions.md))
@@ -805,7 +805,7 @@ library since then. ([8](part-2-reading-and-running/08-text-becomes-structure.md
 **Package prefix.** The `pkg:` or `pkg::` before a symbol's name, saying which package it comes from: one colon for an external symbol, two for an internal one. The printer writes one only when the reader would not find the symbol without it. ([36](part-6-self-hosting/36-whose-symbol-is-it.md), [39](part-6-self-hosting/39-printing-in-lisp.md))
 
 <a id="parking"></a>
-**Parking.** Taking a process out of the scheduler's turns until something wakes it: a process that asks the host something is parked until the answer comes, and since phase 5 one that waits for another process is parked until that process calls `%process-wake` on what it waits for. A wake-up that comes before the process parks is kept, as the *permit* of Java's `LockSupport.park` is, so it cannot be lost. ([90](part-11-processes/90-taking-turns.md), [101](part-13-presentations/101-waiting-that-parks.md))
+**Parking.** Taking a process out of the scheduler's turns until something wakes it: a process that asks the host something is parked until the answer comes, and since phase 5 one that waits for another process is parked until that process calls `%process-wake` on what it waits for. A wake-up that comes before the process parks is kept, as the *permit* of Java's `LockSupport.park` is, so it cannot be lost. ([90](part-11-processes/90-taking-turns.md), [104](part-13-presentations/104-waiting-that-parks.md))
 
 <a id="parser"></a>
 **Parser.** What the [reader](#reader) is called in most languages, where it is far larger — it must know operator precedence, statements versus expressions, declarations. A Lisp reader needs none of that, because the text is already the data structure. ([8](part-2-reading-and-running/08-text-becomes-structure.md))
@@ -828,6 +828,9 @@ The standard also calls it a *generalized reference*. ([43](part-6-self-hosting/
 <a id="placeholder-and-patch"></a>
 **Placeholder and patch.** How a reader returns an object that refers to itself before it is finished, as in `#1=(a . #1#)`. `#1=` records a fresh placeholder; a `#1#` read while the object is incomplete returns it; once the object is complete, a walk replaces every placeholder with the object. Also called *backpatching*. ([60](part-6-self-hosting/60-labels-and-limits.md))
 
+<a id="plain-class"></a>
+**Plain class.** A class whose instances are made only by the standard methods of `allocate-instance`, `initialize-instance` and `shared-initialize`, so that `make-instance` can make one without calling those generic functions. A program that adds a method to any of them makes the class not plain, and it goes the long way. The idea is PCL's, which calls the shortcut a constructor. Later the word gained a second sense: a class whose slots no one watches through the slot protocol. ([101](part-13-presentations/101-measured-for-being-right.md), [115](part-13-presentations/115-slots-a-metaclass-can-see.md))
+
 <a id="preemption"></a>
 **Preemption.** Taking the machine away from a computation that has not offered it, so that another can run. Quokka preempts a process when its slice of steps runs out, as Erlang counts reductions; a process may also give way early by yielding. ([90](part-11-processes/90-taking-turns.md))
 
@@ -841,13 +844,13 @@ the core VM has no filesystem, and interpreted at boot. `defun`, `when`,
 **Present and accessible.** A symbol is *present* in a [package](#package) when the package's own tables hold it, and *accessible* when it is present or inherited from a package the package uses. ([54](part-6-self-hosting/54-packages-that-disagree.md))
 
 <a id="presentation"></a>
-**Presentation.** Output that remembers the object it stands for, and the type it was shown as, so that clicking it gives you the object and not just text. From the Symbolics Lisp machines and CLIM; in Quokka an [output record](#output-record) with two slots of its own. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [109](part-13-presentations/109-objects-on-the-screen.md))
+**Presentation.** Output that remembers the object it stands for, and the type it was shown as, so that clicking it gives you the object and not just text. From the Symbolics Lisp machines and CLIM; in Quokka an [output record](#output-record) with two slots of its own. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [112](part-13-presentations/112-objects-on-the-screen.md))
 
 <a id="presentation-method"></a>
-**Presentation method.** A function chosen by a presentation type, as a method of a generic function is chosen by a class. A presentation type need not be a class, so the method is found by walking the type's supertypes by hand. `parse-input` is one. ([121](part-14-tables/121-fields.md))
+**Presentation method.** A function chosen by a presentation type, as a method of a generic function is chosen by a class. A presentation type need not be a class, so the method is found by walking the type's supertypes by hand. `parse-input` is one. ([124](part-14-tables/124-fields.md))
 
 <a id="presentation-to-command-translator"></a>
-**Presentation-to-command translator.** CLIM's rule that turns a press on a [presentation](#presentation) into a command with its object as an argument. In Quokka, a right press on an object lists the commands defined on its type and the commands of a viewer whose second parameter takes it. ([122](part-14-tables/122-commands-that-take-more.md))
+**Presentation-to-command translator.** CLIM's rule that turns a press on a [presentation](#presentation) into a command with its object as an argument. In Quokka, a right press on an object lists the commands defined on its type and the commands of a viewer whose second parameter takes it. ([125](part-14-tables/125-commands-that-take-more.md))
 
 <a id="pretty-printer"></a>
 **Pretty printer.** The part of a Common Lisp printer that lays a long form out over several lines with indentation, controlled by `*print-pretty*`, `*print-right-margin*` and their kin. Tier 2 in Quokka: the variables exist and are not yet consulted. ([52](part-6-self-hosting/52-printing-for-another-lisp.md))
@@ -923,10 +926,10 @@ Quokka has no equivalent and will eventually need one. ([Further reading](furthe
 **Quote.** `'x` reads as the list `(quote x)` — ordinary structure, not syntax. The evaluator later treats `quote` as "give me this rather than running it", which is how a program says *data* rather than *code*. ([8](part-2-reading-and-running/08-text-becomes-structure.md))
 
 <a id="race"></a>
-**Race.** Two things happening at once whose result depends on which finishes first. Quokka's page met one when the world's answer to a key replaced an editor's whole text and wiped out what had been typed in the meantime; the world now sends a change to a range instead. A generic function's cache met another, between a thread computing an effective method and a `defmethod` in another thread. ([74](part-7-objects/74-generic-functions.md), [116](part-13-presentations/116-help-while-you-type.md))
+**Race.** Two things happening at once whose result depends on which finishes first. Quokka's page met one when the world's answer to a key replaced an editor's whole text and wiped out what had been typed in the meantime; the world now sends a change to a range instead. A generic function's cache met another, between a thread computing an effective method and a `defmethod` in another thread. ([74](part-7-objects/74-generic-functions.md), [119](part-13-presentations/119-help-while-you-type.md))
 
 <a id="random-state"></a>
-**Random state.** The state of a pseudorandom number generator: `random` draws from one and advances it, so two copies of a state give the same numbers. Quokka's generator is xoshiro128**, four 32-bit words; a world starts with the same `*random-state*` each time, and `(make-random-state t)` seeds a fresh one from the host's clock. ([105](part-13-presentations/105-a-beginners-first-pages.md))
+**Random state.** The state of a pseudorandom number generator: `random` draws from one and advances it, so two copies of a state give the same numbers. Quokka's generator is xoshiro128**, four 32-bit words; a world starts with the same `*random-state*` each time, and `(make-random-state t)` seeds a fresh one from the host's clock. ([108](part-13-presentations/108-a-beginners-first-pages.md))
 
 <a id="ratchet-in-testing"></a>
 **Ratchet (in testing).** A baseline that may only improve: the list of tests that pass is committed, and a change that makes one of them fail is refused, while a change that makes more pass updates the list. Quokka's ansi-test run is one. ([49](part-6-self-hosting/49-ansi-test.md))
@@ -970,6 +973,9 @@ unusually small, because the structure it produces is ordinary lists.
 <a id="reconciliation"></a>
 **Reconciliation.** Comparing a viewer's fresh drawing with the old one, record by record, so that a record of the same kind in the same place keeps its identity and only what changed is sent. React made the technique familiar for its "virtual DOM". ([96](part-12-display/96-output-records.md))
 
+<a id="recursive-lock"></a>
+**Recursive lock.** A [mutex](#mutex) that the thread holding it may take again, and that is released only when every taking has been given back. Quokka's `with-recursive-lock` is one, as in bordeaux-threads. ([102](part-13-presentations/102-when-something-goes-wrong.md))
+
 <a id="register-machine"></a>
 **Register machine.** An instruction set whose instructions name where their
 operands are — `ADD r3, r1, r2` — like real hardware. Fewer, larger
@@ -1010,7 +1016,7 @@ Garbage collection starts its search from these. A root is a *place*; a
 **Row-major order.** Laying a grid out as a line, one row after another: element (i, j) of an array with three columns is element 3i + j of the line. How an array of several dimensions keeps its elements, and what `row-major-aref` indexes. ([55](part-6-self-hosting/55-arrays.md))
 
 <a id="safe-for-space"></a>
-**Safe for space.** Said of a language implementation that keeps alive only what a program can still use. A closure that holds its whole scope, as Quokka's linked environments do, keeps every variable of that scope alive whether or not the closure uses it, and so is not safe for space; a flat closure, which copies only what it uses, is. Shao and Appel, "Space-efficient closure representations" (1994). ([24](part-3-compiling/24-why-compile-at-all.md), [105](part-13-presentations/105-a-beginners-first-pages.md))
+**Safe for space.** Said of a language implementation that keeps alive only what a program can still use. A closure that holds its whole scope, as Quokka's linked environments do, keeps every variable of that scope alive whether or not the closure uses it, and so is not safe for space; a flat closure, which copies only what it uses, is. Shao and Appel, "Space-efficient closure representations" (1994). ([24](part-3-compiling/24-why-compile-at-all.md), [108](part-13-presentations/108-a-beginners-first-pages.md))
 
 <a id="save-point"></a>
 **Save point.** A snapshot of a whole world, data included, that can be restored. Kept apart from commits, which roll back definitions only. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
@@ -1063,7 +1069,7 @@ code and data. `(* 6 7)` is a list of three things, not special syntax.
 **Shadowing symbol.** A symbol a [package](#package) has declared will win any [name conflict](#name-conflict) over its name, made with `shadow` or `shadowing-import`. It hides the inherited symbols of the same name. ([54](part-6-self-hosting/54-packages-that-disagree.md))
 
 <a id="shallow-binding"></a>
-**Shallow binding.** One way to implement [special variables](#special-variable): the current value lives in the symbol, binding saves the old value and stores the new one, and ending the binding puts the old one back. Reading is one load; switching threads has to swap bindings. Its alternative, *deep binding*, keeps bindings in a per-thread list that every read searches. Quokka used shallow binding until phase 5, and now keeps the global value in the symbol and each process's bindings in [thread-local storage](#thread-local-storage) of its own. ([34](part-6-self-hosting/34-standing-on-its-own.md), [102](part-13-presentations/102-a-value-cell-for-each-process.md))
+**Shallow binding.** One way to implement [special variables](#special-variable): the current value lives in the symbol, binding saves the old value and stores the new one, and ending the binding puts the old one back. Reading is one load; switching threads has to swap bindings. Its alternative, *deep binding*, keeps bindings in a per-thread list that every read searches. Quokka used shallow binding until phase 5, and now keeps the global value in the symbol and each process's bindings in [thread-local storage](#thread-local-storage) of its own. ([34](part-6-self-hosting/34-standing-on-its-own.md), [105](part-13-presentations/105-a-value-cell-for-each-process.md))
 
 <a id="shared-structure"></a>
 **Shared structure.** Parts of a data structure reached by more than one path, such as one list that is two elements of another, or a list whose last cons points back at its first (a *circular* list). With `*print-circle*` true the printer labels such a part `#1=` where it first appears and writes `#1#` for it afterwards, and the reader rebuilds the sharing from the labels. ([52](part-6-self-hosting/52-printing-for-another-lisp.md))
@@ -1099,7 +1105,7 @@ good specification for Quokka's own environment. Its architecture is the one
 Quokka does not have, because the editor will live inside the image. ([Further reading](further-reading.md))
 
 <a id="slot-of-a-layout"></a>
-**Slot (of a layout).** A named place on the screen that a program opens [viewers](#viewer) into, such as the Rolodex's `:detail`, described with the others by `define-layout`. A slot always holds a viewer: the one opened into it, or one that says *Nothing open*. Not to be confused with a slot of a CLOS object. ([123](part-14-tables/123-slots.md))
+**Slot (of a layout).** A named place on the screen that a program opens [viewers](#viewer) into, such as the Rolodex's `:detail`, described with the others by `define-layout`. A slot always holds a viewer: the one opened into it, or one that says *Nothing open*. Not to be confused with a slot of a CLOS object. ([126](part-14-tables/126-slots.md))
 
 <a id="special-operator"></a>
 **Special operator.** A form that decides for itself whether, when, or in what environment its arguments are evaluated — or whose arguments are not expressions at all. `if` must be one, or both branches would run before it could choose. Common Lisp has exactly 25, they are a *basis* rather than a feature list, and everything else is macros over them. ([9](part-2-reading-and-running/09-what-a-form-means.md), [13](part-2-reading-and-running/13-the-special-operators.md))
@@ -1124,8 +1130,11 @@ a dead one would keep what it last held alive. ([25](part-3-compiling/25-a-machi
 <a id="static-area"></a>
 **Static area.** The first words of the heap, which the collector copies verbatim and never relocates. A reference into it is therefore a compile-time constant, which is how `nil` can be an ordinary symbol *and* `Value::NIL` a Rust constant. `t` lives there too, and so does the unsupplied marker of [lambda lists](#lambda-list), a symbol kept there so that no name reaches it (#248); the keyword package will. ([11](part-2-reading-and-running/11-the-trouble-with-nil.md))
 
+<a id="step-benchmark"></a>
+**Step benchmark.** A list of common forms, each with the number of machine steps it costs, kept in `tests/steps/`. A test runs every form and fails if one costs more than the list says, so a change that makes something slower has to say so; a change that makes a form cheaper writes the new number in. A [ratchet](#ratchet-in-testing) for speed. ([101](part-13-presentations/101-measured-for-being-right.md), [103](part-13-presentations/103-a-tutorial-for-every-gate.md))
+
 <a id="stream"></a>
-**Step allowance.** A number of its own steps that a [process](#process) may run before the machine ends it, as `terminate-thread` would. Only the process's own steps count, so it is given up at the same point on every machine, however the host [slices](#slice) the run. A world replaying its journal gives one to each form, so that a form that does not end cannot keep the world from opening. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))
+**Step allowance.** A number of its own steps that a [process](#process) may run before the machine ends it, as `terminate-thread` would. Only the process's own steps count, so it is given up at the same point on every machine, however the host [slices](#slice) the run. A world replaying its journal gives one to each form, so that a form that does not end cannot keep the world from opening. ([117](part-13-presentations/117-a-world-that-keeps-itself.md))
 
 **Stream.** An object that hands out characters one at a time (an *input* stream) or accepts them (an *output* stream), remembering where it is. Quokka's tier 1 has string input streams and the [console input stream](#console-input-stream); output streams come with the printer. ([38](part-6-self-hosting/38-reading-in-lisp.md), [88](part-10-frames/88-reading-the-console.md))
 
@@ -1135,6 +1144,9 @@ a dead one would keep what it last held alive. ([25](part-3-compiling/25-a-machi
 (see [raw slots](#raw-slots)). Common Lisp counts it as a vector, so `length`
 and [aref](#aref) work on one. A writable string holds one character per word;
 a constant one whose characters are all [Latin-1](#latin-1) holds eight. ([8](part-2-reading-and-running/08-text-becomes-structure.md), [19](part-2-reading-and-running/19-things-with-an-index.md), [37](part-6-self-hosting/37-eight-characters-to-a-word.md))
+
+<a id="style-warning"></a>
+**Style warning.** A warning about something that is allowed but probably not meant, such as a call of a function nobody has defined yet: the function may be defined later in the same file. Common Lisp's type for it is `style-warning`, a kind of `warning`, and a compiler prints it without treating the code as wrong. ([85](part-9-definitions/85-who-uses-what.md), [103](part-13-presentations/103-a-tutorial-for-every-gate.md))
 
 <a id="subnormal"></a>
 **Subnormal.** A float too small for the normal range, which gives up leading bits of its [significand](#significand) to reach closer to zero. The smallest double, about 4.9 × 10^-324, has one significant bit. IEEE 754 calls producing one *underflow*. ([48](part-6-self-hosting/48-floats.md))
@@ -1182,16 +1194,16 @@ uses the low three bits, which are free because heap objects are aligned to
 **Tail call.** A call whose result is immediately the result of the enclosing function, so the caller's [frame](#frame) is no longer needed. Eliminating it is what makes recursive loops run in constant space — which matters in Lisp, where recursion *is* iteration. ([10](part-2-reading-and-running/10-functions-and-scope.md))
 
 <a id="theme"></a>
-**Theme.** What colour each [ink](#ink) is, in a light page and a dark one, and how a few named roles look. In Quokka a Lisp object the world sends to the page as data, which `define-ink` and `shade` add to. ([110](part-13-presentations/110-colours-a-program-can-name.md))
+**Theme.** What colour each [ink](#ink) is, in a light page and a dark one, and how a few named roles look. In Quokka a Lisp object the world sends to the page as data, which `define-ink` and `shade` add to. ([113](part-13-presentations/113-colours-a-program-can-name.md))
 
 <a id="thread-local-storage"></a>
-**Thread-local storage.** A block of memory each thread has for itself. SBCL keeps there a thread's own value of each special variable it binds, at an index the variable has in every thread; Quokka does the same with a *bindings vector* per process, so a switch between processes changes one register and touches no binding. ([102](part-13-presentations/102-a-value-cell-for-each-process.md))
+**Thread-local storage.** A block of memory each thread has for itself. SBCL keeps there a thread's own value of each special variable it binds, at an index the variable has in every thread; Quokka does the same with a *bindings vector* per process, so a switch between processes changes one register and touches no binding. ([105](part-13-presentations/105-a-value-cell-for-each-process.md))
 
 <a id="tier"></a>
 **Tier.** One of the three stages in which Quokka's Common Lisp subset grows, each the minimum needed to unlock a phase. Tier 0 is enough to run the compiler; tier 1 is the self-hosting core — packages, the reader and printer in Lisp, bignums, floats; tier 2 is what the environment needs, such as CLOS and streams. ([34](part-6-self-hosting/34-standing-on-its-own.md))
 
 <a id="tile"></a>
-**Tile.** A viewer's place on the screen: its frame, with the title and the command bar, and the viewer itself. The tiles fill the surface as a tree of splits, which `open-viewer` divides further. ([109](part-13-presentations/109-objects-on-the-screen.md))
+**Tile.** A viewer's place on the screen: its frame, with the title and the command bar, and the viewer itself. The tiles fill the surface as a tree of splits, which `open-viewer` divides further. ([112](part-13-presentations/112-objects-on-the-screen.md))
 
 <a id="token"></a>
 **Token.** A run of characters the reader collects up to whitespace or a terminating [reader macro](#reader-macro) character, then turns into a number or a symbol. `\` and `|...|` escape characters inside one. ([38](part-6-self-hosting/38-reading-in-lisp.md))
@@ -1237,7 +1249,7 @@ and delivered it again, which was *almost* right. ([23](part-2-reading-and-runni
 **Two's complement.** How machines store signed integers: the top bit counts as a large negative value. A fixed width therefore holds one more negative number than positive, so negating the most negative one overflows. Common Lisp's bit operations behave as if every integer were stored this way, infinitely wide; Quokka stores bignums as sign and magnitude and converts for `logand` and its relatives. ([39](part-6-self-hosting/39-printing-in-lisp.md), [47](part-6-self-hosting/47-bignums.md))
 
 <a id="type-specifier"></a>
-**Two-phase commit.** A protocol that makes several stores of data, each with its own log, change together or not at all: each first promises it can make its part of the change, and only when all have promised are they told to make it. Quokka's stores do not use one; a transaction belongs to one store. ([113](part-13-presentations/113-a-store-that-remembers.md))
+**Two-phase commit.** A protocol that makes several stores of data, each with its own log, change together or not at all: each first promises it can make its part of the change, and only when all have promised are they told to make it. Quokka's stores do not use one; a transaction belongs to one store. ([116](part-13-presentations/116-a-store-that-remembers.md))
 
 **Type specifier.** A Lisp object naming a set of objects: a symbol such as `integer`, a list such as `(integer 0 9)` or `(or string symbol)`, or a name a program gave one with `deftype`. `typep` asks whether one object is in the set, `subtypep` whether one set lies inside another. ([72](part-7-objects/72-what-is-a-type.md))
 
@@ -1245,7 +1257,7 @@ and delivered it again, which was *almost* right. ([23](part-2-reading-and-runni
 **Unbound.** A variable or function cell with no value at all, which is not `nil`, since `nil` is a value. Reading one is an error. Inside, the cell holds a marker only Rust can see, so that the difference between "this variable does not exist" and "this variable holds the empty list" is one the system can tell; `boundp` asks, and `makunbound` puts the marker back. ([8](part-2-reading-and-running/08-text-becomes-structure.md), [44](part-6-self-hosting/44-the-last-three.md))
 
 <a id="undo-history"></a>
-**Undo history.** The logs of a store's last transactions, which `store-undo` reverses newest first. Each log is the one the transaction kept to undo itself if it failed. Replay rebuilds the history after a reload, from the values it overwrites. ([124](part-14-tables/124-undo.md))
+**Undo history.** The logs of a store's last transactions, which `store-undo` reverses newest first. Each log is the one the transaction kept to undo itself if it failed. Replay rebuilds the history after a reload, from the values it overwrites. ([127](part-14-tables/127-undo.md))
 
 <a id="uninterned-symbol"></a>
 **Uninterned symbol.** A symbol that is not in the [obarray](#obarray), so
@@ -1257,13 +1269,13 @@ type refers to it; only whoever holds the object does. See [gensym](#gensym).
 **Unit in the last place (ulp).** The gap between a floating-point number and the next one, and so the smallest error a result can have. Most C libraries promise their logarithms and hyperbolic functions to within one ulp, not exactly, which is why two of them can disagree in the last digit. ([56](part-6-self-hosting/56-small-functions.md))
 
 <a id="universal-time"></a>
-**Universal time.** Common Lisp's count of seconds since the start of 1900, Greenwich time. The host gives the time in milliseconds since 1970, and `get-universal-time` adds the seventy years between. ([105](part-13-presentations/105-a-beginners-first-pages.md))
+**Universal time.** Common Lisp's count of seconds since the start of 1900, Greenwich time. The host gives the time in milliseconds since 1970, and `get-universal-time` adds the seventy years between. ([108](part-13-presentations/108-a-beginners-first-pages.md))
 
 <a id="unwinding"></a>
 **Unwinding.** Discarding frames until one matches, running any cleanups passed on the way. The third half-step of the machine, and what every non-local exit is made of. ([14](part-2-reading-and-running/14-leaving-early.md))
 
 <a id="upgrading"></a>
-**Upgrading (an element type).** Replacing the element type a program asks an array for with the nearest one the implementation can store: CLHS lets an implementation keep only a few specialised kinds of array. Quokka's are `t`, `character`, `bit`, `nil`, and since phase 5 `(unsigned-byte 8)` and `double-float`, kept packed, so `(make-array 3 :element-type 'fixnum)` makes an array of `t`, `base-char` upgrades to `character`, and `(integer 0 255)` to `(unsigned-byte 8)`. `upgraded-array-element-type` says what a type upgrades to. ([55](part-6-self-hosting/55-arrays.md), [72](part-7-objects/72-what-is-a-type.md), [103](part-13-presentations/103-bytes-and-doubles.md))
+**Upgrading (an element type).** Replacing the element type a program asks an array for with the nearest one the implementation can store: CLHS lets an implementation keep only a few specialised kinds of array. Quokka's are `t`, `character`, `bit`, `nil`, and since phase 5 `(unsigned-byte 8)` and `double-float`, kept packed, so `(make-array 3 :element-type 'fixnum)` makes an array of `t`, `base-char` upgrades to `character`, and `(integer 0 255)` to `(unsigned-byte 8)`. `upgraded-array-element-type` says what a type upgrades to. ([55](part-6-self-hosting/55-arrays.md), [72](part-7-objects/72-what-is-a-type.md), [106](part-13-presentations/106-bytes-and-doubles.md))
 
 <a id="value"></a>
 **Value.** One piece of Lisp data as the machine holds it: in Quokka, exactly one
@@ -1274,7 +1286,7 @@ type refers to it; only whoever holds the object does. See [gensym](#gensym).
 **Viewer.** One tile of the screen in a tiling window system: a listener, an editor, an inspector, a running program. The name is Oberon's. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
 
 <a id="virtual-time"></a>
-**Virtual time.** A mode of a headless browser in which its clock runs as fast as there is work and stops when there is none, so that a test of a page is quick and gives the same answer every run. It does not wait for the file system, so a page that keeps worlds is tested in real time instead. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))
+**Virtual time.** A mode of a headless browser in which its clock runs as fast as there is work and stops when there is none, so that a test of a page is quick and gives the same answer every run. It does not wait for the file system, so a page that keeps worlds is tested in real time instead. ([117](part-13-presentations/117-a-world-that-keeps-itself.md))
 
 <a id="vm"></a>
 **VM.** Virtual machine: a program that behaves like a computer for the language
@@ -1282,7 +1294,7 @@ running on it, with its own memory and instructions. Quokka's is written in Rust
 and does what a Lisp machine's hardware once did.
 
 <a id="web-worker"></a>
-**Web worker.** A thread a web page starts, with its own memory and no access to the page's elements; the two exchange messages. The page checks each snapshot in one, in a machine of its own, so that the frames the page draws do not wait for it. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))
+**Web worker.** A thread a web page starts, with its own memory and no access to the page's elements; the two exchange messages. The page checks each snapshot in one, in a machine of its own, so that the frames the page draws do not wait for it. ([117](part-13-presentations/117-a-world-that-keeps-itself.md))
 
 <a id="webassembly-wasm"></a>
 **WebAssembly (WASM).** A compact instruction format that runs inside a web
@@ -1309,17 +1321,17 @@ simple copying collector here does not.
 ([6](part-1-substrate/06-cheneys-algorithm.md))
 
 <a id="write-ahead-logging"></a>
-**Write-ahead logging.** Writing a record of a change to a log before making it, so that after a crash the log can be replayed. Quokka's journalled stores log commands, such as *add this card*, rather than every write. ([113](part-13-presentations/113-a-store-that-remembers.md))
+**Write-ahead logging.** Writing a record of a change to a log before making it, so that after a crash the log can be replayed. Quokka's journalled stores log commands, such as *add this card*, rather than every write. ([116](part-13-presentations/116-a-store-that-remembers.md))
 
 <a id="live-region"></a>
-**Live region.** A part of a web page that a screen reader reads out when it changes, marked with the attribute `aria-live`. In Quokka, what a listener form prints and its values. ([119](part-14-tables/119-events-are-objects.md))
+**Live region.** A part of a web page that a screen reader reads out when it changes, marked with the attribute `aria-live`. In Quokka, what a listener form prints and its values. ([122](part-14-tables/122-events-are-objects.md))
 
 <a id="wai-aria"></a>
-**WAI-ARIA.** The web's vocabulary for telling assistive technology, such as a screen reader, what each part of a page is: a *role* (region, menu, list box) and a name. Quokka's page gives tiles, menus and completion lists their roles. ([119](part-14-tables/119-events-are-objects.md))
+**WAI-ARIA.** The web's vocabulary for telling assistive technology, such as a screen reader, what each part of a page is: a *role* (region, menu, list box) and a name. Quokka's page gives tiles, menus and completion lists their roles. ([122](part-14-tables/122-events-are-objects.md))
 
 <a id="record-and-replay"></a>
-**Record and replay.** Making a computation repeatable by recording everything it received from outside, and on replay giving it the recorded answers instead of asking again. Deterministic replay debuggers such as rr work this way; a Quokka world can, because a host request is its only way out, and it records the clock, lines read and files loaded for each listener form. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))
+**Record and replay.** Making a computation repeatable by recording everything it received from outside, and on replay giving it the recorded answers instead of asking again. Deterministic replay debuggers such as rr work this way; a Quokka world can, because a host request is its only way out, and it records the clock, lines read and files loaded for each listener form. ([117](part-13-presentations/117-a-world-that-keeps-itself.md))
 
 <a id="system-prevalence"></a>
-**System prevalence.** Keeping a program's state in memory and making it durable with snapshots and a journal of the changes since the last one, replayed on start. Prevayler named it; a Quokka world in the browser saves itself this way. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))
+**System prevalence.** Keeping a program's state in memory and making it durable with snapshots and a journal of the changes since the last one, replayed on start. Prevayler named it; a Quokka world in the browser saves itself this way. ([117](part-13-presentations/117-a-world-that-keeps-itself.md))
 

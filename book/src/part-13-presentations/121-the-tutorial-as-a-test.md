@@ -1,10 +1,10 @@
 # The tutorial as a test
 
-> *Where this fits.* Since the review after phase 4 (#144, #156), each
+> *Where this fits.* Since the review after phase 4 (#144, #156; chapter 103), each
 > phase from 5 on ends at a tutorial that runs as written,
 > and phase 5's is the Tower of Hanoi: a program a newcomer types into the
 > listener to solve the puzzle and show it in a tile with Back and Forward
-> buttons. Chapters 101 to 117 built what it stands on. This chapter turns
+> buttons. Chapters 104 to 120 built what it stands on. This chapter turns
 > the tutorial into a test, and builds the four things the tutorial claimed
 > and the system did not yet do. Along the way it shows how to keep the
 > records on the page when the drawing behind them changes order, and what a
@@ -46,7 +46,7 @@ That left five claims that did not hold:
 
 The fourth turned out to be the tutorial describing the wrong mechanism.
 Every record does keep the function that drew it (chapter 96), but that is
-for asking *which code made this?* and opening it (chapter 115), not for
+for asking *which code made this?* and opening it (chapter 118), not for
 redrawing. The Hanoi viewer redraws after every command, and the form that
 redefines `draw-disk` is followed by a redraw like any other, so the screen
 does what the tutorial says. A viewer declared with `:display-time nil` is
@@ -56,7 +56,7 @@ needed building.
 
 ## One move, one disk
 
-Chapter 108 described how a viewer is redrawn. `display-viewer` draws the
+Chapter 111 described how a viewer is redrawn. `display-viewer` draws the
 whole picture again into fresh records, and *reconciliation* compares them
 with the records on the page, keeping the old record's number wherever a
 fresh one can stand for it, so that the page is told only what differs.
@@ -195,7 +195,7 @@ browser drags HTML elements, and the picture is SVG.
 
 ## The listener as it was
 
-Chapter 114 made a world keep itself: a snapshot of the whole heap is taken
+Chapter 117 made a world keep itself: a snapshot of the whole heap is taken
 once the world has been idle for a second and a half (or, since #221, at
 the latest half a minute after its first change), and between
 snapshots, as it was built in phase 5, two journals recorded every
@@ -240,7 +240,7 @@ still 1, because only definitions were replayed (#220). Phase 6 chose the
 second of the three ways after all, with the answer to its objection: every
 form the listener finishes is journalled with the answers the host gave it
 and evaluated again, and a transaction made inside a form is no longer
-written to the data journal as well. Chapter 114 tells how. The entry keeps
+written to the data journal as well. Chapter 117 tells how. The entry keeps
 the text it showed, so the screen still comes back as it was, and values
 still come back as text.
 

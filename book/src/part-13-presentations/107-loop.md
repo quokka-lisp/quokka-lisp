@@ -149,7 +149,7 @@ errors a malformed loop must report at expansion time.
 `tests/lisp/loop.lisp` holds sixty forms to SBCL's answers. ansi-test's
 loop tests had been counted as needing a deferred feature, and so had
 every other test that used `loop` anywhere, even in a helper. With `loop`,
-and the pieces of chapter 105, ansi-test passes 16,660 of 18,480 tests,
+and the pieces of chapter 108, ansi-test passes 16,660 of 18,480 tests,
 from 12,568 of 17,739 (the suite defines 741 tests through macros written
 with `loop`, which are now counted).
 
@@ -183,7 +183,7 @@ table that size is rare, and costs only the questions asked again. That
 cost turned out to be larger than we thought for one kind of question.
 `make-array` asked five for an element type like `(unsigned-byte 37)`, and
 an ansi-test that had passed only because earlier tests left those answers
-in the table timed out; chapter 103 tells how it now answers them without
+in the table timed out; chapter 106 tells how it now answers them without
 asking (#308).
 
 ## What did it cost?

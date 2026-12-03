@@ -66,7 +66,16 @@ binding around it supplies.
 `%references` is a global of the compiler, like the rest of its state,
 because the compiler is tier-0 Lisp, which has no special variables. `eval`
 sets it to a fresh pair around a defining form, puts it back afterwards
-whatever happens, and gives the definition what was noted. The notes change
+whatever happens, and gives the definition what was noted. A `progn` at
+top level is taken apart, each part a top-level form of its own, as
+`compile-file` treats it (CLHS 3.2.3.1), and each part that defines something is recorded as a definition of its
+own, with its own notes, so that `(progn (defun p1 () (g)) (defun p2 ()
+(p1)))` records two definitions, and `who-calls` finds `p1` as a caller of
+`g`. At first the parts were not recorded at all, so a macro redefined
+under them never marked them stale; the review after phase 4 found that
+(#184; chapters 101 to 103 tell the rest of that review). It found too that `setf`
+expanded a place with `macroexpand-1`, not through the compiler, so a
+macro used as a place went unnoted; `setf` now notes it. The notes change
 nothing the compiler produces, so the fixpoint, our check that the compiler
 compiles itself into exactly the same code generation after generation
 (chapter 42), holds without help.
@@ -131,11 +140,32 @@ was read in, as a new version that keeps the same text and place:
 (next 1)                         ; 101
 ```
 
-Stale definitions are recompiled in the order they were first made, so that
-a macro is recompiled before the functions that use it. Recompiling a macro
-marks its users stale again, so the loop goes round until nothing is stale,
-but it recompiles no definition twice: a macro that uses itself would
-otherwise go round for ever.
+Stale definitions are recompiled in two rounds. Macros come first, in the
+order they were made, and again and again until no macro is stale, since
+recompiling one macro marks stale whatever expanded it, another macro
+perhaps. Then every other stale definition is recompiled, once: only a
+macro's definition makes anything stale, so nothing in the second round
+can undo the first. A macro is recompiled at most four times, so that two
+macros that use each other do not go round for ever.
+
+The first version had one round, in the order the definitions were first
+made, and recompiled no definition twice. The review after phase 4 found
+the order wrong (#184):
+
+```lisp
+(defmacro k () 1)
+(defun x () (list (k) (m)))
+(defmacro m () (list 'quote (list :m (k))))
+(defmacro k () 2)
+(recompile-stale-definitions)   ; recompiled X, then M
+(x)                             ; (2 (:M 1)), where it should be (2 (:M 2))
+```
+
+`x` was older than `m`, so it was recompiled first, while `m` still
+expanded with the old `k`. Recompiling `m` then marked `x` stale again, and
+the rule of no definition twice stopped there, leaving `x` stale and
+wrong. A recompiled definition is a new version with a new number, so the
+order the definitions were made in had also drifted with each recompile.
 
 ## What did it cost?
 

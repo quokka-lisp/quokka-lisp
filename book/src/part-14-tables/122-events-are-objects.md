@@ -1,7 +1,7 @@
 # Events are objects
 
-> *Where this fits.* Chapter 109 made commands into buttons, keys and menu
-> entries, and chapter 107 taught the page to send pointer presses, raw
+> *Where this fits.* Chapter 112 made commands into buttons, keys and menu
+> entries, and chapter 110 taught the page to send pointer presses, raw
 > keys and frames. Every event still went to one method that took it apart
 > with `case`, and the platform kept some events for itself. This chapter
 > gives each kind of event a class, lets a viewer handle the ones it wants
@@ -106,7 +106,7 @@ or on no class at all, asks for everything, which is what such a method
 says. The answer is kept for each class and worked out again when a method
 of `viewer-input` is added or removed, which gives the generic function a
 new list of methods, or when a class changes, which moves the dispatch
-epoch of chapter 117. Redefinition, inheritance, `:around` methods and a
+epoch of chapter 120. Redefinition, inheritance, `:around` methods and a
 restored snapshot need nothing new, because they already work for every
 generic function.
 

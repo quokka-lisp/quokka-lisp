@@ -4,7 +4,7 @@
 > eighteen thousand tests that measures how much Common Lisp Quokka is, and
 > its rule that a failing test is either a fault or *explained* by a
 > feature deferred to a later tier. Phase 2's gate was "no plain failure".
-> Chapters 104 and 105 built `loop`, `random` and the rest, which took them
+> Chapters 107 and 108 built `loop`, `random` and the rest, which took them
 > off the deferred list. This chapter is about what that turned up, and
 > what an explanation can hide.
 
@@ -73,7 +73,7 @@ reader does not have yet. ansi-test now passes 16,772 of 18,481 tests.
 Most of the 481 timeouts are tests that draw tens of thousands of random
 numbers in one form, or build a vector of every element type through a
 helper written with `loop`, inside a budget of ten million steps. Part of
-the cost was ours to remove, and chapters 104 and 105 tell that part: a
+the cost was ours to remove, and chapters 107 and 108 tell that part: a
 `loop` expansion from 185,000 steps to 40,000, a random number from 839
 steps to 411, and a random float from 24,000 to 610. What remains is
 ordinary arithmetic and allocation, measured in steps of a machine that

@@ -1,6 +1,6 @@
 # Where the time went
 
-> *Where this fits.* Chapter 109 got the Tower of Hanoi on the screen, and
+> *Where this fits.* Chapter 112 got the Tower of Hanoi on the screen, and
 > its last section measured it: a key at the puzzle took about 290 ms in the
 > browser, against a target of 4 ms that the speed work of phase 5 (#169)
 > had set. This chapter is that speed work's first round: how we found
@@ -55,7 +55,7 @@ was large and everything was slow. A few were plain mistakes:
    with `member` once per frame, and `member` parses its keyword arguments
    on every call.
 
-Others were the cost of CLOS, which chapter 74 had already started to cut.
+Others were the cost of CLOS, which chapter 101 had already started to cut.
 An accessor that is the only applicable method now gets an effective
 method that reads the slot by its place, checking only that the instance's
 wrapper is the class's current one; this is the optimised accessor of PCL.
@@ -114,7 +114,7 @@ with them and copies the runs between the escapes, so a documentation
 string costs a few calls more than plain text. A thousand plain characters
 are 14,908 steps, eight times fewer, and with documentation strings 39,228.
 
-Tab and Alt-. look for the name at the caret (chapter 116), and the walk
+Tab and Alt-. look for the name at the caret (chapter 119), and the walk
 that finds it asked the readtable about every character, two lookups in
 its hash tables each, at 230 steps a character. Now it stops at the caret,
 since nothing after the caret changes where the name under it begins. It
@@ -204,7 +204,7 @@ cleared once the setup was done. The second report was honest, and showed
 that most of a key's steps were generic function calls on output records:
 the platform's own code asked a record its parent, its identity, whether it
 was on the page, a thousand times a key, on a dozen record classes in turn.
-The inline cache of chapter 74 looks at two classes, so nearly every call
+The inline cache of chapter 101 looks at two classes, so nearly every call
 took the long path. Those slots are now read by their place, after one
 look at the wrapper to check that the place holds the slot, and the
 function that dispatches on one argument keys its cache on the class

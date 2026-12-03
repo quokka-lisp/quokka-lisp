@@ -218,7 +218,7 @@ the moment the new definition was in place all of them called the one you
 wrote, which takes only lists. Every later form failed, including the form
 that would have put the old `length` back, so the world could not be
 mended from inside. In the browser it was worse: the listener journals
-every form it finishes (chapter 114), and a reload replayed the
+every form it finishes (chapter 117), and a reload replayed the
 definition.
 
 SBCL refuses the same form. Each of its packages can be *locked*, and the
@@ -279,7 +279,7 @@ handles the other.
 
 A reload does not ask the person again. In the browser the debugger takes
 its answers from the listener as lines, and the listener journals the lines
-a form read with the form (chapter 114), so replaying the form gives the
+a form read with the form (chapter 117), so replaying the form gives the
 debugger the answer it was given the first time.
 
 What the small core leaves open is anything that is not a defining form:
