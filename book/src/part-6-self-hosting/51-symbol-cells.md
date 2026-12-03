@@ -61,7 +61,12 @@ macro objects are called with the form's arguments spread out, the way
 `defmacro`'s lambda list binds them. So `macro-function` hands back a small
 function that converts one convention to the other, and `(setf
 macro-function)` wraps the other way, turning a two-argument function into a
-macro object that puts the form back together before calling it.
+macro object that puts the form back together before calling it. The small
+function is made once for each definition and kept on the symbol, and
+`macro-function` gives back the very function `(setf macro-function)` was
+given, so asking twice gives the same function, as in SBCL. Until #259 it
+made a new one every time, which `documentation` could not recognise
+(chapter 105).
 
 ## Constants, and refusing to rebind them
 

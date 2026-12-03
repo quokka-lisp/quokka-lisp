@@ -220,6 +220,10 @@
                (%structure-definitions description layout))
          ,layout)
        (%note-structure-defined ',name)
+       ;; Its string is the structure's, as a `deftype`'s is (#259).
+       ,@(if (stringp (car slots))
+             `((%put ',name '%type-documentation ,(car slots)))
+             nil)
        ',name)))
 
 ;;; A structure's type is known as soon as its `defstruct` is expanded (see

@@ -1003,6 +1003,9 @@ Garbage collection starts its search from these. A root is a *place*; a
 <a id="row-major-order"></a>
 **Row-major order.** Laying a grid out as a line, one row after another: element (i, j) of an array with three columns is element 3i + j of the line. How an array of several dimensions keeps its elements, and what `row-major-aref` indexes. ([55](part-6-self-hosting/55-arrays.md))
 
+<a id="safe-for-space"></a>
+**Safe for space.** Said of a language implementation that keeps alive only what a program can still use. A closure that holds its whole scope, as Quokka's linked environments do, keeps every variable of that scope alive whether or not the closure uses it, and so is not safe for space; a flat closure, which copies only what it uses, is. Shao and Appel, "Space-efficient closure representations" (1994). ([24](part-3-compiling/24-why-compile-at-all.md), [105](part-13-presentations/105-a-beginners-first-pages.md))
+
 <a id="save-point"></a>
 **Save point.** A snapshot of a whole world, data included, that can be restored. Kept apart from commits, which roll back definitions only. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
 

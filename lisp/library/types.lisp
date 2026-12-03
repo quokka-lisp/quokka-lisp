@@ -68,7 +68,13 @@
          ,@documentation
          ,@(%body-declarations body)
          (block ,name ,@(%body-forms body)))
-       (%set-deftype ',name (%macro-function ',hidden)))))
+       (%set-deftype ',name (%macro-function ',hidden))
+       ;; Its string, if it has one, is the type's from now on; without
+       ;; one, the type keeps the string it had, as in SBCL (#259).
+       ,@(if documentation
+             `((%put ',name '%type-documentation ,(car documentation)))
+             nil)
+       ',name)))
 
 ;;; SPECIFIER with every `deftype` at its head expanded, until the head is
 ;;; something else. A chain of deftypes that never ends — `(deftype a () 'b)

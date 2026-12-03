@@ -172,6 +172,8 @@
 (defun %slot-definition-readers (slot) (aref (%instance-slots slot) 6))
 (defun %slot-definition-writers (slot) (aref (%instance-slots slot) 7))
 (defun %slot-definition-documentation (slot) (aref (%instance-slots slot) 8))
+(defun %set-slot-definition-documentation (slot value)
+  (setf (aref (%instance-slots slot) 8) value))
 (defun %slot-definition-location (slot) (aref (%instance-slots slot) 9))
 (defun %set-slot-definition-location (slot value) (setf (aref (%instance-slots slot) 9) value))
 
@@ -794,7 +796,11 @@
         (error "this class cannot be a superclass of a standard class" (%class-name super))))
     (%set-instance-wrapper class (%class-wrapper metaclass))
     (%set-class-name class name)
-    (%set-class-documentation class documentation)
+    ;; A class redefined without a documentation string keeps the one it
+    ;; had, as in SBCL, and a condition's has none (#259).
+    (%set-class-documentation class (if (eq metaclass (find-class 'condition-class))
+                                        documentation
+                                        (or documentation old-documentation)))
     (%set-class-direct-slots class (mapcar #'%make-direct-slot-definition direct-slots))
     (%prune-shared-cells class)
     (%set-class-direct-default-initargs class direct-default-initargs)

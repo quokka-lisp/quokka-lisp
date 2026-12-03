@@ -142,6 +142,7 @@ tier1_cases! {
     files => "files",
     loop_macro => "loop",
     random_time_documentation => "random-time-documentation",
+    documentation_redefined => "documentation-redefined",
     packed_arrays => "packed-arrays",
     specials => "specials",
     read_line => "read-line",
@@ -426,7 +427,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3304 :REPLACED 2336)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3321 :REPLACED 2351)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)

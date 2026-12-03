@@ -195,6 +195,9 @@
     ;; each time it is asked, which nothing could compare.
     (:macro (and (symbolp name) (%macro-function name)))
     ((:class :structure :condition) (and (symbolp name) (find-class name nil)))
+    ;; For its documentation string, which is the form's only while the
+    ;; compiler macro is the one the form made (#259).
+    (:compiler-macro (compiler-macro-function name))
     (:package (find-package name))
     (t nil)))
 

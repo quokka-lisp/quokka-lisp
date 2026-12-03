@@ -248,6 +248,16 @@ does, through the same function. `%host-step` answers `(:values "v1"
 ...)`, and a host's `Outcome::Values` carries every value
 ([#258](https://github.com/quokka-lisp/quokka-lisp/issues/258)).
 
+A documentation string is kept where SBCL keeps it: a function's, a
+macro's, a compiler macro's and a setf expander's go with the definition,
+so a new one has its own string or none, and a function's name and its
+object share one; a variable's, a class's, a type's, a structure's and a
+generic function's stay until a definition gives another. A string set
+with `(setf documentation)` hid every later definition's. A slot
+definition's string can be read and set, and `macro-function` gives the
+same function each time it is asked, and the one it was given
+([#259](https://github.com/quokka-lisp/quokka-lisp/issues/259)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

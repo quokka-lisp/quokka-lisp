@@ -52,16 +52,38 @@
 
 (defvar %setf-expanders (make-hash-table))
 
-(defun %define-setf-expander (name expander)
+(defun %define-setf-expander (name expander &optional documentation)
   (setf (gethash name %setf-setters) nil)
   (setf (gethash name %setf-expanders) expander)
+  (%note-setf-documentation name documentation)
   name)
 
 ;;; `defsetf`'s short form is the prelude's table under its standard name.
-(defun %define-setf-short (name writer)
+;;; Either form's documentation string, or nil, is NAME's `setf`
+;;; documentation from now on, as in SBCL: it goes with the definition, and
+;;; the short form has no object to keep it with but the name (#259).
+(defun %define-setf-short (name writer &optional documentation)
   (setf (gethash name %setf-expanders) nil)
   (%define-setf-writer name writer)
+  (%note-setf-documentation name documentation)
   name)
+
+;;; Written only when there is a string to keep or one to replace: the
+;;; library's own `defsetf`s have none and run before `symbols.lisp`, and
+;;; `%putf`, below, loads after them.
+(defun %note-setf-documentation (name documentation)
+  (when (or documentation (%plist-value (symbol-plist name) '%setf-documentation))
+    (%set-symbol-plist name (%putf (symbol-plist name) '%setf-documentation documentation))))
+
+;;; The documentation string among the declarations BODY opens with, so
+;;; long as a form follows it. `documentation.lisp`'s `%body-documentation`
+;;; loads later.
+(defun %setf-body-documentation (body)
+  (cond ((not (consp body)) nil)
+        ((and (stringp (car body)) (consp (cdr body))) (car body))
+        ((and (consp (car body)) (eq (car (car body)) 'declare))
+         (%setf-body-documentation (cdr body)))
+        (t nil)))
 
 ;;; ------------------------------------------------------------------------
 ;;; get-setf-expansion
@@ -187,7 +209,8 @@
 ;;; CLHS asks, so it may `return-from` the access function's name (step Y).
 (defmacro defsetf (name &rest rest)
   (if (and (consp rest) (symbolp (car rest)) (car rest))
-      `(%define-setf-short ',name ',(car rest))
+      `(%define-setf-short ',name ',(car rest)
+                           ,(if (stringp (car (cdr rest))) (car (cdr rest)) nil))
       (let ((lambda-list (car rest))
             (stores (car (cdr rest)))
             (body (cdr (cdr rest)))
@@ -202,7 +225,8 @@
                (lambda (,@stores ,@plain)
                  (let ((,environment ,env))
                    ,environment
-                   (block ,name ,@body))))))))))
+                   (block ,name ,@body)))))
+            ,(%setf-body-documentation body))))))
 
 (defun %long-defsetf-expansion (name forms count writer)
   (multiple-value-bind (vars vals args) (%temporaries forms)
@@ -223,7 +247,8 @@
   (let ((hidden (gensym "SETF-EXPANDER")))
     `(progn
        (defmacro ,hidden ,lambda-list ,@(%expander-body name body))
-       (%define-setf-expander ',name (%macro-function ',hidden)))))
+       (%define-setf-expander ',name (%macro-function ',hidden)
+                              ,(%setf-body-documentation body)))))
 
 ;;; BODY in a block named NAME, as CLHS gives a setf expander's body, with
 ;;; its documentation string and declarations left in front (#204: `(return-

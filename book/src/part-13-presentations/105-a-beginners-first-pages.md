@@ -84,15 +84,70 @@ allows.
 
 ## Documentation strings
 
-`(documentation 'name 'function)` needs the string from the `defun`, and
-nothing kept it. We did not add a table filled at definition time: the
-world already records every definition a program evaluates, with its form
-(chapter 84), and the string is in the form. So `documentation` looks in
-three places: a string given to `(setf documentation)`, then the recorded
-definition, then the slot that a class, a generic function or a method
-keeps its string in. The system's own definitions are not recorded, so
-`(documentation 'car 'function)` answers nil, which CLHS permits, until the
-system keeps its definitions' text (#151).
+`(documentation 'name 'function)` needs the string from the `defun`. We did
+not add a table filled at definition time: the world already records every
+definition a program evaluates, with its form (chapter 84), and the string
+is in the form.
+
+Where a string lives decides what happens to it when the definition is
+made again, and SBCL answers that differently for two kinds of definition.
+A function, a macro, a compiler macro or a setf expander keeps its string
+with the object the definition made, so a new `defun` has its own string,
+or none, whatever was said of the old one. A variable, a class, a type, a
+structure or a generic function keeps its string with the name, so a
+`defvar` or a `defclass` without one leaves the string it had. Quokka keeps
+each where SBCL does:
+
+1. A string given to `(setf documentation)` for a function or a macro is
+   kept in a table under the function or the macro object, so `(setf
+   (documentation 'f 'function) ...)` and `(setf (documentation #'f t)
+   ...)` set one string. Without one, the string is the recorded defining
+   form's, if that form made the object the name has now. A string given to
+   a name before it names a function is asked for last, so a `defun`
+   without one leaves it, as SBCL does.
+2. A variable's, a type's and a structure's string is on the name's
+   property list, set by a definition that has one and by `(setf
+   documentation)`. A setf expander's is there too, since `defsetf`'s short
+   form makes no object to keep it with, but every definition of one sets
+   it, to its string or nil.
+3. A class, a generic function, a method and a slot definition each keep
+   theirs in a slot, which a redefinition without a string leaves alone.
+   A condition is the exception: SBCL's `define-condition` without a
+   string leaves its condition none, and so does ours.
+
+We first built it differently. Every string given to `(setf documentation)`
+went in one table under the name and the documentation type, and the table
+was asked first, so it hid the string of every later definition: after
+`(setf (documentation 'f1 'function) "new f1")`, a `defun` of `f1` with a
+string of its own still answered "new f1", and one without a string did
+too, where SBCL answers nil. A string set through `'f1` was not seen
+through `#'f1`. The review after phase 5 found it (#259), measured against
+SBCL for each kind of definition, and that measurement is now the
+differential file `documentation-redefined.lisp`.
+
+A macro's string asked for through its function, `(documentation
+(macro-function 'm) t)`, needed one more change. A macro object is not a
+function in Quokka (chapter 51), so `macro-function` hands back a function
+that calls it, and it made a new one every time it was asked, which nothing
+could recognise afterwards. It now makes one for each definition and keeps
+it on the symbol, so asking twice gives the same function, as in SBCL, and
+`documentation` can tell which macro a function stands for.
+
+That cache cost us a lesson about closures. The first version made the
+function inside the frame that also held the cache's previous entry. Our
+closures keep the whole scope they were made in, a link to the
+environment rather than copies of the variables they use (the linked chain
+chapter 24 chose), so each new function kept the one before it alive, and
+through it the macro of every earlier generation. The fixpoint, our check
+that a world rebuilt from a rebuilt world is the same world (chapter 42),
+found it: the third generation was 257 words larger than the second. A
+closure that keeps more than it uses is called not **safe for space**.
+The function is now made by a small function of its own, whose frame
+holds only the macro.
+
+The system's own definitions are recorded (#151), but the library writes
+its documentation in comments, not in strings, so `(documentation 'car
+'function)` answers nil, which CLHS permits.
 
 ## Yes or no
 
@@ -104,6 +159,7 @@ environment `*query-io*` is the listener, so the question appears there.
 
 No Rust. Three new library files, `random.lisp`, `time.lisp` and
 `documentation.lisp`, and changes to the printer, `format` and the reader.
-The differential files `random-time-documentation.lisp` and `format.lisp`
-hold the new functions to SBCL where SBCL's answer is defined, and only to
+The differential files `random-time-documentation.lisp`,
+`documentation-redefined.lisp` and `format.lisp` hold the new functions to
+SBCL where SBCL's answer is defined, and only to
 their properties where it is not.

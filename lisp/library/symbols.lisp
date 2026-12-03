@@ -117,19 +117,71 @@
 ;;; object is called the same way since #76, but it is not itself a function
 ;;; (`functionp` says no), so it is handed back wrapped in one.
 (defun macro-function (symbol &optional environment)
-  (let ((expander (or (%environment-macro environment symbol) (%macro-function symbol))))
-    (if expander
-        (lambda (form env) (%expand expander form env))
-        nil)))
+  (let ((local (%environment-macro environment symbol)))
+    (if local
+        (lambda (form env) (%expand local form env))
+        (let ((expander (%macro-function symbol)))
+          (if expander (%macro-wrapper symbol expander) nil)))))
+
+;;; The function `macro-function` hands back for a global macro is made once
+;;; for each definition and kept on the symbol as (macro . function): asked
+;;; twice, `macro-function` gives the same function, as SBCL's does, and
+;;; `documentation` finds the macro a function stands for (#259) through
+;;; `%macro-wrappers`, each such function with its symbol, the older ones of
+;;; that symbol dropped as a new one is kept.
+;;;
+;;; Nothing locks the two: two threads that ask for a new macro's function
+;;; at the same moment may each make one, and one of them may be left out
+;;; of `%macro-wrappers`. That function still expands the macro; only
+;;; `eq` with the other, and `documentation` of it, are lost, once. A lock
+;;; on every `macro-function`, which help while typing calls for every
+;;; symbol, would cost more than that.
+(defvar %macro-wrappers nil)
+
+(defun %macro-wrapper (symbol expander)
+  (let ((kept (get symbol '%macro-wrapper)))
+    (if (and kept (eq (car kept) expander))
+        (cdr kept)
+        (%keep-macro-wrapper symbol expander (%make-macro-wrapper expander)))))
+
+;;; Made apart from `%macro-wrapper`, whose frame holds the wrapper it
+;;; replaces: a closure keeps the frame it was made in, and each wrapper
+;;; held the one before it, back through every rebuild (C3 was 257 words
+;;; larger than C2).
+(defun %make-macro-wrapper (expander)
+  (lambda (form env) (%expand expander form env)))
+
+(defun %keep-macro-wrapper (symbol expander function)
+  (%put symbol '%macro-wrapper (cons expander function))
+  (setq %macro-wrappers (cons (cons function symbol)
+                              (%drop-macro-wrappers symbol %macro-wrappers)))
+  function)
+
+(defun %drop-macro-wrappers (symbol wrappers)
+  (cond ((null wrappers) nil)
+        ((eq (cdr (car wrappers)) symbol) (%drop-macro-wrappers symbol (cdr wrappers)))
+        (t (cons (car wrappers) (%drop-macro-wrappers symbol (cdr wrappers))))))
+
+;;; The symbol whose macro FUNCTION is, as `macro-function` made it or was
+;;; given it, while the macro is still that one; or nil.
+(defun %macro-wrapper-owner (function)
+  (do ((rest %macro-wrappers (cdr rest)))
+      ((null rest) nil)
+    (when (eq (car (car rest)) function)
+      (let* ((symbol (cdr (car rest)))
+             (kept (get symbol '%macro-wrapper)))
+        (return (and kept (eq (cdr kept) function)
+                     (eq (car kept) (%macro-function symbol))
+                     symbol))))))
 
 ;;; `(setf (macro-function symbol) function)` — FUNCTION, a function of the
 ;;; form and the environment as CL defines one, becomes SYMBOL's macro: a
 ;;; macro object that calls it, since #76 with the same two arguments.
+;;; `macro-function` gives FUNCTION itself back, as SBCL's does.
 (defun %set-macro-function (symbol function)
-  (%set-symbol-function
-   symbol
-   (%make-macro (lambda (form environment) (funcall function form environment))))
-  function)
+  (let ((macro (%make-macro (lambda (form environment) (funcall function form environment)))))
+    (%set-symbol-function symbol macro)
+    (%keep-macro-wrapper symbol macro function)))
 
 (defsetf macro-function (symbol &optional environment) (function)
   `(progn ,environment (%set-macro-function ,symbol ,function)))
