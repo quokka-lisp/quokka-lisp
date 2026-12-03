@@ -464,6 +464,160 @@ fn a_process_that_cannot_be_resumed_is_refused() {
     }
 }
 
+/// The main process's registers are held to what resuming needs too
+/// (#246). `vm::one_slice` carries on whatever the live registers hold, and
+/// it is what "an image saves, reloads and resumes where it left off" means
+/// to the browser host; until #246 only a background process's set was
+/// checked, so a request register holding the fixnum 5, or a function
+/// register holding a fixnum or a cons, loaded and then panicked.
+#[test]
+fn a_main_process_that_cannot_be_resumed_is_refused() {
+    use quokka_vm::heap::{Mutation, Register};
+    use quokka_vm::host::request;
+    use quokka_vm::value::Value;
+    // As above: under GC torture the damage is refused at once, as a panic.
+    if quokka_vm::heap::TORTURE {
+        return;
+    }
+    let mut heap = Heap::new();
+    boot::build_image(&mut heap).expect("builds");
+    let mut host = quokka_vm::host::NullHost::default();
+    quokka_vm::vm::eval_source(&mut heap, "(+ 1 2)", 5_000_000, 2_000, &mut host, |_| true)
+        .expect("runs");
+    let bytes = save(&mut heap);
+    let mut sound = load(&bytes, 1 << 22).expect("the saved world loads");
+    sound.verify().expect("and is sound");
+    sound.mutate(|mc| {
+        assert!(
+            mc.register(Register::Operands) != Value::NIL,
+            "the main process has a stack"
+        );
+    });
+
+    // A request record waiting on KIND with ARGUMENT.
+    fn waiting<'h>(mc: &mut Mutation<'h>, kind: &str, argument: Value<'h>) -> Value<'h> {
+        let record = mc.alloc_vector(request::SLOTS);
+        let kind = mc.intern(kind);
+        let state = mc.intern(request::WAITING);
+        mc.set_slot(record, request::KIND, kind);
+        mc.set_slot(record, request::ARGUMENT, argument);
+        mc.set_slot(record, request::TAIL, Value::NIL);
+        mc.set_slot(record, request::STATE, state);
+        mc.set_slot(record, request::REPLY, Value::NIL);
+        record
+    }
+    type Damage = fn(&mut Mutation<'_>);
+    let refused: [(&str, Damage); 6] = [
+        ("a request that is a fixnum", |mc| {
+            mc.set_register(Register::Request, Value::fixnum(5).unwrap())
+        }),
+        ("a function that is a fixnum", |mc| {
+            mc.set_register(Register::Function, Value::fixnum(3).unwrap())
+        }),
+        ("a function that is a cons", |mc| {
+            let cons = mc.cons(Value::NIL, Value::NIL);
+            mc.set_register(Register::Function, cons)
+        }),
+        // Read, not run: `host::decode` cannot read these, so no host is
+        // ever shown them and the process would wait for ever.
+        ("a timer whose deadline is a string", |mc| {
+            let text = mc.alloc_string("soon");
+            let record = waiting(mc, "%TIMER", text);
+            mc.set_register(Register::Request, record)
+        }),
+        ("a file read whose name is a number", |mc| {
+            let record = waiting(mc, "%READ-SOURCE", Value::fixnum(7).unwrap());
+            mc.set_register(Register::Request, record)
+        }),
+        ("a kind of request no host knows", |mc| {
+            let text = mc.alloc_string("a.lisp");
+            let record = waiting(mc, "%READ-SOMETHING-ELSE", text);
+            mc.set_register(Register::Request, record)
+        }),
+    ];
+    for (what, damage) in refused {
+        let mut damaged = load(&bytes, 1 << 22).expect("the saved world loads");
+        damaged.mutate(damage);
+        assert!(damaged.verify().is_err(), "accepted: {what}");
+    }
+    // The requests a host can read pass.
+    let accepted: [(&str, Damage); 2] = [
+        ("a timer with a deadline", |mc| {
+            let record = waiting(mc, "%TIMER", Value::fixnum(10).unwrap());
+            mc.set_register(Register::Request, record)
+        }),
+        ("a file read with a name", |mc| {
+            let text = mc.alloc_string("a.lisp");
+            let record = waiting(mc, "%READ-SOURCE", text);
+            mc.set_register(Register::Request, record)
+        }),
+    ];
+    for (what, change) in accepted {
+        let mut changed = load(&bytes, 1 << 22).expect("the saved world loads");
+        changed.mutate(change);
+        assert!(changed.verify().is_ok(), "refused: {what}");
+    }
+
+    // A request whose state slot points past the end of the heap, patched
+    // into the saved bytes. The registers used to be checked before the
+    // walk that bounds every reference in an object, so this panicked in
+    // the check itself, reading the state's symbol.
+    let mut with_request = load(&bytes, 1 << 22).expect("the saved world loads");
+    with_request.mutate(|mc| {
+        let text = mc.alloc_string("a.lisp");
+        let record = waiting(mc, "%READ-SOURCE", text);
+        mc.set_register(Register::Request, record)
+    });
+    let mut patched = save(&mut with_request);
+    let word = |bytes: &[u8], index: usize| {
+        u64::from_le_bytes(bytes[index * 8..index * 8 + 8].try_into().unwrap())
+    };
+    // The request register is the scalar after `static_end`, word 4 + 18.
+    let record = (word(&patched, 4 + 18) >> 3) as usize;
+    let state =
+        quokka_vm::image::HEADER_WORDS + record + quokka_vm::heap::HEADER_WORDS + request::STATE;
+    assert_eq!(
+        word(&patched, state) & 0b111,
+        0b011,
+        "the state is a symbol"
+    );
+    poke(&mut patched, state, ((1u64 << 40) << 3) | 0b011);
+    reseal(&mut patched);
+    assert!(matches!(
+        load(&patched, 1 << 22),
+        Err(ImageError::Inconsistent(_))
+    ));
+
+    // And stepped without the check, a function register that is not a
+    // function is the machine's error, not a panic: `find_fetch` fetches
+    // nothing from it.
+    // A computation stopped in the middle, as a host leaves one between
+    // slices: the sound copy carries on, the damaged one faults.
+    let mut heap = Heap::new();
+    boot::build_image(&mut heap).expect("builds");
+    use quokka_vm::slice::Status;
+    quokka_vm::vm::begin_source(&mut heap, "(dotimes (i 10000000) i)").expect("begins");
+    let mut status = Status::Yielded;
+    while status == Status::Yielded {
+        status = quokka_vm::vm::one_slice(&mut heap, 100_000).expect("takes the source");
+    }
+    quokka_vm::vm::begin_step(&mut heap).expect("steps");
+    let status = quokka_vm::vm::one_slice(&mut heap, 50_000).expect("runs");
+    assert_eq!(status, Status::Yielded, "stopped mid-flight");
+    let bytes = save(&mut heap);
+    let mut sound = load(&bytes, 1 << 22).expect("the saved world loads");
+    assert_eq!(
+        quokka_vm::vm::one_slice(&mut sound, 1_000).expect("carries on"),
+        Status::Yielded
+    );
+    let mut damaged = load(&bytes, 1 << 22).expect("the saved world loads");
+    damaged.mutate(|mc| mc.set_register(Register::Function, Value::fixnum(3).unwrap()));
+    assert!(matches!(
+        quokka_vm::vm::one_slice(&mut damaged, 1_000),
+        Err(quokka_vm::error::EvalError::Fault { .. })
+    ));
+}
+
 /// The records and frames on a stack lead where the machine will follow
 /// them, or the image is refused (#171). The machine walks both chains
 /// trusting every link, and `Heap::verify` used to look at the top record
@@ -483,15 +637,19 @@ fn a_stack_whose_chains_lead_nowhere_is_refused() {
     let mut heap = Heap::new();
     boot::build_image(&mut heap).expect("builds");
     let mut host = quokka_vm::host::NullHost::default();
-    // A thread with a catch, a binding and a cleanup open, so its stack
-    // holds records of several kinds and frames under them.
+    // A thread with a catch, a binding and a cleanup open, and a throw
+    // stopped in the middle of a second cleanup, so its stack holds
+    // records of every kind but `block`, `tagbody` and `handler-case`,
+    // and frames under them.
     quokka_vm::vm::eval_source(
         &mut heap,
         "(quokka-thread:make-thread \
            (lambda () \
              (let ((*print-base* 8)) \
                (unwind-protect \
-                    (catch 'k (do () (nil) (quokka-thread:thread-yield))) \
+                    (catch 'k \
+                      (unwind-protect (throw 'k 1) \
+                        (do () (nil) (quokka-thread:thread-yield)))) \
                  (print :bye)))))",
         5_000_000,
         2_000,
@@ -508,25 +666,42 @@ fn a_stack_whose_chains_lead_nowhere_is_refused() {
     fn fixnum<'h>(n: i64) -> Value<'h> {
         Value::fixnum(n).unwrap()
     }
-    // Given the top record, the first record that resumes in a function
-    // and the frame pointer: the stack slot to spoil, and with what.
-    type Damage<'a> = &'a dyn Fn(usize, usize, usize) -> (usize, i64);
-    let damages: [(&str, Damage<'_>); 5] = [
-        ("a link past the stack", &|mp, _, _| {
-            (mp + mark::PREV, 10_000_000)
+    // Where on the thread's stack the damage goes: the top record, the
+    // first record down the chain that resumes in a function, the binding,
+    // the pause, and the frame pointer.
+    struct Places {
+        mp: usize,
+        exit: usize,
+        special: usize,
+        paused: usize,
+        fp: usize,
+    }
+    // Given the places: the stack slot to spoil, and with what.
+    type Damage<'a> = &'a dyn Fn(&Places) -> (usize, i64);
+    let damages: [(&str, Damage<'_>); 7] = [
+        ("a link past the stack", &|p| {
+            (p.mp + mark::PREV, 10_000_000)
         }),
-        ("a record that is its own predecessor", &|mp, _, _| {
-            (mp + mark::PREV, mp as i64)
+        ("a record that is its own predecessor", &|p| {
+            (p.mp + mark::PREV, p.mp as i64)
         }),
-        ("a kind of record there is none of", &|mp, _, _| {
-            (mp + mark::KIND, 99)
+        ("a kind of record there is none of", &|p| {
+            (p.mp + mark::KIND, 99)
         }),
-        (
-            "a number where a record resumes in a function",
-            &|_, exit, _| (exit + mark::FUNCTION, 3),
-        ),
-        ("a frame whose caller is not below it", &|_, _, fp| {
-            (fp - frame::SIZE + frame::FP, fp as i64)
+        ("a number where a record resumes in a function", &|p| {
+            (p.exit + mark::FUNCTION, 3)
+        }),
+        ("a frame whose caller is not below it", &|p| {
+            (p.fp - frame::SIZE + frame::FP, p.fp as i64)
+        }),
+        // #245: undoing the binding reads its symbol's cell index, and the
+        // fixnum 5 panicked at the first form.
+        ("a binding that names no symbol", &|p| {
+            (p.special + mark::DATUM, 5)
+        }),
+        // And resuming the unwind puts this in the values register.
+        ("a pause whose values are not a list", &|p| {
+            (p.paused + mark::PC, 5)
         }),
     ];
     for (what, damage) in damages {
@@ -539,15 +714,35 @@ fn a_stack_whose_chains_lead_nowhere_is_refused() {
             let stack = mc.slot(thread, OPERANDS);
             let mp = mc.slot(thread, MP).as_fixnum().unwrap() as usize;
             let fp = mc.slot(thread, FP).as_fixnum().unwrap() as usize;
-            // The first record down the chain that resumes in a function.
-            let mut exit = mp;
-            while !matches!(
-                mc.slot(stack, exit + mark::KIND).as_fixnum(),
-                Some(mark::BLOCK | mark::CATCH | mark::TAG | mark::PROTECT | mark::HANDLER)
-            ) {
-                exit = mc.slot(stack, exit + mark::PREV).as_fixnum().unwrap() as usize;
+            let mut records = Vec::new();
+            let mut at = mp;
+            while at != usize::MAX {
+                let kind = mc.slot(stack, at + mark::KIND).as_fixnum().unwrap();
+                records.push((at, kind));
+                let prev = mc.slot(stack, at + mark::PREV).as_fixnum().unwrap();
+                at = usize::try_from(prev).unwrap_or(usize::MAX);
             }
-            let (slot, word) = damage(mp, exit, fp);
+            let first = |wanted: &[i64]| {
+                records
+                    .iter()
+                    .find(|(_, kind)| wanted.contains(kind))
+                    .map(|(at, _)| *at)
+                    .expect("the stack holds a record of that kind")
+            };
+            let places = Places {
+                mp,
+                exit: first(&[
+                    mark::BLOCK,
+                    mark::CATCH,
+                    mark::TAG,
+                    mark::PROTECT,
+                    mark::HANDLER,
+                ]),
+                special: first(&[mark::SPECIAL]),
+                paused: first(&[mark::PAUSED]),
+                fp,
+            };
+            let (slot, word) = damage(&places);
             mc.set_slot(stack, slot, fixnum(word));
         });
         assert!(damaged.verify().is_err(), "accepted: {what}");

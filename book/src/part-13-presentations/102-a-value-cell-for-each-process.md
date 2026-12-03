@@ -192,6 +192,15 @@ whether the heap has room before it allocates, so a binding that cannot get
 its cell fails as a full heap, before it has pushed a record that would
 have no cell to restore.
 
+The binding records themselves had an older gap of the same kind. The
+check follows the chain of records on every stack, and it looked inside
+each record that resumes in a function, but it took the symbol a binding
+record names on trust. Undoing a binding reads that symbol's index, and a
+host that starts a new computation first undoes every binding the last
+one left on the stack. So an image whose binding record named the number 5
+instead of a symbol loaded without complaint and panicked at the first
+form typed (#245). The check now requires a symbol there.
+
 ## What it bought, and what did it cost?
 
 The same test, two million steps of arithmetic below ten thousand bindings,

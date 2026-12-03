@@ -233,6 +233,21 @@ pub mod request {
     pub const REPLIED: &str = "%REPLIED";
     /// The host could not; the reply is a condition to signal.
     pub const FAILED: &str = "%FAILED";
+
+    /// The kinds of request whose argument is a string, every one
+    /// `decode` reads but `%TIMER`, `%AWAIT-EVENT` and `%CURRENT-TIME`.
+    /// `Heap::verify` refuses a waiting request of any kind `decode` cannot
+    /// read (#246), since no host would ever be shown it; a new kind joins
+    /// this list and `decode` together.
+    pub const TAKES_A_STRING: &[&str] = &[
+        "%READ-SOURCE",
+        "%WRITE-CONSOLE",
+        "%WRITE-ERROR-CONSOLE",
+        "%READ-CONSOLE",
+        "%DISPLAY",
+        "%JOURNAL",
+        "%JOURNAL-ENTRIES",
+    ];
 }
 
 /// What a program can ask its host for.

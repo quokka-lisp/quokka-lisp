@@ -60,6 +60,20 @@ may break the machine (rule 10). The check every image passes when it is
 loaded now checks every saved set of registers as it checks the running
 one.
 
+For a while the two were not checked alike. Resuming a set reads its
+function register and its request register at once, so a saved set had to
+hold compiled code in the one and a request record, or nothing, in the
+other. We let the running set off, reasoning that a host starts a new
+computation, which replaces both, before it runs anything. The review after
+phase 5 found a host that does not (#246). The browser carries on whatever
+the registers hold, through `vm::one_slice`, because that is what resuming
+a world saved in the middle of a computation means; an image with the
+number 5 in the running request register loaded and then panicked. Now
+every set that has a stack is held to the same rule. A request that is
+waiting must also be one a host can read: a deadline for a timer, a string
+for a file or the console. A host is never shown a request it cannot read,
+so the process that made it would wait for ever.
+
 ## Where a switch happens
 
 A process stops running for one of four reasons. Its slice ends; it calls

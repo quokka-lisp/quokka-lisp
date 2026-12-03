@@ -134,8 +134,9 @@ pub fn outer<'h>(mc: &Mutation<'h>, symbol: Value<'h>, saved: Value<'h>) -> Valu
     }
 }
 
-/// SYMBOL's index, handed out now if it has none: a freed one if there is
-/// one (#247), the lowest, or the next after every index in use.
+/// SYMBOL's index, handed out now if it has none: the next after every
+/// index in use. The collector closes up the indices a dead symbol held
+/// (#247), so there is no hole below it to hand out instead.
 fn index_of<'h>(mc: &mut Mutation<'h>, symbol: Value<'h>) -> Result<usize, EvalError> {
     if let Some(n) = mc.slot(symbol, symbol::CELL).as_fixnum() {
         if let Ok(n) = usize::try_from(n) {

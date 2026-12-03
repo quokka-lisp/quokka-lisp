@@ -200,8 +200,9 @@ find out why** (dumps in `target/fixpoint/`).
 - **Never keep a `Fetch`, or any heap index, across mutations.**
 - **`Heap::verify` and `image::load` check everything the rest of the code
   trusts.** A new kind of record, a new slot a walk trusts, or a new scalar
-  is checked there (#245 and #246 are two that were not; #244, the cell
-  counter and each symbol's `CELL`, is now checked).
+  is checked there. A binding record's symbol (#245), the main process's
+  function and request (#246), and the cell counter and each symbol's
+  `CELL` (#244) were each trusted unchecked until a review patched them.
 - **Frames**: every call frame keeps its call; read one through
   `frame_bounds`. A throw's unwind target is its tag in a cons, a handler's a
   two-slot vector, a frame's a three-slot vector, so a record matches only

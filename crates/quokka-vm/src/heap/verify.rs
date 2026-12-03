@@ -203,6 +203,17 @@ impl Heap {
             if value.is_forwarding() {
                 return Err(Inconsistency::ForwardingPointerLeft { from });
             }
+            // Compared as a u64 before `word_index` makes it a usize: on
+            // wasm32 an index past four billion words does not fit one, and
+            // `word_index` asserts that it does. An image is read from a
+            // file, so such a word is possible, and refused here.
+            let index = value.bits() >> crate::value::TAG_BITS;
+            if value.is_heap_ref() && index >= words.len() as u64 {
+                return Err(Inconsistency::ReferenceOutOfBounds {
+                    from,
+                    target: usize::try_from(index).unwrap_or(usize::MAX),
+                });
+            }
             let Some(target) = value.word_index() else {
                 return Ok(()); // refers to nothing
             };
@@ -228,7 +239,6 @@ impl Heap {
         ] {
             check(root, usize::MAX)?;
         }
-        self.registers_fit()?;
 
         // Each symbol's cell index (#175) is nil or below the counter, and
         // no two symbols share one (#244): one bit an index. The counter
@@ -282,7 +292,13 @@ impl Heap {
                 }
             }
         }
-        Ok(())
+        // Last, because the registers lead into the objects: the stack's
+        // records, a request's slots, a symbol's name. Each of those is
+        // read as a reference, and only the walk above has shown that
+        // every reference in an object lands on one. Run before it, as it
+        // was until #246's review, a request whose state slot pointed past
+        // the end of the heap panicked here instead of being refused.
+        self.registers_fit()
     }
 
     /// Every closure and macro whose body is **not** compiled code: what a
@@ -424,18 +440,6 @@ impl Heap {
     /// counter one in the running function's code.
     fn registers_fit(&self) -> Result<(), Inconsistency> {
         let s = &self.storage;
-        // The live set is a background process's when one was running as
-        // the image was saved, and is then resumed as it stands, as every
-        // saved set is: those are held to what resuming needs.
-        let resumed = {
-            let p = Value::from_bits(s.process);
-            p.is_object()
-                && p.word_index().is_some_and(|at| {
-                    Header::decode(s.words[at]).map(|h| h.object_type) == Some(ObjectType::Process)
-                        && Value::from_bits(s.words[at + HEADER_WORDS + crate::process::MAIN])
-                            .is_nil()
-                })
-        };
         let live = RegisterSet {
             operands: s.operands,
             sp: s.sp,
@@ -445,7 +449,7 @@ impl Heap {
             pc: s.pc,
             request: s.request,
         };
-        self.register_set_fits(&live, resumed, true)?;
+        self.register_set_fits(&live, true)?;
         // What the machine keeps about where its stack is must be what the
         // register says (`Storage::refresh_stack`, #168): it reads and writes
         // the stack through it on every step.
@@ -515,7 +519,7 @@ impl Heap {
             if alive && !main && !is_running && Value::from_bits(saved.operands).is_nil() {
                 return bad("process-stack");
             }
-            self.register_set_fits(&saved, true, !is_running)?;
+            self.register_set_fits(&saved, !is_running)?;
         }
         Ok(())
     }
@@ -529,12 +533,7 @@ impl Heap {
     /// is running, which are what it had when it was last switched out and
     /// describe a stack that has moved on since. They are written over
     /// before they are ever loaded.
-    fn register_set_fits(
-        &self,
-        set: &RegisterSet,
-        resumed: bool,
-        chains: bool,
-    ) -> Result<(), Inconsistency> {
+    fn register_set_fits(&self, set: &RegisterSet, chains: bool) -> Result<(), Inconsistency> {
         let RegisterSet {
             operands,
             sp,
@@ -577,28 +576,22 @@ impl Heap {
             // Neither nil nor an object: nothing could push onto it.
             return bad("operand-stack");
         }
-        // A set that will be resumed as it stands (#34) runs its function
-        // and looks at its request at once, before anything resets them: a
-        // stack means a compiled function, and a request is a record.
-        if resumed {
-            let compiled =
-                object(function).map(|(_, f)| f.object_type) == Some(ObjectType::Function);
-            if !Value::from_bits(operands).is_nil() && !compiled {
-                return bad("function");
-            }
-            if !Value::from_bits(request).is_nil() {
-                let record = object(request).filter(|(_, h)| {
-                    h.object_type == ObjectType::Vector && h.slots == crate::host::request::SLOTS
-                });
-                let Some((at, _)) = record else {
-                    return bad("request");
-                };
-                let state = s.words[at + HEADER_WORDS + crate::host::request::STATE];
-                let symbol = object(state).map(|(_, h)| h.object_type) == Some(ObjectType::Symbol);
-                if !symbol {
-                    return bad("request");
-                }
-            }
+        // Every set may be resumed as it stands, and resuming runs its
+        // function and looks at its request at once, before anything resets
+        // them: a stack means a compiled function, and a request is a
+        // record. A background process's set is resumed when it is switched
+        // to (#34), and the live set by `vm::one_slice`, which is how a host
+        // carries on a world saved mid-computation. Until #246 only a set
+        // that belonged to a background process was held to this, on the
+        // reasoning that `Vm::start` replaces the main process's function
+        // and request before it runs; `one_slice` does not, and a request
+        // register holding the fixnum 5 loaded and then panicked.
+        let compiled = object(function).map(|(_, f)| f.object_type) == Some(ObjectType::Function);
+        if !Value::from_bits(operands).is_nil() && !compiled {
+            return bad("function");
+        }
+        if !Value::from_bits(request).is_nil() {
+            self.request_fits(request)?;
         }
         if let Some((at, f)) = object(function) {
             if f.object_type == ObjectType::Function {
@@ -612,6 +605,61 @@ impl Heap {
             }
         }
         Ok(())
+    }
+
+    /// Is REQUEST a host request the machine can resume and a host can
+    /// answer? A five-slot record whose state is a symbol, and, while it
+    /// waits, whose kind is a symbol with the argument that kind takes: a
+    /// deadline, a non-negative fixnum, for `%TIMER`; nothing in particular
+    /// for `%AWAIT-EVENT` and `%CURRENT-TIME`, which take none; a string for
+    /// the kinds in `request::TAKES_A_STRING`; and no other kind.
+    /// `host::decode` reads a waiting request the same way, and
+    /// one it cannot read is shown to no host, so the process that made it
+    /// would wait for ever (#246).
+    fn request_fits(&self, request: u64) -> Result<(), Inconsistency> {
+        use crate::host::request;
+        let s = &self.storage;
+        let bad = || Err(Inconsistency::BadRegister { which: "request" });
+        let object = |word: u64| -> Option<(usize, Header)> {
+            let v = Value::from_bits(word);
+            let at = v.is_object().then(|| v.word_index()).flatten()?;
+            Some((at, Header::decode(s.words[at])?))
+        };
+        let symbol_at = |word: u64| {
+            object(word)
+                .filter(|(_, h)| h.object_type == ObjectType::Symbol)
+                .map(|(at, _)| at)
+        };
+        let Some((at, _)) = object(request)
+            .filter(|(_, h)| h.object_type == ObjectType::Vector && h.slots == request::SLOTS)
+        else {
+            return bad();
+        };
+        let slot = |n: usize| s.words[at + HEADER_WORDS + n];
+        let Some(state) = symbol_at(slot(request::STATE)) else {
+            return bad();
+        };
+        if self.symbol_name_at(state) != request::WAITING {
+            return Ok(());
+        }
+        let Some(kind) = symbol_at(slot(request::KIND)) else {
+            return bad();
+        };
+        let argument = Value::from_bits(slot(request::ARGUMENT));
+        let name = self.symbol_name_at(kind);
+        let fits = match name.as_str() {
+            "%TIMER" => argument.as_fixnum().is_some_and(|n| n >= 0),
+            "%AWAIT-EVENT" | "%CURRENT-TIME" => true,
+            _ if request::TAKES_A_STRING.contains(&name.as_str()) => {
+                object(argument.bits()).is_some_and(|(_, h)| h.object_type.is_string())
+            }
+            _ => false,
+        };
+        if fits {
+            Ok(())
+        } else {
+            bad()
+        }
     }
 
     /// Do the unwind records and the call frames on a stack lead where the
@@ -649,6 +697,13 @@ impl Heap {
                     .map(|h| h.object_type)
                     == Some(ObjectType::Function)
         };
+        let is_symbol = |v: Value<'_>| {
+            v.is_object()
+                && v.word_index()
+                    .and_then(|at| Header::decode(s.words[at]))
+                    .map(|h| h.object_type)
+                    == Some(ObjectType::Symbol)
+        };
 
         let mut top = sp;
         let mut at = mp;
@@ -668,8 +723,28 @@ impl Heap {
                         return bad("mark-chain");
                     }
                 }
-                // A pause and a binding keep other things in those slots.
-                mark::PAUSED | mark::SPECIAL => {}
+                // A binding keeps the old value where a frame would be, and
+                // its symbol in the datum. Undoing it reads the symbol's
+                // cell index (`binding::unbind`), and `Vm::start` undoes
+                // every binding on the stack before anything else runs, so
+                // a datum that is not a symbol panicked at the first form
+                // (#245). The old value may be anything, `NO_CELL` too.
+                mark::SPECIAL => {
+                    if !is_symbol(slot(at + mark::DATUM)) {
+                        return bad("mark-chain");
+                    }
+                }
+                // A pause keeps the unwind it put down: its target in the
+                // datum, which an unwind only compares, its value where the
+                // frame would be, and its other values where the pc would
+                // be. `UNPROTECT` puts those back in the values register,
+                // which is `UNBOUND` or a list.
+                mark::PAUSED => {
+                    let values = slot(at + mark::PC);
+                    if !(values == Value::UNBOUND || values.is_nil() || values.is_cons()) {
+                        return bad("mark-chain");
+                    }
+                }
                 _ => return bad("mark-chain"),
             }
             let prev = slot(at + mark::PREV);

@@ -94,7 +94,10 @@ fixnum below the counter, and no two symbols may hold the same index
 reach the first binding, whose size computation overflowed; growing a
 vector now asks whether the heap has room, and a binding that cannot get it
 is `HeapExhausted` before any record is pushed (`binding::make_room`), so a
-full heap never leaves a record without its cell.
+full heap never leaves a record without its cell. And a binding record's
+datum must be a symbol (#245): `Vm::start` undoes every binding left on
+the stack, undoing one reads its symbol's `CELL`, and a record naming the
+fixnum 5 panicked at the first form.
 
 We considered two others. Documenting the bound costs nothing and leaves
 the leak. Giving no index to an uninterned symbol, and binding those through
@@ -442,6 +445,17 @@ The review of #34 reproduced three faults, each fixed with a test:
    request that is not a request, was accepted, and panicked the machine
    when the process ran. `Heap::verify` now checks every set that will be
    resumed as it stands (`a_process_that_cannot_be_resumed_is_refused`).
+   At first that meant every saved set and not the live one, since a host
+   that starts a computation replaces the main process's function and
+   request. The review after phase 5 (#246) found a host that does not:
+   `vm::one_slice` carries on whatever the live registers hold, and a
+   request register holding a fixnum loaded and panicked. Every set with a
+   stack is now held to a compiled function, and every request to a record
+   whose state is a symbol and, while it waits, whose kind is a symbol with
+   the argument `host::decode` reads for it
+   (`a_main_process_that_cannot_be_resumed_is_refused`). `find_fetch`
+   fetches nothing from a function register that is not a function, so the
+   machine faults there instead of panicking.
 2. **The console**, above (`a_thread_waits_for_the_console`).
 3. **A waiter terminated inside `condition-wait`** left its token in the
    queue, and the next notification woke the dead token. `condition-wait`

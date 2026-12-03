@@ -1953,6 +1953,13 @@ impl<'a, 'h> Vm<'a, 'h> {
 
     #[cold]
     fn find_fetch(&self, f: Value<'h>) -> Fetch<'h> {
+        // `Heap::verify` holds the function register of every stack to a
+        // compiled function (#246), so this is a second line: a register
+        // that is not one fetches nothing, and the first instruction is a
+        // `Fault`, where reading its slots would panic.
+        if !(f.is_object() && self.mc.header(f).object_type == ObjectType::Function) {
+            return Fetch::EMPTY;
+        }
         let code = self.mc.slot(f, function::CODE);
         let length = self
             .mc

@@ -185,6 +185,16 @@ image's cell counter and every symbol's index are verified, and a binding
 the heap has no room for is a full heap, not a panic or a killed process
 ([#244](https://github.com/quokka-lisp/quokka-lisp/issues/244)).
 
+Two more kinds of damaged image are refused when they are loaded, where
+each used to load and then panic the machine. One has a binding record on
+its stack that names something other than a symbol
+([#245](https://github.com/quokka-lisp/quokka-lisp/issues/245)). The other
+has a main process whose function register is not compiled code, or whose
+request register is not a request a host can read
+([#246](https://github.com/quokka-lisp/quokka-lisp/issues/246)). The second
+was reachable only by a host that carries a saved computation on with
+`vm::one_slice`, as the browser's does.
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*
