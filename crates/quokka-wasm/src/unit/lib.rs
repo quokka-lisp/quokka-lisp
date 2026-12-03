@@ -2214,6 +2214,99 @@ fn the_command_line_runs_commands_by_name() {
     assert!(inspected.contains("\"Inspector · "), "{inspected}");
 }
 
+/// The command line names the candidates when a name could mean several
+/// commands, finds a command by its function's name and with any spaces
+/// between words, and says what a `:when` that signals signalled, as the
+/// button does when the pointer rests on it (#239).
+#[test]
+fn the_command_line_names_what_it_could_mean() {
+    let (mut q, first) = listener();
+    let line = node_id(
+        &first,
+        "EDITOR",
+        " (:TEXT \"\" :START 0 :END 0 :KEYS (\"Enter\" \"Escape\"))",
+    )
+    .expect("the command line's editor");
+    let program = include_str!("../../../../tests/tutorials/tower-of-hanoi.lisp");
+    let after = type_in(&mut q, focused(&first), program, "Enter");
+    let opened = type_in(
+        &mut q,
+        focused(&after),
+        "(open-viewer 'hanoi-viewer :disks 4)",
+        "Enter",
+    );
+    let step = type_in(&mut q, line, "Step", "Enter");
+    assert!(
+        step.contains("Step could be: Step Back, Step Forward."),
+        "{step}"
+    );
+    let spaced = type_in(&mut q, line, "  step   back ", "Enter");
+    assert!(
+        spaced.contains("Step Back does not apply now: (PLUSP (CURRENT-STEP V)) is false."),
+        "{spaced}"
+    );
+    let named = type_in(&mut q, line, "step-forward", "Enter");
+    assert!(named.contains("move 1 of 15"), "{named}");
+    let input = node_id(
+        &opened,
+        "EDITOR",
+        " (:TEXT \"\" :START 0 :END 0 :KEYS (\"Enter\" \"Meta",
+    )
+    .expect("the listener's input");
+    let defined = type_in(
+        &mut q,
+        input,
+        "(progn \
+           (define-command (inspect-disks :applies-to hanoi-viewer :label \"Inspect\") (v) v) \
+           (define-command (bad-when :applies-to viewer :bar t \
+                                     :when (foo v)) \
+               (v) v))",
+        "Enter",
+    );
+    assert!(
+        defined.contains(
+            ":WHY \"Bad When does not apply now: (FOO V) could not be asked: The function HANOI::FOO is undefined.\""
+        ),
+        "the button says why: {defined}"
+    );
+    let inspect = type_in(&mut q, line, "Inspect", "Enter");
+    assert!(
+        inspect.contains("Inspect could be: Inspect Disks, Inspect Object."),
+        "{inspect}"
+    );
+    let bad = type_in(&mut q, line, "bad when", "Enter");
+    assert!(
+        bad.contains(
+            "Bad When does not apply now: (FOO V) could not be asked: The function HANOI::FOO is undefined."
+        ),
+        "{bad}"
+    );
+    let packaged = type_in(
+        &mut q,
+        focused(&defined),
+        "(defpackage \"OTHER\" (:use))",
+        "Enter",
+    );
+    type_in(
+        &mut q,
+        focused(&packaged),
+        "(define-command (other::step-back :applies-to hanoi-viewer) (v) v)",
+        "Enter",
+    );
+    let twins = type_in(&mut q, line, "Step Back", "Enter");
+    assert!(
+        twins.contains(
+            "Step Back could be: Step Back (hanoi::step-back), Step Back (other::step-back)."
+        ),
+        "{twins}"
+    );
+    let chosen = type_in(&mut q, line, "other::step-back", "Enter");
+    assert!(
+        chosen.contains("Step Back does not apply to Listener."),
+        "{chosen}"
+    );
+}
+
 /// `define-ink` and `shade` add inks to the theme, and the page is told
 /// their colours (#150); the Hanoi tutorial's shaded disks draw with them.
 #[test]

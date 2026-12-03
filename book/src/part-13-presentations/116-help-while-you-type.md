@@ -162,8 +162,9 @@ those; the rest are counted, and the list ends with how many more there
 are. The exact name is always among the shortest, and one more character
 narrows the list. The beginning that Tab inserts is still checked against
 every name that matched, so that inserting it never loses one. The same Tab
-costs 3.5 million steps now, and the step benchmark holds both it and an
-ordinary `(mapc` completion.
+costs 3.5 million steps now. The step benchmark holds an ordinary `(mapc`
+completion and one over a package of 2,300 names made for it, since
+`QUOKKA`'s own names grow with every helper the library gains.
 
 ## Delimiters
 

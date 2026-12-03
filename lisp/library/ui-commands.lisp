@@ -166,12 +166,28 @@
 (defvar %unmet-reason nil)
 
 ;;; Does COMMAND make sense for OBJECT, and the ARGUMENTS after it, now? A
-;;; `:when` that signals says no.
+;;; `:when` that signals says no, and leaves what it signalled as the
+;;; reason: a beginner whose `:when` calls a misspelt function saw a dead
+;;; button and nothing more (#239).
 (defun %command-enabled-p (command object &optional arguments)
   (let ((test (command-when command)))
     (or (null test)
         (handler-case (and (apply test object arguments) t)
-          (error () nil)))))
+          (error (condition)
+            (setq %unmet-reason (%when-signalled command condition))
+            nil)))))
+
+;;; The reason a `:when` that signalled CONDITION gives: the form, and the
+;;; condition's report, or its type if the report signals too.
+(defun %when-signalled (command condition)
+  (format nil "~A could not be asked: ~A"
+          (%command-when-text command)
+          (or (ignore-errors (princ-to-string condition)) (type-of condition))))
+
+;;; COMMAND's `:when` form as it was written, in its own package.
+(defun %command-when-text (command)
+  (let ((*package* (or (symbol-package (command-name command)) *package*)))
+    (prin1-to-string (command-when-form command))))
 
 ;;; Whether COMMAND makes sense for OBJECT now, and if not, the reason its
 ;;; `:when` left (`viewer-fields-valid-p` leaves one), or nil. The frame
@@ -190,10 +206,7 @@
 (defun %command-why (command reason)
   (format nil "~A does not apply now: ~A"
           (%command-title (command-name command))
-          (or reason
-              ;; The form as it was written, in its own package.
-              (let ((*package* (or (symbol-package (command-name command)) *package*)))
-                (format nil "~S is false." (command-when-form command))))))
+          (or reason (format nil "~A is false." (%command-when-text command)))))
 
 ;;; Run COMMAND on OBJECT and the ARGUMENTS after it, if it makes sense;
 ;;; whether it ran, or asked first. A command with `:confirm` is not run
@@ -858,23 +871,70 @@
 (defun %command-line-say (line text)
   (%replace-text (%command-line-answer line) text))
 
-;;; The command TEXT names, without regard to case or spaces around it: its
-;;; title; or the label of exactly one command (*Inspect*); or the start of
-;;; exactly one command's title.
+;;; The command TEXT names, without regard to case, and with any spaces
+;;; around and between its words, as two values: the command, or nil and
+;;; the commands it could mean. Asked in turn, the first that finds any
+;;; decides: its title (*Step Back*) or its function's name (`step-back`,
+;;; `rolodex::forget`); its label (*Inspect*); the start of its title. A
+;;; name that could mean several was "no command" until #239, so a program
+;;; that labelled a second command *Inspect* made the system's unreachable
+;;; by its label; now the line names both.
 (defun %find-typed-command (text)
-  (let ((wanted (string-trim " " text)))
-    (or (find-if (lambda (c) (string-equal wanted (%command-title (command-name c)))) %commands)
-        (let ((labelled (remove-if-not (lambda (c) (string-equal wanted (command-label c)))
-                                       %commands)))
-          (and labelled (null (cdr labelled)) (car labelled)))
-        (let ((matches (remove-if-not
+  (let ((wanted (%single-spaced text)))
+    (when (plusp (length wanted))
+      (let ((found (or (%commands-where
+                        (lambda (c)
+                          (or (string-equal wanted (%command-title (command-name c)))
+                              (%typed-symbol-p wanted (command-name c)))))
+                       (%commands-where (lambda (c) (string-equal wanted (command-label c))))
+                       (%commands-where
                         (lambda (c)
                           (let ((title (%command-title (command-name c))))
-                            (and (plusp (length wanted))
-                                 (<= (length wanted) (length title))
-                                 (string-equal wanted title :end2 (length wanted)))))
-                        %commands)))
-          (and matches (null (cdr matches)) (car matches))))))
+                            (and (<= (length wanted) (length title))
+                                 (string-equal wanted title :end2 (length wanted)))))))))
+        (if (cdr found) (values nil found) (values (car found) nil))))))
+
+(defun %commands-where (test)
+  (remove-if-not test %commands))
+
+;;; TEXT with no spaces around it and one between words.
+(defun %single-spaced (text)
+  (let ((out (make-string-output-stream)) (space nil) (started nil))
+    (dotimes (i (length text) (get-output-stream-string out))
+      (let ((c (char text i)))
+        (cond ((member c '(#\Space #\Tab)) (setq space started))
+              (t (when space (write-char #\Space out) (setq space nil))
+                 (write-char c out)
+                 (setq started t)))))))
+
+;;; Whether WANTED is SYMBOL's name, alone or after its package's name and
+;;; one or two colons.
+(defun %typed-symbol-p (wanted symbol)
+  (let ((colon (position #\: wanted :from-end t)))
+    (if (null colon)
+        (string-equal wanted (symbol-name symbol))
+        (let* ((first (position #\: wanted))
+               (package (find-package (string-upcase (subseq wanted 0 first)))))
+          (and package
+               (eq package (symbol-package symbol))
+               (string-equal (subseq wanted (+ colon 1)) (symbol-name symbol)))))))
+
+;;; What the line says when TEXT could mean each of COMMANDS: their titles,
+;;; in order, and a function's name where two share a title, since only that
+;;; tells them apart; the first eight, and how many more.
+(defun %could-mean (text commands)
+  (let* ((titles (mapcar (lambda (c) (%command-title (command-name c))) commands))
+         (named (sort (mapcar (lambda (c title)
+                                (if (> (count title titles :test #'string=) 1)
+                                    (format nil "~A (~(~S~))" title
+                                            (let ((*package* (find-package "KEYWORD")))
+                                              (command-name c)))
+                                    title))
+                              commands titles)
+                      #'string<))
+         (shown (if (> (length named) 8) (subseq named 0 8) named)))
+    (format nil "~A could be: ~{~A~^, ~}~:[~;, and ~D more~]."
+            (%single-spaced text) shown (> (length named) 8) (- (length named) 8))))
 
 (defmethod viewer-input ((line command-line) (event key-press))
   (when (equal (event-key event) "Escape")
@@ -890,27 +950,28 @@
 
 (defun %run-typed-command (line text)
   (setf (%command-line-pending line) nil)
-  (let ((command (%find-typed-command text))
-        (target (if (member %command-target (%tile-viewers)) %command-target (car (%tile-viewers)))))
-    (cond ((string= (string-trim " " text) "") (%command-line-say line ""))
-          ((null command)
-           (%command-line-say line (format nil "There is no command named ~A." (string-trim " " text))))
-          ((null (command-applies-to command))
-           (%command-line-say line "")
-           (funcall (command-name command)))
-          ((%viewer-command-p command)
-           (cond ((not (typep target (command-applies-to command)))
-                  (%command-line-say line (format nil "~A does not apply to ~A."
-                                                  (%command-title (command-name command))
-                                                  (viewer-title target))))
-                 ((not (%command-enabled-p command target))
-                  (%command-line-say line (%command-why command
-                                                         (nth-value 1 (%command-state command target)))))
-                 ((not (%single-argument-p command))
-                  (%ask-for-argument line (list command target)))
-                 (t (%command-line-say line "")
-                    (%run-command-on command target))))
-          (t (%ask-for-argument line (list command))))))
+  (multiple-value-bind (command candidates) (%find-typed-command text)
+    (let ((target (if (member %command-target (%tile-viewers)) %command-target (car (%tile-viewers)))))
+      (cond ((string= (%single-spaced text) "") (%command-line-say line ""))
+            (candidates (%command-line-say line (%could-mean text candidates)))
+            ((null command)
+             (%command-line-say line (format nil "There is no command named ~A." (%single-spaced text))))
+            ((null (command-applies-to command))
+             (%command-line-say line "")
+             (funcall (command-name command)))
+            ((%viewer-command-p command)
+             (cond ((not (typep target (command-applies-to command)))
+                    (%command-line-say line (format nil "~A does not apply to ~A."
+                                                    (%command-title (command-name command))
+                                                    (viewer-title target))))
+                   ((not (%command-enabled-p command target))
+                    (%command-line-say line (%command-why command
+                                                           (nth-value 1 (%command-state command target)))))
+                   ((not (%single-argument-p command))
+                    (%ask-for-argument line (list command target)))
+                   (t (%command-line-say line "")
+                      (%run-command-on command target))))
+            (t (%ask-for-argument line (list command)))))))
 
 ;;; Wait for the next argument PENDING's command takes, `(command argument
 ;;; ...)` holding those given: the next left press on a presentation of

@@ -350,6 +350,12 @@ million steps and now 3.5 million. An editor pairs each opening with its
 conventional closing, `{` with `}`, never by character order
 ([#238](https://github.com/quokka-lisp/quokka-lisp/issues/238)).
 
+The command line names the commands a name could mean, where it said there
+was none; finds a command by its function's name, with or without its
+package, and with any spacing; and a `:when` that signals gives what it
+signalled as the reason, on the line, a button and a menu, where it was
+dropped ([#239](https://github.com/quokka-lisp/quokka-lisp/issues/239)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

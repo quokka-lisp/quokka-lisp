@@ -114,3 +114,8 @@
 (defvar *edit-escaped-1000*
   (bench-edit (bench-text "(defun next-state (state) \"Answer the \\\"next\\\" state.\" state)" 1000)))
 (defvar *edit-package* (find-package "COMMON-LISP-USER"))
+;; A package of a fixed 2,300 names that begin with `%`, about as many as
+;; QUOKKA sees, for Tab after `(bench-names::%` (#238): QUOKKA's own grow with
+;; every helper the library gains, and would move the count with them.
+(defpackage "BENCH-NAMES" (:use))
+(dotimes (i 2300) (intern (format nil "%NAME-~D" i) "BENCH-NAMES"))

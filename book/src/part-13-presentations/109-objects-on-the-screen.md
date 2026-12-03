@@ -151,12 +151,42 @@ operations, *Zoom*, *Split* and *Close*, are commands like any other, with
 The last of the four ways is Genera's command processor, made small. Under
 the tiles sits a one-line editor, the command line, and a command typed
 there by its name, `Step Forward`, runs on the tile that last had the
-focus. A command that does not apply says why, and the only reason the
-world has is the `:when` form, so it shows that:
+focus. Case does not matter, nor how many spaces there are between the
+words. The line looks for the name in three ways, and the first that finds
+anything decides: the command's title or its function's name
+(`step-forward`, or `hanoi::step-forward` with its package); its label,
+*Forward*; the start of its title, `step f`. When what was typed could mean
+several commands, the line names them:
+
+```
+Step could be: Step Back, Step Forward.
+```
+
+Where two commands share a title, as two programs' `step-back`s would,
+the line adds each function's name with its package, which can then be
+typed. At first the line said "There is no command named Step." for a name
+that could mean several, and the review after phase 5 found the case that
+hurt: once a program labelled a command of its own *Inspect*, the label
+meant two commands, its start matched *Inspector Back* too, and the
+system's *Inspect* could no longer be reached by its label at all.
+
+A command that does not apply says why. Usually the only reason the world
+has is the `:when` form, so it shows that:
 
 ```
 Step Back does not apply now: (PLUSP (CURRENT-STEP V)) is false.
 ```
+
+A `:when` that signals says no, and says what it signalled, on the command
+line and when the pointer rests on its button:
+
+```
+Bad When does not apply now: (FOO V) could not be asked: The function HANOI::FOO is undefined.
+```
+
+Until the same review it was caught and
+dropped, so a beginner whose `:when` called a misspelt function saw a
+button that never applied and no reason why.
 
 A command on a presentation type, such as *Inspect*, needs an object, and
 the command line asks for one: the next click on a presentation of the

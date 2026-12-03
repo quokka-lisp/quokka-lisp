@@ -276,7 +276,11 @@ open world as a `.qi` file. A form after `#` in the address always runs in a
 new world kept nowhere, never in one of yours.
 
 Each viewer is in a **tile**, whose frame shows its title and its command
-bar, ending in *Zoom*, *Split* and *Close* (phase 5, #206). A value the
+bar, ending in *Zoom*, *Split* and *Close* (phase 5, #206). The command
+line under the tiles runs a command typed by its title (`step back`, with
+any case and spacing), its function's name (`step-back`, or
+`hanoi::step-back`), its label, or the start of its title; a name that
+could mean several is answered with their titles (#239). A value the
 listener shows is a presentation: a right press on it opens a menu of what
 can be done with it, *Inspect* among them, which shows it in the inspector
 beside the listener (#208). `(open-viewer 'some-viewer)` at the listener
@@ -411,7 +415,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3357 :REPLACED 2381)`, and the numbers
+- Every rebuild reports `(:FORMS 3363 :REPLACED 2387)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its

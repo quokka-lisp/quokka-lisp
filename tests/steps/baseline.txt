@@ -35,7 +35,7 @@ mapcar-10 400
 position-in-string 1160
 format-number 3172
 prin1-symbol 4125
-intern-found 2717
+intern-found 2930
 vector-push-extend 10495
 extend-text-40 2865
 record-accessor 27
@@ -59,4 +59,4 @@ parse-edit-1000 14908
 parse-edit-escaped-1000 39228
 token-at-end-1000 65916
 complete-mapc 552072
-complete-quokka-percent 3499324
+complete-2300-names 4992019
