@@ -115,6 +115,11 @@ quokka> (hello)
   It is the only command: any other line is Lisp, `:a-keyword` included. The
   file is replaced only when the new one is whole on the disk, and only if
   what is there is a world.
+- **Every value is printed**, a line each, and `; No values` for a form
+  that has none, as at SBCL's REPL. `*`, `**` and `***` hold the last three
+  primary values, `/`, `//` and `///` the last three lists of values, `+`,
+  `++` and `+++` the last three forms, as in the browser's listener: so
+  `(quokka-thread:join-thread *)` joins the thread the last form made.
 - **A form may span lines.** The prompt changes to `...` until the world's
   reader has a whole form, so a `defun` can be pasted, and
   `quokka world.qi < file.lisp` runs a file.
@@ -405,7 +410,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3303 :REPLACED 2335)`, and the numbers
+- Every rebuild reports `(:FORMS 3304 :REPLACED 2336)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its

@@ -3420,25 +3420,46 @@ pub fn step_outcome(heap: &mut crate::heap::Heap) -> Option<Outcome> {
             return None;
         }
         let rest = mc.cdr(result);
-        if !rest.is_cons() || !is_string(mc, mc.car(rest)) {
+        if mc.symbol_is(kind, "VALUES") {
+            // `(:values "v1" "v2" ...)`, each value as `prin1` wrote it
+            // (#258). The list is walked with Floyd's tortoise and hare, as
+            // `%proper-list-p` walks one (#255): a circular list returned
+            // from the debugger's frame is malformed, never followed for
+            // ever.
+            let mut texts = Vec::new();
+            let mut hare = rest;
+            let mut tortoise = rest;
+            while hare.is_cons() {
+                let text = mc.car(hare);
+                if !is_string(mc, text) {
+                    return malformed();
+                }
+                texts.push(mc.string_to_rust(text));
+                hare = mc.cdr(hare);
+                if texts.len() % 2 == 0 {
+                    tortoise = mc.cdr(tortoise);
+                    if hare == tortoise {
+                        return malformed();
+                    }
+                }
+            }
+            if !hare.is_nil() {
+                return malformed();
+            }
+            return Some(Outcome::Values(texts));
+        }
+        // `(:error message type-name)`.
+        if !mc.symbol_is(kind, "ERROR") || !rest.is_cons() || !is_string(mc, mc.car(rest)) {
             return malformed();
         }
-        let text = mc.string_to_rust(mc.car(rest));
-        Some(if mc.symbol_is(kind, "VALUE") {
-            Outcome::Value(text)
+        let message = mc.string_to_rust(mc.car(rest));
+        let named = mc.cdr(rest);
+        let condition = if named.is_cons() && is_string(mc, mc.car(named)) {
+            mc.string_to_rust(mc.car(named))
         } else {
-            // `(:error message type-name)`.
-            let named = mc.cdr(rest);
-            let condition = if named.is_cons() && is_string(mc, mc.car(named)) {
-                mc.string_to_rust(mc.car(named))
-            } else {
-                String::from("ERROR")
-            };
-            Outcome::Error {
-                message: text,
-                condition,
-            }
-        })
+            String::from("ERROR")
+        };
+        Some(Outcome::Error { message, condition })
     })
 }
 
@@ -3522,8 +3543,10 @@ pub fn source_complete(
 /// What one form came to when a host ran it through [`eval_source`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// The form's value, as `prin1` wrote it.
-    Value(String),
+    /// The form's values, each as `prin1` wrote it, and none for
+    /// `(values)`. A host that wants one value takes [`Outcome::primary`].
+    /// Until #258 this was `Value`, the first value alone.
+    Values(Vec<String>),
     /// A Lisp error, caught by the loop.
     Error {
         /// What it said.
@@ -3533,6 +3556,16 @@ pub enum Outcome {
     },
     /// What the loop could not catch, such as the step budget running out.
     Failed(EvalError),
+}
+
+impl Outcome {
+    /// The primary value of a form whose VALUES these are: the first, or
+    /// `NIL` for a form of no values (CLHS glossary, *primary value*). What
+    /// a host that compares one value with another Lisp's, as the
+    /// differential tests compare with SBCL's `(eval form)`, wants.
+    pub fn primary(values: &[String]) -> &str {
+        values.first().map_or("NIL", String::as_str)
+    }
 }
 
 /// Run every form of `source` through a built image, as its REPL does (#47):

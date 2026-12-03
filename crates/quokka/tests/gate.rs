@@ -137,3 +137,29 @@ fn a_function_is_fixed_from_inside_an_error_in_a_thread() {
         ],
     );
 }
+
+/// The terminal's REPL answers as the browser's listener and SBCL's REPL
+/// do (#258): every value of a form, a line each, "; No values" for none,
+/// and the REPL's variables set (CLHS 25.1.1). It printed only the first
+/// value, `NIL` for none, and left `*`, `/` and `+` at nil, so that
+/// `(join-thread *)` joined nil.
+#[test]
+fn the_terminal_prints_every_value_and_sets_the_repl_variables() {
+    let out = session(
+        "(floor 7 2)\n\
+         (list * / +)\n\
+         (values)\n\
+         (list * / +)\n\
+         (list - ***)\n",
+    );
+    in_order(
+        &out,
+        &[
+            "quokka> 3\n1\n",
+            "quokka> (3 (3 1) (FLOOR 7 2))\n",
+            "quokka> ; No values\n",
+            "quokka> (NIL NIL (VALUES))\n",
+            "quokka> ((LIST - ***) (3 (3 1) (FLOOR 7 2)))\n",
+        ],
+    );
+}

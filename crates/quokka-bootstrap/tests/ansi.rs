@@ -177,7 +177,7 @@ fn run_file(
 ) {
     let path = format!("target/ansi-test/{file}");
     match run_one(heap, host, &format!("(rt::%open \"{path}\")")) {
-        Outcome::Value(_) => {}
+        Outcome::Values(_) => {}
         other => {
             log.push_str(&format!("{file}: cannot open: {other:?}\n"));
             return;
@@ -186,9 +186,9 @@ fn run_file(
     let mut last_error = None;
     loop {
         match run_one(heap, host, "(rt::%step)") {
-            Outcome::Value(printed) => {
+            Outcome::Values(values) => {
                 last_error = None;
-                let text = unquote(&printed);
+                let text = unquote(Outcome::primary(&values));
                 if text == "DONE" {
                     return;
                 }
@@ -205,7 +205,7 @@ fn run_file(
             }
             Outcome::Failed(e) => {
                 let name = match run_one(heap, host, "rt::*current*") {
-                    Outcome::Value(name) => unquote(&name),
+                    Outcome::Values(values) => unquote(Outcome::primary(&values)),
                     _ => "?".to_string(),
                 };
                 // Out of steps, or an error that escaped every Lisp handler —
@@ -217,7 +217,7 @@ fn run_file(
                 // A test that ran out of steps and uses something Quokka
                 // lacks is explained by it, as a failing one is (#81).
                 let needs = match (status, run_one(heap, host, "(rt::%timeout-needs)")) {
-                    ("TIMEOUT", Outcome::Value(text)) => unquote(&text),
+                    ("TIMEOUT", Outcome::Values(values)) => unquote(Outcome::primary(&values)),
                     _ => String::new(),
                 };
                 let (status, detail) = if needs.is_empty() {
@@ -289,7 +289,7 @@ fn ansi_test() {
         // runner alone came to just under one test's ten million steps, and
         // step T's arrays tipped it over (#67).
         match run_with_budget(&mut heap, &mut host, setup, STEP_BUDGET * 40) {
-            Outcome::Value(_) => {}
+            Outcome::Values(_) => {}
             other => panic!("{setup}: {other:?}"),
         }
     }

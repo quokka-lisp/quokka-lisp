@@ -125,7 +125,21 @@ So `(list (read-line) :after)` shows an editor under the form, waits, and
 returns `("hello there" :AFTER)` when you type the line. The listener also
 sets the REPL's variables that CLHS describes, `*`, `**` and `***` for the
 last values, `+`, `++` and `+++` for the last forms, and `/`, `//` and `///`
-for the last lists of values, as SBCL's does.
+for the last lists of values, as SBCL's does. Each is pushed down one place
+after every form:
+
+```lisp
+(defun %note-repl-values (form values)
+  (setq +++ ++ ++ + + form)
+  (setq /// // // / / values)
+  (setq *** ** ** * * (car values)))
+```
+
+The listener set them, and the terminal's REPL did not: there `*` stayed nil
+whatever had been evaluated, so `(join-thread *)` joined nil, and only the
+first value was printed. Both now call `%note-repl-values`, which moved with
+the variables from `listener.lisp` to `eval.lisp`, and the terminal prints
+every value (chapter 40, #258).
 
 ## The debugger in the page
 

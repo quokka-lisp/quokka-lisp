@@ -143,7 +143,8 @@ Rust reader, calling the image's compiler, running the result and printing with
 the Rust printer. It could live in Lisp, with each host only calling it, or
 stay in Rust, with each step a call into Lisp.
 
-We chose Lisp. The loop is `%host-step`, in `eval.lisp`:
+We chose Lisp. The loop is `%host-step`, in `eval.lisp`, and its first
+version was this:
 
 ```lisp
 (defun %host-step (ignored)
@@ -157,9 +158,43 @@ We chose Lisp. The loop is `%host-step`, in `eval.lisp`:
 
 A host hands it some text once, then calls it until it says `:eof`. Each call
 reads one form, `eval`s it, and prints the value, or catches the error so the
-next form still runs, as a REPL must. The Rust side, `vm::eval_source`, is only
+next form still runs, as a REPL must. The loop has grown since (chapter 82
+replaced the `handler-case` with an `abort` restart, and chapter 88 let a
+form read the console in the middle of a step), but it is still this shape. The Rust side, `vm::eval_source`, is only
 a loop that calls this and relays what comes back. The REPL with an image uses
 it, and so does the compiled leg of the differential tests.
+
+That loop printed one value. `prin1-to-string` of a call sees only the first
+of its values, so `(floor 7 2)`, whose values are 3 and 1, printed `3`, and
+`(values)`, which has none, printed `NIL`. A person at the terminal saw less
+than SBCL's REPL shows, and less than the browser's listener (chapter 98)
+would show later, and the review after phase 5 found it (#258). The loop now
+keeps every value and answers with a list of their texts, `(:values "3"
+"1")`, or `(:values)` for none:
+
+```lisp
+(progn
+  (setq - form)
+  (let ((values (multiple-value-list
+                 (%eval-read-form form %host-input start nil))))
+    (%note-repl-values form values)
+    (cons :values (mapcar #'prin1-to-string values))))
+```
+
+The terminal prints them a line each and `; No values` for none, as SBCL
+does. The differential tests still compare one value, the **primary value**:
+the first, or `NIL` when there are none, which is what the oracle's `(eval
+form)` hands SBCL's side. `%note-repl-values` is the listener's, and chapter
+98 shows it.
+
+Keeping the values broke the fixpoint the first time the check ran. The
+fixpoint is our test that a world rebuilt from a rebuilt world is the same
+world, word for word (chapter 42). A rebuild is itself a form the host loop
+evaluates, so the world it leaves holds that form in `+` and its report in
+`*`; the next rebuild moved them to `++` and `**` and added its own, and
+the grandchild was a dozen words larger than its parent. The rebuild now
+sets the REPL's variables to nil as it finishes, as it empties the caches
+chapter 115 describes, and a rebuilt world starts its history afresh.
 
 What this buys is that everything a person might want to change is now
 changeable from inside the running image: how a form is read, how it is

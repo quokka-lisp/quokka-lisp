@@ -42,9 +42,9 @@ record-accessor 27
 draw-rectangle 3402
 redisplay-picture 102325
 redisplay-frame 5728
-redisplay-100-rows 3262884
-redisplay-100-button-rows 4817280
-redisplay-100-updating-rows 582273
+redisplay-100-rows 3262895
+redisplay-100-button-rows 4817291
+redisplay-100-updating-rows 582284
 ash-right 119
 ash-left 101
 logand 90

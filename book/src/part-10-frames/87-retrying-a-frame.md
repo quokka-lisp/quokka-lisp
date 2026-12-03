@@ -180,10 +180,15 @@ cannot be unwound to, `loopy`'s case included.
 
 The review found one more thing. The frame at the very bottom of the
 stack belongs to the host's loop, `%host-step`, whose value the host reads
-as the outcome of a step, `(:value "text")`. Returning anything else from it
-made the host read a list that was not there, and panic. The host now
-checks the shape of what it is given and reports a malformed outcome as a
-fault of the machine, and the world carries on with the next form.
+as the outcome of a step. It was `(:value "text")` then, and is `(:values
+"text" ...)` now, one text for each of the form's values (chapter 40).
+Returning anything else from it made the host read a list that was not
+there, and panic. The host now checks the shape of what it is given and
+reports a malformed outcome as a fault of the machine, and the world
+carries on with the next form. A list of values is checked to the end, and
+walked as chapter 45's `%proper-list-p` walks one, with a tortoise and a
+hare, so that a circular list returned from the frame is reported and not
+followed for ever.
 
 ## What is still missing?
 

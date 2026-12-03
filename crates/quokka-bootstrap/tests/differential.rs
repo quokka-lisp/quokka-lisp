@@ -426,7 +426,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 3303 :REPLACED 2335)".into())],
+        [Outcome::Values(vec!["(:FORMS 3304 :REPLACED 2336)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -495,9 +495,9 @@ fn a_rebuild_keeps_classes_and_their_instances() {
     .expect("the forms run");
     assert_eq!(
         said.last(),
-        Some(&Outcome::Value(
+        Some(&Outcome::Values(vec![
             "(T T T T 1 T 2 T 10 \"KEPT\" (1 2) 7 (:K :O) 5)".into()
-        )),
+        ])),
         "{said:?}"
     );
 }
@@ -754,15 +754,22 @@ fn a_frame_can_be_retried() {
 
 /// The outermost frame is the host loop's, `%host-step`, whose value the
 /// host reads as a step's outcome. Returning something else from it with
-/// the debugger is reported, and the world carries on (#130, rule 10).
+/// the debugger is reported, and the world carries on (#130, rule 10). A
+/// list of values that is circular, or holds something other than text, is
+/// such a thing too (#258).
 #[test]
 fn returning_from_the_host_frame_does_not_panic() {
     let out = run_compiled(
         "(quokka-debug:return-from-frame (car (last (quokka-debug:frames))) :weird) \
          (quokka-debug:return-from-frame (car (last (quokka-debug:frames))) 1 2 3) \
+         (let ((answer (list :values \"a\" \"b\"))) \
+           (setf (cdr (cddr answer)) (cdr answer)) \
+           (quokka-debug:return-from-frame (car (last (quokka-debug:frames))) answer)) \
+         (quokka-debug:return-from-frame (car (last (quokka-debug:frames))) (list :values 1)) \
+         (quokka-debug:return-from-frame (car (last (quokka-debug:frames))) (list :values \"x\" \"y\")) \
          (+ 1 2)",
     );
-    assert_eq!(out, "!! error\n!! error\n=> 3\n");
+    assert_eq!(out, "!! error\n!! error\n!! error\n!! error\n=> x\n=> 3\n");
 }
 
 /// The console can be read (#131, sub-step 1): `*standard-input*` refills
@@ -2377,7 +2384,7 @@ fn a_full_heap_is_a_storage_condition() {
         &mut host,
         |outcome| {
             said.push(match outcome {
-                Outcome::Value(text) => text,
+                Outcome::Values(values) => Outcome::primary(&values).to_string(),
                 Outcome::Error { message, .. } => format!("; {message}"),
                 Outcome::Failed(e) => format!("; failed: {e}"),
             });
@@ -2424,7 +2431,7 @@ fn a_heap_that_fills_again_is_told_again() {
         &mut host,
         |outcome| {
             said.push(match outcome {
-                Outcome::Value(text) => text,
+                Outcome::Values(values) => Outcome::primary(&values).to_string(),
                 Outcome::Error { message, .. } => format!("; {message}"),
                 Outcome::Failed(e) => format!("; failed: {e}"),
             });
@@ -2464,7 +2471,7 @@ fn a_dead_symbols_cell_index_is_freed() {
             host,
             |outcome| {
                 said.push(match outcome {
-                    Outcome::Value(text) => text,
+                    Outcome::Values(values) => Outcome::primary(&values).to_string(),
                     Outcome::Error { message, .. } => format!("; {message}"),
                     Outcome::Failed(e) => format!("; failed: {e}"),
                 });
@@ -2990,9 +2997,9 @@ fn run_compiled_in(image: &[u8], source: &str) -> String {
     let ran = eval_source(&mut heap, source, BUDGET, SLICE, &mut host, |outcome| {
         out.push_str(&std::mem::take(&mut *output.borrow_mut()));
         match outcome {
-            Outcome::Value(text) => {
+            Outcome::Values(values) => {
                 out.push_str("=> ");
-                out.push_str(&text);
+                out.push_str(Outcome::primary(&values));
                 out.push('\n');
             }
             Outcome::Error { condition, .. } => {
@@ -3147,9 +3154,12 @@ fn load_reads_a_file_through_the_host() {
         true
     })
     .expect("the loop runs");
-    assert_eq!(results[0], Outcome::Value("T".into()));
-    assert_eq!(results[1], Outcome::Value("42".into()));
-    assert_eq!(results[2], Outcome::Value("\"COMMON-LISP-USER\"".into()));
+    assert_eq!(results[0], Outcome::Values(vec!["T".into()]));
+    assert_eq!(results[1], Outcome::Values(vec!["42".into()]));
+    assert_eq!(
+        results[2],
+        Outcome::Values(vec!["\"COMMON-LISP-USER\"".into()])
+    );
     assert!(
         matches!(results[3], Outcome::Error { .. }),
         "{:?}",

@@ -261,7 +261,7 @@ fn an_image_built_elsewhere_runs_here() {
         &mut host,
         |outcome| {
             said.push(match outcome {
-                Outcome::Value(text) => text,
+                Outcome::Values(values) => Outcome::primary(&values).to_string(),
                 other => format!("{other:?}"),
             });
             true

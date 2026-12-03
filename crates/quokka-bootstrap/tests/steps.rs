@@ -77,7 +77,7 @@ fn steps_of(heap: &mut Heap, source: &str) -> u64 {
         steps += run(heap, "%HOST-STEP");
         match vm::step_outcome(heap) {
             None => return steps,
-            Some(vm::Outcome::Value(_)) => {}
+            Some(vm::Outcome::Values(_)) => {}
             Some(other) => panic!("{source}\n  did not evaluate: {other:?}"),
         }
     }

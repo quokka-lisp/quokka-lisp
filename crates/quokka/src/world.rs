@@ -46,7 +46,7 @@ pub(crate) fn build(args: &[String]) {
             2_000,
             &mut NativeHost,
             |outcome| match outcome {
-                Outcome::Value(_) => true,
+                Outcome::Values(_) => true,
                 Outcome::Error { message, .. } => {
                     failed = Some(message);
                     false
@@ -99,8 +99,8 @@ pub(crate) fn rebuild(args: &[String]) {
         },
     );
     let failure = match (ran, outcome) {
-        (Ok(()), Some(Outcome::Value(report))) => {
-            println!("rebuilt: {report}");
+        (Ok(()), Some(Outcome::Values(values))) => {
+            println!("rebuilt: {}", Outcome::primary(&values));
             None
         }
         (Ok(()), Some(Outcome::Error { message, .. })) => Some(message),
@@ -368,7 +368,10 @@ pub(crate) fn image_print(heap: &mut Heap, line: &str, host: &mut NativeHost) ->
             out.push('\n');
         }
         match outcome {
-            Outcome::Value(text) => out.push_str(&text),
+            // Every value on a line of its own, as SBCL's REPL and the
+            // browser's listener print them (#258).
+            Outcome::Values(values) if values.is_empty() => out.push_str("; No values"),
+            Outcome::Values(values) => out.push_str(&values.join("\n")),
             Outcome::Error { message, .. } => out.push_str(&format!("; {message}")),
             // A form that was given up is told how to be given longer: the
             // budget is this host's stand-in for an interrupt, and a person

@@ -318,19 +318,6 @@
 ;;; ------------------------------------------------------------------------
 ;;; Evaluation
 
-;;; The REPL's variables (CLHS 25.1.1): the last three values, forms and
-;;; value lists.
-(defvar * nil)
-(defvar ** nil)
-(defvar *** nil)
-(defvar + nil)
-(defvar ++ nil)
-(defvar +++ nil)
-(defvar / nil)
-(defvar // nil)
-(defvar /// nil)
-(defvar - nil)
-
 ;;; Run ENTRY's text in a thread of its own (#148): each form in it, in the
 ;;; listener's package, with the standard streams bound to the listener's
 ;;; stream, what it prints into its output block, and its values under it.
@@ -566,9 +553,7 @@
               (let* ((package *package*)
                      (values (multiple-value-list (%eval-read-form form in start nil))))
                 (%listener-sane-package stream package)
-                (setq +++ ++ ++ + + form)
-                (setq /// // // / / values)
-                (setq *** ** ** * * (car values))
+                (%note-repl-values form values)
                 ;; What was printed first, then the values, in the command
                 ;; loop and in that order.
                 (when values-block

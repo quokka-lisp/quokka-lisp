@@ -241,6 +241,13 @@ loop rather than by `parse-integer`, which was some 500 of them. `(ash 1.5 2)` i
 as in SBCL, where it answered 6.0. The forms are in the step benchmark
 ([#256](https://github.com/quokka-lisp/quokka-lisp/issues/256)).
 
+The terminal's REPL prints every value of a form, a line each, and
+`; No values` for none, where it printed the first alone and `NIL` for
+none; and it sets `*`, `/`, `+` and their kin, as the browser's listener
+does, through the same function. `%host-step` answers `(:values "v1"
+...)`, and a host's `Outcome::Values` carries every value
+([#258](https://github.com/quokka-lisp/quokka-lisp/issues/258)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

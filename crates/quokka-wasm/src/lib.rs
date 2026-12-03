@@ -504,7 +504,17 @@ impl Quokka {
                     self.doing = Doing::Nothing;
                     return;
                 }
-                Some(Outcome::Value(text)) => self.output.push_str(&format!("{text}\n")),
+                // Every value on a line of its own, as the terminal's REPL
+                // prints them (#258).
+                Some(Outcome::Values(values)) if values.is_empty() => {
+                    self.output.push_str("; No values\n")
+                }
+                Some(Outcome::Values(values)) => {
+                    for text in values {
+                        self.output.push_str(&text);
+                        self.output.push('\n');
+                    }
+                }
                 Some(Outcome::Error { message, .. }) => {
                     self.output.push_str(&format!("; {message}\n"))
                 }

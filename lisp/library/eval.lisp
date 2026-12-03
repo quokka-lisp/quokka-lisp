@@ -487,8 +487,10 @@
 
 ;;; Read, evaluate and print one form, and say what happened:
 ;;;
-;;;   (:value "printed value")   the form's value, as `prin1` writes it
-;;;   (:error "message")         a Lisp error, caught here
+;;;   (:values "v1" "v2" ...)    the form's values, each as `prin1` writes
+;;;                              it, and none for `(values)`; until #258
+;;;                              `(:value "v1")`, the first value alone
+;;;   (:error "message" "TYPE")  a Lisp error, caught here
 ;;;   (:eof)                     nothing left to read
 ;;;
 ;;; Each form runs inside an `abort` restart, CLHS's way back to the top
@@ -518,6 +520,29 @@
     (setq *read-base* 10))
   nil)
 
+;;; The REPL's variables (CLHS 25.1.1): the form being evaluated, and the
+;;; last three forms, primary values and lists of values. The terminal's
+;;; REPL (`%host-step`) and the browser's listener (`%listener-evaluate`)
+;;; both keep them, through `%note-repl-values`, so `(join-thread *)` means
+;;; the same at either (#258).
+(defvar * nil)
+(defvar ** nil)
+(defvar *** nil)
+(defvar + nil)
+(defvar ++ nil)
+(defvar +++ nil)
+(defvar / nil)
+(defvar // nil)
+(defvar /// nil)
+(defvar - nil)
+
+;;; FORM has been evaluated to VALUES, a list: each variable moves down one
+;;; place. A form of no values makes `*` nil, as SBCL's REPL does.
+(defun %note-repl-values (form values)
+  (setq +++ ++ ++ + + form)
+  (setq /// // // / / values)
+  (setq *** ** ** * * (car values)))
+
 (defun %host-step (ignored)
   (if (null %host-input)
       ;; The input was given up (below): the host is told it has ended.
@@ -538,7 +563,14 @@
           (if (eq form %end-of-input)
               ;; The end of what the host handed over ends the unit.
               (progn (%warn-undefined) (list :eof))
-              (list :value (prin1-to-string (%eval-read-form form %host-input start nil)))))
+              ;; Every value, each as `prin1` writes it: `(:values "3"
+              ;; "1")`, and `(:values)` for none (#258).
+              (progn
+                (setq - form)
+                (let ((values (multiple-value-list
+                               (%eval-read-form form %host-input start nil))))
+                  (%note-repl-values form values)
+                  (cons :values (mapcar #'prin1-to-string values))))))
       (abort ()
         :report "Return to the top level."
         ;; A read that failed without taking a character would fail the

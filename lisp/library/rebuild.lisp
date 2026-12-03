@@ -108,6 +108,13 @@
     (clrhash %constructors)
     (clrhash %method-initargs-cache)
     (clrhash %plain-class-cache)
+    ;; The REPL's variables (`eval.lisp`) hold the forms and values before
+    ;; this one, and the host loop adds the form that asked for the rebuild
+    ;; and its report when it returns. A world rebuilt from a rebuilt world
+    ;; would hold the first rebuild's form and report as well, and be a
+    ;; dozen words larger than its parent (#258). A rebuilt world starts its
+    ;; history afresh.
+    (setq * nil ** nil *** nil + nil ++ nil +++ nil / nil // nil /// nil)
     (%check-replaced defined old)
     (list :forms forms :replaced (length defined))))
 

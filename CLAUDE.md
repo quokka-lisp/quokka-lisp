@@ -40,7 +40,7 @@ winding down), #265 (a background debugger says one line before it waits),
   told inside it.
 
 Two numbers that are asserted in tests and change with the library: a warm
-rebuild reports `(:FORMS 3303 :REPLACED 2335)` (`differential.rs`), and the
+rebuild reports `(:FORMS 3304 :REPLACED 2336)` (`differential.rs`), and the
 image format is 14.
 
 **Where the history is.** This file holds what is standing. How each step
@@ -138,7 +138,9 @@ find out why** (dumps in `target/fixpoint/`).
   `%readtable-changes` are fresh conses, never counters; `%rebuild-world`
   binds `*gensym-counter*` to 0; a specializer keeps its own direct methods
   (no `eq` table keyed by specializer); the rebuild empties `%constructors`,
-  `%method-initargs-cache` and `%plain-class-cache` at its end.
+  `%method-initargs-cache` and `%plain-class-cache` at its end, and sets the
+  REPL's variables (`*`, `+`, `/` and kin) to nil, since the host loop keeps
+  the rebuild's own form and report in them (#258).
 - **What a rebuild defines again is replaced in place, never added to**:
   debugger commands (`%define-debugger-command`), commands (`%commands`),
   structure layouts, and the CLOS bootstrap, which **runs in idempotent

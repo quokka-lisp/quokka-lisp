@@ -2022,9 +2022,10 @@ fn define_viewer_expands_into_clos() {
     assert!(
         out.ends_with(
             // On one line: Quokka has no pretty printer yet, which the
-            // tutorial's two lines come from.
+            // tutorial's two lines come from. Then `macroexpand-1`'s second
+            // value, which the console prints since #258.
             "(PROGN (DEFCLASS HANOI-VIEWER (VIEWER) ((DISKS :INITFORM 4))) \
-             (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)))\n"
+             (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)))\nT\n"
         ),
         "{out}"
     );

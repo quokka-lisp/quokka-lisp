@@ -854,6 +854,9 @@ has `bknr.datastore`. Quokka's image save is the snapshot half; the design adds 
 installed definitions and of the commands of journalled stores, folded into
 snapshots by [checkpoints](#checkpoint) ([#24](https://github.com/quokka-lisp/quokka-lisp/issues/24), not built). ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
 
+<a id="primary-value"></a>
+**Primary value.** The first of a form's [multiple values](#multiple-values), or `NIL` when it has none: what a caller that wants one value receives (CLHS glossary). Quokka's differential tests compare primary values with SBCL's. ([40](part-6-self-hosting/40-the-loop-closes.md))
+
 <a id="primitive"></a>
 **Primitive.** An operation the [VM](#vm) provides directly in Rust rather than
 in Lisp — arithmetic, allocation, input and output. The *primitive table* is the
