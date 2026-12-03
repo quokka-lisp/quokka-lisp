@@ -1,25 +1,25 @@
 # The environment, on paper
 
-> *Where this fits.* Eight parts have built a language: a machine, a
-> compiler that compiles itself, a library measured against the standard,
-> objects and conditions. None of it has a screen. A person meets Quokka
-> through a terminal, one form at a time, which is enough to test a Lisp and
-> not enough to live in one. This chapter is the design of what a person
-> will see and use when phases 4 to 6 are built: the listener, the browser,
-> the inspector, windows, saving, sound. It was worked out before any of it
-> exists, from the people who will use it and from mock-ups of what they
+> *Where this fits.* When this chapter was written, eight parts had built a
+> language: a machine, a compiler that compiles itself, a library measured
+> against the standard, objects and conditions. None of it had a screen. A
+> person met Quokka through a terminal, one form at a time, which is enough
+> to test a Lisp and not enough to live in one. This chapter is the design
+> of what a person sees and uses once phases 4 to 8 are built: the
+> listener, the browser, the inspector, windows, saving, sound. It was
+> worked out before any of it existed, from the people who will use it and from mock-ups of what they
 > would do, so that the machinery of the next phases is built for a purpose
 > rather than discovered by accident. Reading it, you will see why a Lisp
 > environment can treat a program as a live database instead of a pile of
 > files, and what that one decision changes everywhere else.
 
-*Status: designed 27 Nov 2026, issues [#126](https://github.com/quokka-lisp/quokka-lisp/issues/126) and [#21](https://github.com/quokka-lisp/quokka-lisp/issues/21); nothing here is built. The design is in `docs/design.md` under* Environment and UI *, and the mock-ups are in [book/src/mockups](../mockups/index.html).*
+*Status: designed 27 Nov 2026, issues [#126](https://github.com/quokka-lisp/quokka-lisp/issues/126) and [#21](https://github.com/quokka-lisp/quokka-lisp/issues/21). Phases 4 to 6 have built much of it since, some of it differently; the last section says what, and where. The body is the design as it was decided that day. The design is in `docs/design.md` under* Environment and UI *, and the mock-ups are in [book/src/mockups](../mockups/index.html).*
 
 ## Designing before building
 
 Most of what this book has described was designed a step ahead of being
 built, because the next step was small enough to see. The environment is
-different. It is three phases of work, its parts depend on one another, and
+different. It is several phases of work, its parts depend on one another, and
 some decisions made in the first of them (what the display protocol can
 describe, for instance) would be expensive to undo in the third. So we
 stopped building for a day and asked who will sit in front of Quokka, and
@@ -69,10 +69,10 @@ whatever the computation was doing is gone. Quokka's principle 5 says an
 error is a conversation, so here the computation stops and waits in a
 debugger, which offers ways to continue: use `add-record` instead, define
 `add-recrod` now, supply a value, or give up on this form. Common Lisp calls
-these **restarts**, and Part VIII is building them. Choosing the first one
+these **restarts**, and Part VIII built them. Choosing the first one
 corrects the text and finishes the form as if the typo had never happened.
-The suggestion of a nearby name is something SBCL does not offer; in Quokka
-it is a handler written in Lisp, which anyone can change.
+The suggestion of a nearby name is something SBCL does not offer; in
+Quokka's design it is a handler written in Lisp, which anyone can change.
 
 The file did not survive the next question, though. Both books show a
 transcript, and a beginner copying from one expects to see one. We chose a
@@ -134,9 +134,11 @@ has worked this way since the 1970s, with methods as objects in the image,
 and Pharo, a modern Smalltalk, writes them out to one file per class only so
 that Git has text to version.
 
-Two pieces of this are new work. The compiler throws the source away today
-(`function-lambda-expression` always answers "unknown"), so a definition
-must keep it. And the browser's "used by" needs a **who-calls index**, a
+Two pieces of this were new work. The compiler threw the source away
+then (`function-lambda-expression` always answered "unknown"), so a
+definition had to keep it; chapter 84 made it keep it, and
+`function-lambda-expression` now gives back the lambda expression of a
+function a person defined. And the browser's "used by" needs a **who-calls index**, a
 table from each function to its callers, which the compiler has to update
 every time it installs a definition. SBCL keeps one, and so did Genera. It
 costs little if the compiler maintains it from the start, and a great deal
@@ -189,8 +191,8 @@ is a fast cache of them, with every edit written back to its file. A world
 that is a database says the opposite. We kept the newer answer and found a
 rule that serves both. A running world is the truth, and each system may
 have a **home**, a directory on a file host, to which a commit writes the
-changed packages. Quokka's own system has its home in the Git checkout, so
-`lisp/` is current after every commit, and the cold build and the fixpoint
+changed packages. Quokka's own system would have its home in the Git
+checkout, so `lisp/` is current after every commit, and the cold build and the fixpoint
 tests read what they always read. A `git pull` that changes a file is read
 back definition by definition, so two people who change two different
 functions in one file never conflict, and two who change the same function
@@ -236,8 +238,14 @@ someone else's computer. LispWorks, which calls this *delivery*, offers six
 levels of it for that reason. We chose to keep the whole language in a
 locked export, compiler and reader included, and remove only the
 environment. The whole compiled world was about 360 KB at the warm rebuild
-of chapter 41, so shaking the language out would save a few hundred
-kilobytes, and that is not worth a class of failure nobody can test for.
+of chapter 41, so shaking the language out would have saved a few hundred
+kilobytes, and that was not worth a class of failure nobody can test for.
+The numbers have changed since. A world is about 6 MB on 4 December 2026,
+and nearly 2 MB of it is the text of the system's own definitions and the
+objects that hold it (chapter 118), so the argument has to be made again
+when export is built: the text can be left out of an export without
+removing any code, and the language itself is a smaller share than it
+was.
 
 A locked application has no debugger, so an error nobody handles shows a
 plain page: the application stopped, its message, *Restart the
@@ -435,14 +443,41 @@ the private classes are all work that a file-based environment would not
 need. Each is small, and each has to be in place before the thing that
 depends on it, which is why they are written down now.
 
-## What is still missing?
+## What has been built, and what is still missing
 
-All of it. Phase 4 builds the display protocol and the first live-text
-viewer, and it must be able to describe layout and remember which function
-drew each piece of output. Phase 5 builds presentations and the inspector.
-Phase 6 builds the rest: the browser, the database of definitions, the
-window manager, desktops, saving, export. Restarts, which the first
-mock-up needed most, are being built now in Part VIII.
+When this chapter was written, all of it was missing. Phases 4 to 6 have
+built much of it since, as designed:
+
+| Designed here | Built in |
+| --- | --- |
+| the listener as live text, an edited form appended and its old result struck through | chapter 98 |
+| output that remembers the function that drew it | chapter 96 |
+| presentations, drawings among them, the inspector, and the command line with *Inspect* and then a click | chapter 112 |
+| restarts, which the first mock-up needed most | Part VIII |
+| definitions as objects with their text and their versions | chapters 84 and 118 |
+| who-calls | chapter 85 |
+| journalled stores, checkpoints, no Save button, and the start page | chapters 116 and 117 |
+| Zoom, Split and Close on a tile | chapter 112 |
+| layout templates with named slots, the Rolodex's `:main` and `:detail` among them | chapter 126 |
+| the six functions of the viewer protocol, under the names proposed above | `ui-viewers.lisp`; chapters 111, 112 and 121 tell the ones they use |
+
+Some of it was built differently from the design. Who-calls is not a
+table the compiler updates as it installs each definition; each
+definition notes what it refers to, and `who-calls` asks the definitions
+(chapter 85). `private-object` exists, as a superclass, and a store made
+with `:private t` holds such objects (chapter 116), but there is no
+`private-store` class and no `object-for-export` yet, since there is no
+export. A viewer is shown in a tile, and the tile's frame, with its title
+and its buttons, is drawn by Lisp (chapter 112), which this design did
+not foresee. A world keeps two journals, one for listener forms and one
+for the data of journalled stores, after phase 5 had built three
+(chapter 117).
+
+Still ahead, for phases 7 and 8: the browser of definitions, systems and
+homes, commits and rolling back, export and tree shaking, desktops and a
+system that opens its own layout, the restart that suggests a nearby name, the copy of a
+world for changing the compiler, sound, and replaying a world from the
+host's recorded answers.
 
 The mock-ups are kept with the book, one page for each, with a button for
 every step, and their captions say where the design moved on after they
