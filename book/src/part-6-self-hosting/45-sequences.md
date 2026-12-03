@@ -315,14 +315,24 @@ because the loops needed `>=` and nothing had it.
 
 ## What is still missing?
 
-The guard against a library name replacing a system one, described above,
-does not exist yet. Some of the algorithms are the plainest that work:
-`search` tries every position and `remove-duplicates` compares every pair,
-both quadratic, which is plenty until a profile says otherwise. Declarations
-at the head of a loop body are not understood, because the compiler does not
-know `(declare ...)` yet, and splicing one into a `tagbody` would be wrong
-anyway. And `equalp` compares hash tables by identity, not by their
-contents.
+When this chapter was written, this section listed four gaps, and each has
+since been closed. One algorithm is still the plainest that works: `search`
+tries every position in turn, which is quadratic in the worst case and
+plenty until a profile says otherwise.
+
+The guard against a library name replacing a system one did not exist; it
+is now the script `scripts/check-lisp-names.sh`, described above (#255).
+`remove-duplicates` compared every pair, which is quadratic too, and became
+the first of the two to need something better: ansi-test removed the
+duplicates from several thousand keywords, and chapter 69 made it find a
+duplicate in a hash table when the test is one a table can use, as SBCL's
+does. Declarations at the head of a loop body were not understood, because
+the compiler did not know `(declare ...)` yet, and `dolist` and its kin
+spliced them into a `tagbody`, where they said nothing. Chapter 50 taught
+the compiler declarations, and chapter 54 made `dolist`, `dotimes`, `do` and
+`do*` lift a body's leading declarations onto the bindings they make. And
+`equalp` compared hash tables by identity; since chapter 67 it compares
+their contents, so two tables that each map `1` to `2` are `equalp`.
 
 ---
 

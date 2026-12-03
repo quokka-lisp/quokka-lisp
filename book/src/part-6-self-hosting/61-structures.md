@@ -7,8 +7,9 @@
 > ansi-test (chapter 49) counted 58 tests that failed for want of it. This
 > chapter gives a structure a heap object of its own, which is the first
 > new kind of object since the arrays of chapter 55, and then writes the
-> whole of `defstruct` in the library on top of it. The same kind of object
-> is what a class instance will be when CLOS arrives in tier 2.
+> whole of `defstruct` in the library on top of it. We expected a class
+> instance to be the same kind of object once CLOS arrived; chapter 73 gave
+> instances heap types of their own instead.
 
 *Status: done, issue #73. Step Z of phase 2.*
 
@@ -62,10 +63,19 @@ two things share a type: conditions were once instances as well, every
 marker looked like a condition, and a `return-from` passing through a
 `handler-case` was caught by it. So the markers moved first, to a type of
 their own, `ObjectType::Marker`, and `Instance` now means a structure and
-nothing else. When tier 2 adds classes, an instance of a class will be the
-same object, a description of its class followed by its slots. This is the
-shape PCL, the CLOS implementation most Lisps descend from, gives its
-instances, so the work is done once.
+nothing else.
+
+We also expected that when tier 2 added classes, an instance of a class
+would be the same object, a description of its class followed by its slots,
+which is the shape PCL, the CLOS implementation most Lisps descend from,
+gives its instances, so that the work would be done once. That prediction
+missed. When chapter 73 came to build classes, it found that every path
+that handles a structure reads an `Instance`'s first slot as a structure
+layout, so a class instance of the same type would have needed a check in
+each of them. It added two heap types instead, a standard instance and a
+funcallable one. Each holds a wrapper, which belongs to its class and lists
+the names of its slots, and a separate vector of slot values, which can be
+replaced when the class is redefined.
 
 The cost was Rust, which the budget measures (rule 7). We had 32 lines left
 of 15,500. The step needed 69: the new header type, four primitives, one
@@ -198,12 +208,17 @@ the default where a parameter has none, and the constructor's body puts each
 slot's variable, or its initial value, into the new structure.
 
 `:print-object` was also listed as a decision, since in a Lisp with CLOS it
-defines a method of the generic function `print-object`, and Quokka has
-neither yet. But the option names an ordinary function of two arguments,
-the object and the stream, and the method `defstruct` would define does
-nothing except call it. Calling the function directly behaves the same, so
-we did that, and both printing options are inherited by an including type
-that has none of its own.
+defines a method of the generic function `print-object`, and Quokka had
+neither when this step was done. But the option names an ordinary function
+of two arguments, the object and the stream, and the method `defstruct`
+would define does nothing except call it. Calling the function directly
+behaved the same, so we did that, and both printing options are inherited
+by an including type that has none of its own. Once a program could define
+`print-object` methods of its own, calling the function directly was no
+longer the same: a method on a type the structure includes would have
+beaten the structure's own printer. So chapter 75 made `defstruct` do what
+SBCL's does, and a printing option now defines a `print-object` method on
+the structure's class, which calls the function.
 
 ## Structures that are lists
 
@@ -279,13 +294,19 @@ they pass on purpose now.
 
 ## What is still missing?
 
-`typep` and `type-of` do not know structure types, because Quokka has no
-type system yet (phase 3), and most of the remaining tests in ansi-test's
-`structures` group ask `typep` about a structure. The twelve it still
-counts as plain failures are not failures of `defstruct`: their structures
-are defined by a helper in the test suite that is written with `loop`
-(tier 2), so the definitions never load. A slot's `:type` is recorded and never checked, as SBCL checks it
-only at some safety settings. Redefining a structure with different slots
-leaves structures made before the change describing the old slots; CLHS
-leaves this undefined, and SBCL offers a restart, which needs the restarts
-of phase 3.
+A slot's `:type` is recorded and never checked, as SBCL checks it only at
+some safety settings. Redefining a structure with different slots leaves
+structures made before the change describing the old slots; CLHS leaves
+this undefined, and SBCL offers a restart. Quokka has had restarts since
+chapter 82, but `defstruct` does not offer one.
+
+When this step was done, `typep` and `type-of` did not know structure
+types, because Quokka had no type system until phase 3, and most of the
+remaining tests in ansi-test's `structures` group asked `typep` about a
+structure. Twelve more defined their structures with a helper in the test
+suite written with `loop`, which Quokka did not have, so the definitions
+never loaded. Both gaps have closed since. Chapter 72 taught `typep` to
+walk a structure's `:include` chain, so a `point3d` is of type `point` and
+`type-of` answers `POINT3D` for it, and chapter 107 brought in `loop`. The
+group now passes 102 of its 116 tests and fails none; the other fourteen
+use something Quokka has deferred (`docs/ansi-test.md`).

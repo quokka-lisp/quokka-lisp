@@ -55,11 +55,14 @@ We chose the box. NaN boxing would have replaced the tag scheme that chapter
 word, for a gain only float-heavy programs would see. A double is now a heap
 object of type `DoubleFloat` with one raw slot, which the collector copies
 without looking inside, so nothing in the collector or the image format had
-to change. Each float result allocates two words. The place where floats
-will matter most is phase 4's graphics, and graphics mostly wants *arrays* of
-coordinates, which can be stored as raw doubles side by side the way strings
-store characters; we left those for phase 4, when `make-array` learns element
-types.
+to change. Each float result allocates two words. We expected floats to
+matter most for phase 4's graphics, which mostly wants *arrays* of
+coordinates, and those can be stored as raw doubles side by side the way
+strings store characters; we left them for phase 4, when `make-array` would
+learn element types. That prediction missed. Phase 4 drew without them, and
+arrays of raw doubles came in phase 5 (chapter 106), for the sample buffers
+of computed sounds: `(make-array 3 :element-type 'double-float)` now makes a
+vector of doubles one word each, with no box.
 
 ## How many kinds of float?
 
@@ -143,8 +146,10 @@ handles bignums.
 
 `/` arrived with floats, because Quokka had none. Between two integers it
 should give a **ratio**, `(/ 1 3)` being the exact fraction `1/3`, and ratios
-are still undecided (#59). So `(/ 6 3)` is `2`, `(/ 1 3)` is an error saying
-ratios do not exist yet, and anything with a float in it is a float.
+were still undecided (#59). So `(/ 6 3)` was `2`, `(/ 1 3)` was an error
+saying ratios did not exist yet, and anything with a float in it was a
+float. Chapter 70 added ratios at the end of phase 2, and `(/ 1 3)` is now
+`1/3`.
 
 ## What happens when a float overflows?
 
@@ -310,13 +315,17 @@ hundred million steps; we doubled that to the figure the tests already used.
 
 ## What is still missing?
 
-Ratios, and with them `rational`, `rationalize` and `/` on integers that do
-not divide, wait for #59. Complex numbers are not planned, so `(sqrt -1)` is
-an error where SBCL returns `#C(0.0 1.0)`. Single floats do not exist, so a
-program that depends on 32-bit precision gets 64. Arrays of raw doubles are
-phase 4's. And every float result still allocates a box; a compiler that
-proved a variable always holds a double could keep it unboxed, but that needs
-type inference, which belongs to a later phase.
+Complex numbers are not planned, so `(sqrt -1)` is an error where SBCL
+returns `#C(0.0 1.0)`. Single floats do not exist, so a program that depends
+on 32-bit precision gets 64. And every float result still allocates a box; a
+compiler that proved a variable always holds a double could keep it unboxed,
+but that needs type inference, which belongs to a later phase.
+
+When this chapter was written, two more things were on this list. Ratios,
+and with them `rational`, `rationalize` and `/` on integers that do not
+divide, waited for #59, and chapter 70 built them: `(rational 0.5d0)` is
+`1/2`. Arrays of raw doubles were to be phase 4's, and came in phase 5
+instead (chapter 106).
 
 ---
 

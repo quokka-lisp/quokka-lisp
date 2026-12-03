@@ -188,9 +188,13 @@ process that loads it, though every object in it has moved. Marking the table
 during the move cannot be fooled that way, because the mark is in the heap
 and is saved with everything else.
 
-An `equal` table still refuses a cons, since `equal` compares conses by their
-contents and an address cannot stand for that. Every other object is equal
-only to itself, so an `equal` table takes it by address too. In an `eq` or
+This step left one refusal in place: an `equal` table still refused a cons,
+since `equal` compares conses by their contents and an address cannot stand
+for that. Chapter 59 lifted it. Rust now hashes a cons from its contents and
+the library compares with its own `equal`, so `(gethash (list 1 2) table)`
+finds the entry stored under another list `(1 2)`. An object with no
+contents to hash, such as a general vector, is equal only to itself, so an
+`equal` table takes it by address. In an `eq` or
 `eql` table even a string is hashed by address, since there two strings are
 one key only if they are one object. Our first version hashed such a string
 by address and forgot to set the table's stamp for it, so the collector
@@ -243,14 +247,29 @@ yet passing.
 
 ## What is still missing?
 
-The pretty printer and its five variables are tier 2. A typed condition such
-as `print-not-readable` carries the object as data but has no message a
-person can read, until tier 2 gives conditions slots. `with-standard-io-syntax`
-binds `*readtable*` to a fresh copy of the standard readtable each time,
-where SBCL binds the standard one and refuses changes to it; the copy makes
-a change harmless rather than an error. And `readtable-case`, which changes
-how the reader folds case and how the printer writes symbols, is its own
-step.
+The pretty printer is still missing. Its five variables exist and hold
+their values, as this chapter decided, but nothing reads them, and `pprint`
+is undefined. `with-standard-io-syntax` binds `*readtable*` to a fresh copy
+of the standard readtable each time, where SBCL binds the standard one and
+refuses changes to it; the copy makes a change harmless rather than an
+error.
+
+When this chapter was written, a typed condition such as
+`print-not-readable` carried the object as data but had no message a person
+could read, because conditions had no slots. Chapter 79 made conditions
+objects with the slots CLHS gives them, and `print-not-readable` now has an
+`object` slot and a report that names it. The printer, though, still signals
+it in the library's own form, a type, a message and data:
+
+```lisp
+(error 'print-not-readable "this object cannot be printed readably" object)
+```
+
+So a person reads "this object cannot be printed readably: #<hash-table>",
+but the slot is never filled, and `print-not-readable-object` signals an
+`unbound-slot` where SBCL returns the object. That is still to be fixed (#313).
+`readtable-case`, which changes how the reader folds case and how the
+printer writes symbols, was its own step, in chapter 58.
 
 ---
 

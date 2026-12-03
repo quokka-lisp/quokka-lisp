@@ -238,10 +238,21 @@ an environment through every macro.
 
 ## What is still missing?
 
-`define-symbol-macro`, the global kind of symbol macro, is not there yet;
-nothing has needed it. Declarations at the head of a `symbol-macrolet` body
-are not understood either, along with declarations in general, which Quokka
-mostly ignores.
+Most declarations still have no effect. Quokka acts on `special` and
+`notinline`, and accepts the rest, such as type and `optimize` declarations,
+without using them: `(let ((x "a")) (declare (fixnum x)) x)` returns `"a"`,
+where SBCL would signal a type error. As chapter 50 explains, CLHS 3.3.1
+lets an implementation ignore every kind of declaration but `special`, and
+Quokka has no optimiser that could use the others.
+
+When this chapter was written, more was missing. `define-symbol-macro`, the
+global kind of symbol macro, was not there, because nothing had needed it;
+chapter 56 added it. Declarations at the head of a `symbol-macrolet` body
+were not understood, along with declarations in general, which Quokka then
+ignored completely. Chapter 50 made `special` declarations work in `let`,
+`let*`, `lambda` and `locally`, chapter 56 in `symbol-macrolet`, and chapter
+68 in `flet`, `labels` and `macrolet`, where it also began to read
+`notinline`.
 
 When this chapter was written, a local function did not yet shadow a global
 macro of the same name: in `(flet ((when (x) x)) (when 1))` Common Lisp calls

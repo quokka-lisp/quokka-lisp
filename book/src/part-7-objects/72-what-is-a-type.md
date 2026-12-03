@@ -261,7 +261,8 @@ comes from strings Quokka does not have.
 ## What did it cost?
 
 No Rust. `types.lisp` holds `deftype`, `typep`, `type-of`, the `typecase`
-family, `check-type` and `coerce`, and `type-algebra.lisp` holds the
+family and `coerce` (`ctypecase` and `check-type` moved to `conditions.lisp`
+when they gained their restart), and `type-algebra.lisp` holds the
 canonical types and `subtypep`, about 1,400 lines of Lisp between them.
 `upgraded-array-element-type` now asks `subtypep`, so `make-array` with
 `:element-type '(member #\a #\b)` makes a string, as it should, with the
@@ -270,8 +271,11 @@ common names answered at once.
 ansi-test's `types-and-classes` group joined the run. Its tests that do
 not pass need CLOS (the group defines classes and asks about them),
 complex numbers, or `loop`, or SBCL gives the same answer we do.
-`ctypecase` and `check-type` signal their `type-error` but cannot yet
-offer to store a new value, which needs restarts (step B of this phase).
+When this step was done, `ctypecase` and `check-type` signalled their
+`type-error` but could not offer to store a new value, which needs
+restarts. Chapter 82 built restarts in step B of this phase, and both now
+offer `store-value`: a handler that calls it with 5 makes `(check-type x
+integer)` set `x` to 5 and go on.
 
 A review of the finished work, which ran some two hundred forms in Quokka
 and in SBCL side by side, found three more mistakes that no test had

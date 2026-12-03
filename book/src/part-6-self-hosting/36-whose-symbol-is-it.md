@@ -8,6 +8,9 @@
 > printer move into Lisp, because reading and printing `pkg::foo` both depend
 > on it.
 
+*Status: done, issue #43, step B of phase 2. Chapter 54 built the rest of
+the package system for ansi-test.*
+
 ## What a package is
 
 A **package** is a named table of symbols. Two packages can each contain a
@@ -124,14 +127,14 @@ A keyword made by either side has to be one object, so the `KEYWORD` package
 has no tables of its own: `intern` and `find-symbol` there go straight to
 Rust's keyword namespace.
 
-Everything else the standard has — `shadow`, `import`, `unexport`,
-`rename-package`, `delete-package`, the `do-symbols` family, name-conflict
-checking, package locks — arrives when a test or the library needs it.
-
-*Later: ansi-test needed almost all of it at once, and chapter 54 is where the
-rest of the package system went in, conflicts and `delete-package` included.
-Package locks are the exception: Quokka has none, and they are not a tier-1
-feature.*
+The rest of what the standard has, `shadow`, `import`, `unexport`,
+`rename-package`, `delete-package`, the `do-symbols` family and name-conflict
+checking, was left for when a test or the library needed it. ansi-test needed
+almost all of it at once, and chapter 54 is where the rest of the package
+system went in, conflicts and `delete-package` included. Full package locks,
+which are SBCL's and not the standard's, are not built; chapter 54 tells the
+one small lock Quokka has, which refuses a person's definition of a system
+name.
 
 ## The gap until the Lisp reader
 
@@ -152,14 +155,13 @@ Lisp reader arrives, the gap closes for good.
 
 Quokka had no `eql`. The library reached for it, and the build stopped: *the
 function EQL is undefined*. Every comparison in the system had used `eq`. Until
-there are bignums and floats, every number is an immediate fixnum and the two
-give the same answer, so the library uses `eq` for now, and `eql` comes with
-bignums, which is where it starts to mean something different.
-
-*Later: that is what happened. `eql` arrived with the list functions as a
-function equal to `eq` (chapter 45), and bignums and floats redefined it
-(chapters 47 and 48), each adding the case where two objects are different
-objects and the same number.*
+there were bignums and floats, every number was an immediate fixnum and the two
+gave the same answer, so the library used `eq` then, and we left `eql` for
+bignums, which is where it starts to mean something different. That is what
+happened. `eql` arrived with the list functions as a function equal to `eq`
+(chapter 45), and bignums and floats redefined it (chapters 47 and 48), each
+adding the case where two objects are different objects and the same
+number.
 
 The image grew fivefold. Adopting 978 standard names created about seven
 hundred symbols Quokka had never needed, each with its name stored as a string,
@@ -185,18 +187,26 @@ All forty-six forms agreed with SBCL on the first run. The step cost 108 lines
 of Rust, which went on the split of `intern` into finding and making, the
 home's documented union, and six small primitives, leaving 1,646.
 
-## What is not here
+## What was not here
+
+When this chapter was written, four things were left out, and each has since
+been built:
 
 - Reading `pkg:sym` and `pkg::sym`. The Lisp reader (chapter 38) reads them,
   and the system reads its own source with it from step D.
-- Printing them, which is step G, the Lisp printer.
-- A `package-error` condition type. Package errors are signalled, as simple
-  errors, and the differential format compares only that an error happened.
-- Everything on demand, listed above.
-
-*Later: `package-error` is a real type from chapter 54, where the conflict
-checks needed something to signal. A typed condition still carries no readable
-message, because that needs the condition classes of tier 2.*
+- Printing them. The Lisp printer (chapter 39) writes the prefix a symbol
+  needs.
+- A `package-error` condition type. Package errors were signalled as simple
+  errors, and the differential format compared only that an error happened.
+  `package-error` became a real type in chapter 54, where the conflict checks
+  needed something to signal, but for a while such a condition carried no
+  readable message: that needed the condition classes of tier 2. Since
+  conditions became objects with slots (chapter 79), a package error keeps
+  its message and reports it, so `(princ-to-string c)` of the error from
+  `(find-symbol "X" "NO-SUCH-PKG")` is `there is no package with that name:
+  "NO-SUCH-PKG"`.
+- Everything on demand, listed above. Chapter 54 added it, all but full
+  package locks, which Quokka still does not have.
 
 ---
 

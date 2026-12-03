@@ -337,9 +337,17 @@ after it.
 
 ## What is still missing?
 
-The metaobject protocol's side of method combination: `find-method-combination`,
-`compute-effective-method` as a generic function a program can
-specialize, and `method-combination` objects that describe themselves.
-They belong to sub-step 7, together with the rest of the introspection
-that the MOP provides. `documentation` of a method combination is
-deferred with every other `documentation` (tier 2).
+Quokka has no generic function `compute-effective-method` for a program
+to specialize. It belongs to the intercessory half of the metaobject
+protocol, the part that lets a program change how CLOS itself works, which
+we decided not to build (chapter 78). The half that reads is built:
+`quokka-mop:find-method-combination`, in `mop.lisp`, returns the method
+combination object for a name and its options.
+
+When this step was done, `documentation` of a method combination was
+deferred with every other `documentation`. Chapter 108 built documentation
+strings, and `(documentation 'join 'method-combination)` now returns the
+string the definition of `join` gave: the `:documentation` option of a
+short form, or the string in a long form's body, read from the defining
+form the world recorded (chapter 84). A string given to `(setf
+documentation)` takes its place.

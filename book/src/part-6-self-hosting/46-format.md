@@ -55,11 +55,15 @@ and `~nR`; characters with `~C`; newlines and tildes; plurals with `~P`;
 moving among the arguments with `~*`; the conditional `~[`, the iteration
 `~{` with its escape `~^`, case conversion `~(`, and indirection `~?`.
 
-What we left out waits for something we have not built. The float directives
-(`~F`, `~E`, `~G`, `~$`) need floats, which come with step M. `~R` without a
-radix prints English words or Roman numerals, each a table of its own.
-`~T` and `~<…~>` need to track columns and justify text, and `~W`, `~_` and
-`~I` belong to the pretty printer, all of them tier 2.
+What we left out waited for something we had not built. The float
+directives (`~F`, `~E`, `~G`, `~$`) needed floats, which came with step M
+(chapter 48). `~R` without a radix prints English words or Roman numerals,
+each a table of its own, and we added both when an ansi-test asked for them
+(chapter 109): `(format nil "~R" 1234)` is `"one thousand two hundred
+thirty-four"` and `(format nil "~@R" 1999)` is `"MCMXCIX"`. `~T` needed a
+stream that knows which column it is at, which chapter 108 gave it. `~<…~>`
+justifies text, and `~W`, `~_` and `~I` belong to the pretty printer; all of
+them are tier 2, and Quokka still does not have them.
 
 ## Should a control string be compiled?
 
@@ -72,8 +76,9 @@ surrounding code is compiled, and nothing is parsed at run time.
 We chose to interpret (decision 2). Compiling is an optimisation, which no
 program can observe except by its speed, and it would need a second version
 of every directive, one that writes code instead of output, as well as
-compiler macros, which Quokka does not have yet. We opened #58 to come back
-to it in a later phase, when a profile shows that `format` matters. The
+compiler macros, which Quokka did not have then. Chapter 53 added compiler
+macros, but `format` has none. We opened #58 to come back to it in a later
+phase, when a profile shows that `format` matters, and it is still open. The
 `formatter` macro, which turns a control string into a function, is here a
 thin wrapper that returns a closure around the interpreter.
 
@@ -171,16 +176,25 @@ own source uses `format`.
 
 ## What is still missing?
 
-Everything on the far side of the line from decision 1: the float
-directives, English and Roman numerals, column tracking and justification,
-and the pretty printer's directives. A string with a fill pointer is not
-accepted as a destination either, because Quokka has no fill pointers.
+Part of what lay on the far side of the line from decision 1 is still
+missing: justification with `~<…~>`, and the pretty printer's directives.
+The float directives, English and Roman numerals and column tracking have
+been built since, as described above.
 
-Error messages are not formatted yet. In Common Lisp, `(error "~A is bad" x)`
-reports "3 is bad", because the message is a control string. Quokka's
-`error` keeps the message and its arguments apart, and the REPL prints them
-apart. Making conditions report through `format` belongs with the condition
-system's own work in phase 3, alongside `define-condition` and restarts.
+A string with a fill pointer is not accepted as a destination either. When
+this chapter was written, that was because Quokka had no fill pointers.
+Chapter 55 gave it them, but `format` was not taught to write into such a
+string, so `(format s "hi ~A" 3)` with `s` a string with a fill pointer is
+still refused.
+
+Error messages were not formatted at first. In Common Lisp, `(error "~A is
+bad" x)` reports "3 is bad", because the message is a control string.
+Quokka's `error` kept the message and its arguments apart, and the REPL
+printed them apart. We said then that making conditions report through
+`format` belonged with the condition system's own work in phase 3, and that
+is where it happened: since chapter 80, `error` given a control string makes
+a `simple-error` whose report formats it, and the report of `(error "~A is
+bad" 3)` is "3 is bad".
 
 And control strings are interpreted every time they are used, until #58.
 

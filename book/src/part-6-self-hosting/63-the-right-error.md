@@ -128,8 +128,14 @@ accounted for, with none of the old ones lost. The plain failures went from
 
 ## What is still missing?
 
-`(destructuring-bind (a &optional nil) ...)` is still refused, where SBCL
-reads the `nil` as an empty pattern there too, and the conditions have no
-hierarchy yet (phase 3): a handler for `stream-error` does not catch an
-`end-of-file`. The next steps on #39's list are the lambda-list fixes that
-need Rust, and the two that need a decision first.
+Neither of the two gaps this step left is still open. When it was done,
+`(destructuring-bind (a &optional nil) ...)` was refused, where SBCL reads
+the `nil` as an empty pattern there too; the next step, chapter 64, made
+`nil` the empty pattern in `&optional` as well. And the conditions had no
+hierarchy, so a handler for `stream-error` did not catch an `end-of-file`.
+We expected that to wait for phase 3 and the full condition system. The
+prediction missed: chapter 69, before phase 2 ended, gave the standard
+condition types the hierarchy CLHS lists, and a handler for `stream-error`
+catches an `end-of-file` now. The steps after this one on #39's list were
+the lambda-list fixes that needed Rust, and the two that needed a decision
+first.

@@ -41,8 +41,11 @@ expression is compiled in the null lexical environment, so
 global `x`, which `eval` of a `function` form gives for free. When a name is
 given, `compile` returns the name, not the function; ansi-test's `compile.1`
 checks exactly that. And `(compile 'f)` for a function that already exists
-returns it unchanged: it is compiled already, and there is no source to
-compile it from again until definitions keep their source (#55).
+returns it unchanged, because it is compiled already. When this chapter was
+written there was also no source to compile it from again. Since chapter 84
+a definition keeps its source, but `compile` still uses the compiled
+function as it is, as SBCL's does, and recompiling a definition from its
+source is the work of `recompile-stale-definitions` (chapter 85).
 
 ansi-test also checks that compiling keeps literal objects as they are.
 `(eq x (funcall (compile nil `(lambda () ',x))))` must be true for a list
@@ -198,12 +201,23 @@ needs `handler-bind` (tier 2); they now count as needing that instead.
 
 ## What is still missing?
 
-`compile` reports no warnings, because Quokka's compiler signals an error
-for everything it objects to and has no warnings to collect. `(compile 'f)`
-cannot recompile a function from source until definitions keep their source
-(#55). An error inside a compiler macro's expander stops the compilation,
-where SBCL warns and compiles the original call; that waits for warnings.
-`compile-file` and `function-lambda-expression` need source too.
+`compile` still reports no warnings: its second and third values are always
+nil. When this chapter was written there were none to report, because
+Quokka's compiler signalled an error for everything it objected to and had
+no warnings to collect. It has some now. Since #110 (chapter 85) the
+compiler notes what each definition names, and when a unit ends, a line at
+a terminal or a file given to `load`, `eval` warns of each function or
+variable that nobody has defined. `compile` itself neither signals those
+warnings nor counts them: `(compile nil '(lambda () (no-such-function)))`
+returns the function, nil and nil, where SBCL signals a `style-warning` and
+returns true as its second value (#315). An error inside a compiler macro's
+expander still stops the compilation, where SBCL warns and compiles the
+original call. `compile-file` does not exist yet.
+
+`function-lambda-expression` no longer waits for source. Since chapter 84 a
+definition keeps its source, and the function a recorded `defun` made
+answers with its lambda expression, `(LAMBDA (X) (BLOCK FF (* X 2)))` for
+`(defun ff (x) (* x 2))`.
 
 ---
 

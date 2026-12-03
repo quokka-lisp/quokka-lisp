@@ -50,10 +50,13 @@ recursion rather than `dotimes`, which `lists.lisp` defines further down.
 `ccase` is `ecase` with a correctable error: when no clause matches, it
 offers a *restart*, a way for the person at the keyboard (or a handler) to
 store a new value in the place and run the `case` again. Restarts belong to
-the full condition system, which is tier 2. We decided to make `ccase` act
-as `ecase` until then: a program using it works whenever a key matches,
-which is nearly always, and the restart arrives later without changing
-anything else.
+the full condition system, which Quokka did not have when this chapter was
+written. We decided to make `ccase` act as `ecase` until then: a program
+using it worked whenever a key matched, which is nearly always, and the
+restart could arrive later without changing anything else. It arrived with
+the rest of the restarts in chapter 82. `ccase` now signals its
+`type-error` with a `store-value` restart, which stores a new value in the
+place and tries the clauses again.
 
 Writing it turned up a small mistake in `ecase`. When nothing matched, it
 signalled a plain error; CLHS says a `type-error`, and SBCL's `case-failure`
@@ -119,17 +122,22 @@ the lesson of chapter 54. `multiple-value-setq` is `setf` of `values`
 (chapter 43) with the first value as its result. `nset-exclusive-or` and
 `nsubst-if` are their non-destructive twins, which CLHS allows.
 `copy-symbol`, `copy-structure`, `char-int` and `standard-char-p` are a line
-or two each. `function-lambda-expression` says the expression is unknown,
-which CLHS allows, until definitions keep their source (#55).
+or two each. `function-lambda-expression` said the expression was unknown,
+which CLHS allows, until definitions kept their source (#55, chapter 84).
+Now a function that a recorded `defun` made answers with its lambda
+expression, and any other function still answers that it is unknown.
 
 `print-unreadable-object` writes `#<`, the object's type, what its body
-writes and `>`. It showed a limit of Quokka's macro lambda lists, which take
-no `&key` inside a nested pattern such as `((object stream &key type
-identity) &body body)`; the macro takes the inner list whole and
-destructures it with `destructuring-bind`. The type is a plain name for the
-kind of object until there is a type system (phase 3), and Quokka's objects
-have no stable address to show for `:identity`, so it adds nothing, which
-CLHS leaves to the implementation.
+writes and `>`. It showed a limit of Quokka's macro lambda lists, which
+then took no `&key` inside a nested pattern such as `((object stream &key
+type identity) &body body)`, so the macro takes the inner list whole and
+destructures it with `destructuring-bind`. Chapter 64 lifted the limit, and
+the macro still works the same way. The type was a plain name for the kind
+of object until there was a type system, which phase 3 brought, as we
+expected (chapter 72). Since chapter 75 it is the object's `type-of`, so a
+list prints as `#<CONS >`. Quokka's objects have no stable address to show
+for `:identity`, so it adds nothing, which CLHS leaves to the
+implementation.
 
 ## What did the measurement find?
 
@@ -162,11 +170,13 @@ tests, most of them the `c…r` accessors.
 
 ## What is still missing?
 
-Three things are still missing. `ccase` has no restart yet; it arrives with
-the rest of the restarts in tier 2. Outside their real domains `acosh` and
-`atanh` signal an error where CL answers a complex number, which waits for
-complex numbers. And `function-lambda-expression` has no source to return
-until definitions keep theirs (#55).
+One thing is still missing. Outside their real domains `acosh` and `atanh`
+signal an error where CL answers a complex number, which waits for complex
+numbers: `(acosh 0.5d0)` says "the result would be a complex number, which
+Quokka does not have". When this chapter was written two more were on the
+list. `ccase` had no restart; it got `store-value` with the rest of the
+restarts in chapter 82. And `function-lambda-expression` had no source to
+return; since chapter 84 a definition keeps its source.
 
 ---
 

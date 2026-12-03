@@ -265,23 +265,27 @@ as a function:
 ```lisp
 (defmacro define-setf-expander (name lambda-list &body body)
   (let ((hidden (gensym "SETF-EXPANDER")))
-    (multiple-value-bind (plain environment) (%without-environment lambda-list)
-      `(progn
-         (defmacro ,hidden ,plain (let ((,environment nil)) ,environment ,@body))
-         (%define-setf-expander ',name (%macro-function ',hidden))))))
+    `(progn
+       (defmacro ,hidden ,lambda-list ,@(%expander-body name body))
+       (%define-setf-expander ',name (%macro-function ',hidden)
+                              ,(%setf-body-documentation body)))))
 ```
 
-This works because a macro function in Quokka takes the argument forms of the
-macro call (chapter 15's `macroexpand-1` calls `(apply expander (cdr form))`),
-which is exactly what an expander needs.
+This works because a macro object in Quokka is called the way a Common Lisp
+expander is, with the whole form and the environment (chapter 64), and
+`get-setf-expansion` calls the expander with the place and the environment
+in the same way. `%expander-body` puts the body in a block named after the
+place, as CLHS says an expander's body is.
 
-The `&environment` parameter is removed and bound to nil. In full Common Lisp
-it carries the **lexical environment**: the local macros (from `macrolet`)
-and the symbol macros in scope where the `setf` appears, so that a nested
-`get-setf-expansion` can see them. When we wrote this, Quokka's `defmacro`
-had no `&environment` and there was no environment object to pass, so a place
-defined with `macrolet` was not recognised. Step I came back to this when
-`symbol-macrolet` made symbols into places as well (chapter 44).
+The `&environment` parameter carries the **lexical environment**: the local
+macros (from `macrolet`) and the symbol macros in scope where the `setf`
+appears, so that a nested `get-setf-expansion` can see them. It began
+otherwise. When we wrote this, a Quokka macro was called with the argument
+forms of its call spread out, `defmacro` had no `&environment`, and there was
+no environment object to pass, so the expander took the parameter out of the
+lambda list and bound it to nil, and a place defined with `macrolet` was not
+recognised. Step I came back to this when `symbol-macrolet` made symbols into
+places as well (chapter 44), and chapter 64 gave macros the whole form.
 
 ## What did it cost?
 
@@ -301,20 +305,26 @@ change, which is what the design was meant to achieve: a place the prelude
 knows is written by the same function before and after the library is
 loaded.
 
-## What is still missing?
+## What was missing
+
+When this chapter was written, four things were missing from it, and all of
+them have since been built.
 
 Common Lisp also lets you define a writer as a function whose name is a
 list, `(defun (setf foo) (new x) ...)`, and an otherwise unknown place
-`(foo x)` then calls it. Quokka's function names are symbols only, and
-allowing list names means changing how `defun` expands, which is exactly what
-this chapter was careful not to do. Until that changes, an unknown place is
-an error when the `setf` is expanded, where SBCL would report an undefined
-function when the code runs.
+`(foo x)` then calls it. Quokka's function names were symbols only, and
+allowing list names meant changing how `defun` expands, which is exactly what
+this chapter was careful not to do. So an unknown place was an error when the
+`setf` was expanded, where SBCL reports an undefined function when the code
+runs. Chapter 66 added functions named `(setf name)`, and now Quokka does as
+SBCL does: compiling `(setf (no-such-place x) 1)` warns that `(SETF
+NO-SUCH-PLACE)` is undefined, and running it signals `undefined-function`.
 
-When this chapter was written, `char`, `schar`, `subseq`, `get` and
-`symbol-plist` were not places, because their readers did not exist yet.
-Step J added the first three (chapter 45); symbol property lists still need a
-slot on the symbol.
+`char`, `schar`, `subseq`, `get` and `symbol-plist` were not places, because
+their readers did not exist yet. Step J added the first three (chapter 45).
+Symbol property lists needed a way to reach the slot every symbol already
+had, which chapter 51 gave them, and `get` and `symbol-plist` are places
+since.
 
 `pushnew` compared with `eq` here instead of `eql`, until step J1 defined
 `eql` (chapter 45) and `pushnew` became `adjoin` into a place. And a place

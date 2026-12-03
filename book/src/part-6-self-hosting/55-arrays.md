@@ -223,13 +223,17 @@ streams, which a later step adds, and one runs out of steps.
 
 ## What is still missing?
 
-Quokka still has no specialised arrays other than those of characters and
-bits: an array of `(unsigned-byte 8)` is upgraded to an array of anything,
-which CLHS allows.
+When this chapter was written Quokka had no specialised arrays other than
+those of characters and bits, and an array of `(unsigned-byte 8)` was
+upgraded to an array of anything, which CLHS allows. Chapter 106, *Bytes
+and doubles*, added arrays that keep `(unsigned-byte 8)` and `double-float`
+elements packed. Every other element type, `(signed-byte 8)` or `fixnum`
+say, is still upgraded to `t`.
 `array-element-type` answers `character` for every string, where SBCL tells
-`base-char` from `character`. A structure made by `defstruct` is still a
-vector underneath, so `vectorp` and `simple-vector-p` are true of it; that
-waits for structure types. `adjust-array` can make a displacement cycle,
+`base-char` from `character`. A structure made by `defstruct` was a vector
+underneath too, so `vectorp` and `simple-vector-p` were true of it; chapter
+61 gave structures a heap object of their own, and both are now false of
+one, as in SBCL. `adjust-array` can make a displacement cycle,
 which `aref` refuses rather than follows, where CLHS calls the consequences
 undefined.
 

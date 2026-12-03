@@ -241,14 +241,19 @@ The run also listed seven new failures, the error tests of
 the end of the input to signal `end-of-file`, and ours signalled a plain
 error. The reader signals `end-of-file` now, and `reader-error` for a `#`
 followed by a character with no function, as SBCL does. The tests that
-expect `stream-error`, which `end-of-file` is a kind of, still fail: our
-conditions match by their exact type until tier 2 gives them a hierarchy.
-One test read `#S(`, the syntax for a structure, which Quokka could not read
-at all; `#S` now calls the structure's constructor. Quokka's structures are
-still vectors and print as one, so this only matters for text written by
-another Lisp. And a test of floats found that `(- 0.0)` was `0.0` rather than
-`-0.0`, because negation was computed as `0 - x`, which loses the sign of
-zero; negating a float flips its sign now, in two lines of Rust.
+expect `stream-error`, which `end-of-file` is a kind of, still failed after
+this step, because a handler then matched a condition only by its exact
+type. Chapter 69 gave the standard condition types their hierarchy before
+phase 2 ended, so a handler for `stream-error` catches an `end-of-file` now,
+and those tests pass. One test read `#S(`, the syntax for a structure, which
+Quokka could not read at all; `#S` now calls the structure's constructor.
+When this step was done, Quokka's structures were still vectors and printed
+as one, so it mattered only for text written by another Lisp. Chapter 61
+gave structures a type of their own, and a structure now prints as
+`#S(...)`, which `#S` reads back. And a test of floats found that `(- 0.0)`
+was `0.0` rather than `-0.0`, because negation was computed as `0 - x`,
+which loses the sign of zero; negating a float flips its sign now, in two
+lines of Rust.
 
 ## What did it cost?
 
@@ -263,8 +268,8 @@ dispatching one, the invalid trait, the two conditions, `#S`, and the sign
 of a negated zero.
 
 ansi-test went from 7,699 passing tests to 7,757, of 13,558. The reader
-group went from 75 to 111, and its four remaining failures all expect an
-`end-of-file` to be caught as a `stream-error`. The printer group went from
+group went from 75 to 111, and its four remaining failures then all expected
+an `end-of-file` to be caught as a `stream-error`. The printer group went from
 208 to 223. The tests needing a tier-1 feature fell from 322 to 195; most of
 those that no longer do still fail, because they also use `loop`, which is
 tier 2. The whole run became 37 seconds faster, almost all of it from
@@ -272,12 +277,21 @@ tier 2. The whole run became 37 seconds faster, almost all of it from
 
 ## What is still missing?
 
-Character names stop at Latin-1. A stream that is not a string, such as
-the terminal, is tier 2, so the tests that read from `*terminal-io*` still
-fail. The reader signals `reader-error` only for an invalid character; its
-other complaints, an unbalanced parenthesis or an unknown package, are plain
-errors still, since conditions with a hierarchy, in which a `reader-error` is
-also a `parse-error`, come with tier 2.
+Character names stop at Latin-1. The tests that read from `*terminal-io*`
+still fail, though no longer because the terminal cannot be read: chapter
+88 taught the console to read, and `*terminal-io*` reads it. Each of those
+tests binds `*terminal-io*` to a stream it makes with `make-two-way-stream`,
+which Quokka does not have yet.
+
+When this step was done, the reader signalled `reader-error` only for an
+invalid character and an unknown `#` syntax, and its other complaints, a
+close parenthesis with no open one or an unknown package, were plain
+errors, since conditions had no hierarchy in which a `reader-error` is also
+a `parse-error`. Chapter 69 gave them that hierarchy, and the code review
+of November 2026 (#113) made every syntax error the reader finds a
+`reader-error`. A package the
+reader cannot follow signals `%reader-package-error`, which is a
+`reader-error` and a `package-error` at once, as SBCL's is (chapter 38).
 
 ---
 

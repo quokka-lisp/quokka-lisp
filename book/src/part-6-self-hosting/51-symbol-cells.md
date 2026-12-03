@@ -56,13 +56,15 @@ compiler has handed macros that environment since chapter 44.
 
 The interesting part was the calling convention. A Common Lisp macro function
 takes two arguments, the whole form and the environment: `(funcall
-(macro-function 'when) '(when x y) nil)` returns the expansion. Quokka's own
-macro objects are called with the form's arguments spread out, the way
-`defmacro`'s lambda list binds them. So `macro-function` hands back a small
-function that converts one convention to the other, and `(setf
-macro-function)` wraps the other way, turning a two-argument function into a
-macro object that puts the form back together before calling it. The small
-function is made once for each definition and kept on the symbol, and
+(macro-function 'when) '(when x y) nil)` returns the expansion. When this
+step was done, Quokka's own macro objects were called with the form's
+arguments spread out, the way `defmacro`'s lambda list binds them, so
+`macro-function` handed back a small function that converted one convention
+to the other, and `(setf macro-function)` wrapped the other way. Since
+chapter 64 a macro object is called with the form and the environment, as
+Common Lisp's are. A macro object is still not itself a function
+(`functionp` says no), so `macro-function` still hands back a small function
+that calls it. The small function is made once for each definition and kept on the symbol, and
 `macro-function` gives back the very function `(setf macro-function)` was
 given, so asking twice gives the same function, as in SBCL. Until #259 it
 made a new one every time, which `documentation` could not recognise
@@ -110,11 +112,18 @@ needing a tier-1 feature from 2,963 to 1,752.
 
 ## What is still missing?
 
-Functions named `(setf foo)` do not exist, so `fdefinition` takes symbols
-only. A macro object called as a function, as a `progn` might do when it
-defines a macro and uses it in the same form, returns the expansion instead
-of signalling an error. Next on ansi-test's list: `with-standard-io-syntax`,
-`compile`, and the package functions.
+Nothing this chapter left out is missing now. When it was written,
+functions named `(setf foo)` did not exist, so `fdefinition` took symbols
+only. Chapter 66 built them, and `(fdefinition '(setf foo))` now returns the
+function that `(defun (setf foo) ...)` defined. A macro object called as a
+function, as a `progn` might do when it defined a macro and used it in the
+same form, returned the expansion instead of signalling an error. Since
+chapter 64 every expander is a function of the whole form and the
+environment, as in Common Lisp, so a macro object called with the form's
+arguments signals a `program-error`: `(let () (defmacro m4 (x) x) (m4 7))`
+says "M4 wants 2 arguments and got 1". The next items on ansi-test's list,
+`with-standard-io-syntax`, `compile` and the package functions, are
+chapters 52 to 54.
 
 ---
 

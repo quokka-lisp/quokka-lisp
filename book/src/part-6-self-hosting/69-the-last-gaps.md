@@ -32,10 +32,13 @@ We first made the clause call a prelude function that walked the table
 when it ran. The bootstrap's own tests caught that: they run compiled code
 in a world whose prelude is still interpreted (chapter 29), and compiled
 code cannot call interpreted code. Listing the subtypes at compile time
-keeps the generated code to primitives. When tier 2 brings
-`define-condition`, a program will be able to add types after a clause is
-compiled, and the test will have to move back into the running code, as
-SBCL's `typep` does.
+keeps the generated code to primitives. We expected that when tier 2
+brought `define-condition`, a program would be able to add types after a
+clause was compiled, and the test would have to move back into the running
+code, as SBCL's `typep` does. It did. Chapter 80 made a clause ask `typep`
+when it is tried, once the library's type system is loaded, and keep this
+chapter's list of subtypes only for a world that is still being built, in
+which `typep` does not exist yet.
 
 ## A control string from the arguments
 

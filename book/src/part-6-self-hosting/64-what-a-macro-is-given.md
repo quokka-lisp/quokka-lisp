@@ -204,6 +204,10 @@ SBCL refuses a pattern after a macro's top-level `&whole`, as in
 `(&whole (head a b) c d)`, although CLHS 3.4.4.1 allows a pattern anywhere a
 parameter name can appear and ansi-test expects it to work. Quokka accepts
 it, so that case is tested by ansi-test and not in our comparison with SBCL.
-A parameter of `&optional` or `&key` is still a name, not a pattern. The
-next steps on #39's list need a decision first: arrays whose element type is
-`nil`, and `(setf name)` functions.
+When this step was done, a parameter of `&optional` or `&key` in a
+macro's own lambda list was still a name, not a pattern: the Rust that
+parses the entries refused `(&optional ((x y) '(1 2)))` while the macro was
+being defined. Chapter 68 let it accept a pattern wherever a destructuring
+lambda list allows one, and the generated code takes it apart. The next
+steps on #39's list after this one needed a decision first: arrays whose
+element type is `nil`, and `(setf name)` functions.

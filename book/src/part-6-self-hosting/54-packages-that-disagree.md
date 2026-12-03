@@ -59,10 +59,13 @@ these to check first, and on a conflict to signal a **correctable** error, a
 `package-error` with restarts that let the person at the keyboard choose
 which symbol wins.
 
-Quokka has no restarts until tier 2 brings the rest of the condition
-system. We could have skipped the check, as chapter 36 did, and let the last
-symbol in win silently. We chose to check, and to signal a plain
-`package-error` with the package left exactly as it was. Each operator looks
+When this chapter was written Quokka had no restarts; they came with the
+rest of the condition system in chapter 82. We could have skipped the check,
+as chapter 36 did, and let the last symbol in win silently. We chose to
+check, and to signal a plain `package-error` with the package left exactly
+as it was. Since #204 (chapter 109) `import` offers SBCL's two ways on, leaving the symbol
+out or importing it as a shadowing symbol; `use-package` and `export` still
+signal the plain error, whose only way on is to abort. Each operator looks
 at every symbol it would make accessible before it changes anything:
 
 ```lisp
@@ -198,7 +201,7 @@ Measured with steps Q and R, ansi-test went from 5,382 passing tests to
 iteration group, after the fix to the loop macros above, from 81 to 95 with
 none failing. Most of the 44 package tests that still fail make strings with
 `make-array` and `:fill-pointer` or `:element-type`, which Quokka's vectors
-do not have yet.
+did not have until the next chapter.
 
 ## A lock on the system's names
 
@@ -294,12 +297,26 @@ refused (#264).
 
 ## What is still missing?
 
-Less is missing than when this chapter was first written. A conflict now
-offers SBCL's restarts (#204), and `package-error-package` answers since
-conditions became objects with slots (chapter 79). There are no full
-package locks, only the check on defining forms above, and no nicknames
-local to a package, an extension SBCL and others share but the standard
-does not have.
+Less is missing than when this chapter was first written, though not as
+little as we had thought. Restarts exist (chapter 82), and a conflict in
+`import` offers SBCL's two (#204), but a conflict in `use-package` or
+`export` still offers none, where SBCL lets the person keep the old symbol
+or take the new one (#314). Conditions became objects with slots in chapter 79,
+and `package-error` has CLHS's `package` slot. The reader's package errors
+and the check on defining forms above fill it, but every error the package
+functions in `packages.lisp` signal goes through one helper that still uses
+the library's own form, a type, a message and data:
+
+```lisp
+(defun %package-error (package message)
+  (error 'package-error message package))
+```
+
+So the package is the condition's data and the slot is never filled:
+`package-error-package` of any of these errors signals an `unbound-slot`,
+where SBCL returns the package (#313). There are no full package locks, only the
+check on defining forms above, and no nicknames local to a package, an
+extension SBCL and others share but the standard does not have.
 
 ---
 

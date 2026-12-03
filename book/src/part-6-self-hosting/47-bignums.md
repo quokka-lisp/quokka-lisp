@@ -240,10 +240,12 @@ numbers, and its compiled code calls `+` exactly as before.
 
 ## What is still missing?
 
-`/` does not exist, because dividing two integers in Common Lisp gives an
-exact **ratio**, `(/ 1 3)` being `1/3`, and ratios are a numeric type of
-their own whose tier is not yet decided (#59). `expt` with a negative power
-is an error for the same reason. Floats are step M.
+When this chapter was written, `/` did not exist, because dividing two
+integers in Common Lisp gives an exact **ratio**, `(/ 1 3)` being `1/3`, and
+ratios are a numeric type of their own whose tier was not yet decided (#59).
+`expt` with a negative power was an error for the same reason. Floats came
+next, with step M (chapter 48), and `/` with them; ratios came at the end of
+phase 2 (chapter 70). Now `(/ 1 3)` is `1/3` and `(expt 2 -3)` is `1/8`.
 
 The algorithms are the plain ones. Multiplication is the schoolbook method,
 quadratic in the length; Karatsuba's method and its successors are faster for

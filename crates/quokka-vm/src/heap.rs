@@ -354,7 +354,10 @@ pub enum ObjectType {
     /// Code, plus the captured environment.
     Closure = 3,
     /// A structure (#73): its layout, the Lisp object describing its type,
-    /// in slot 0, then its slots. Tier 2's class instances will be the same.
+    /// in slot 0, then its slots. A class's instances are not: they are
+    /// [`ObjectType::StandardInstance`] and
+    /// [`ObjectType::FuncallableInstance`] (the prediction that they would
+    /// share this kind missed; book chapter 73).
     Instance = 4,
     /// Buckets and metadata.
     HashTable = 5,

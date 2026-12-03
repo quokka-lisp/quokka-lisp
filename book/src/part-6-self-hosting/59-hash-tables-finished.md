@@ -107,15 +107,25 @@ when they hold more than one entry a bucket. `with-hash-table-iterator`
 gives its body a local macro that returns the next key and value each time
 it is called, from a list of the entries taken when the form starts.
 
-The standard streams `*terminal-io*`, `*debug-io*`, `*query-io*`,
-`*error-output*` and `*trace-output*` exist now. Each was at first the
+This step added the standard streams `*terminal-io*`, `*debug-io*`,
+`*query-io*`, `*error-output*` and `*trace-output*`. Each was at first the
 console stream that `*standard-output*` already was, since tier 1 had
-nowhere else to write. `*error-output*` has been a stream of its own since
-the review after phase 4, written through a host request of its own, so
-that a host can keep warnings and errors apart from output (chapter
-103). Reading from the two-way ones waits for tier 2's streams. With them, a
-stream designator of `t` means `*terminal-io*`, as CLHS says, except in
-`format`, where `t` means `*standard-output*`, as CLHS also says.
+nowhere else to write, and nothing could be read from the ones CLHS makes
+two-way. Two later steps took them apart. When chapter 88 taught the
+console to read, `*terminal-io*`, `*debug-io*` and `*query-io*` became one
+console stream of their own, `%console-io`. Reading from it reads the
+console, as `*standard-input*` does, and writing to it writes there, while
+`*standard-output*` stays an output stream only, as in SBCL.
+`*error-output*` has been a stream of its own since the review after phase
+4, written through a host request of its own, so that a host can keep
+warnings and errors apart from output (chapter 103). Only `*trace-output*`
+is still the stream `*standard-output*` is.
+
+With these streams, a stream designator of `t` means `*terminal-io*`, as
+CLHS says, except in `format`, where `t` means `*standard-output*`, as CLHS
+also says. For output that holds. For input it does not yet: `(read-line t)`
+reads the console even when `*terminal-io*` is bound to another stream
+(#316).
 
 ## What the measurement found
 
@@ -155,8 +165,7 @@ little for the rest of the phase.
 
 Hash tables are complete as far as CLHS 18 goes, apart from weak tables,
 which are an extension. `hash-table-size` reports at least eight and at
-least the count, since Rust does not report its bucket count. Reading from
-`*terminal-io*` and `*query-io*` waits for two-way streams, in tier 2.
+least the count, since Rust does not report its bucket count.
 
 ---
 
