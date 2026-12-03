@@ -33,6 +33,7 @@
       #bar img { width: 20px; height: 20px; }
       #bar .space { flex: 1; }
       #status { font-weight: 400; font-size: 12px; }
+      #kept { font-weight: 400; font-size: 12px; color: #a32d2d; }
       button { font: inherit; font-weight: 400; color: var(--q-accent); background: transparent;
                border: 1px solid var(--q-rule); border-radius: 4px; padding: 0 8px; }
       button:disabled { color: var(--q-dim); }
@@ -162,6 +163,7 @@
     <div id="bar">
       <img src="favicon-32x32.png" alt="" />Quokka
       <span id="status"></span>
+      <span id="kept" hidden></span>
       <span class="space"></span>
       <button type="button" id="worlds" title="Your worlds">Worlds</button>
       <button type="button" id="stop" disabled title="Stop the running form (Cmd-. or Ctrl-.)">Stop</button>
@@ -193,6 +195,7 @@
       const surface = document.getElementById("surface");
       const consoleOut = document.getElementById("console");
       const status = document.getElementById("status");
+      const kept = document.getElementById("kept");
       const stop = document.getElementById("stop");
       const save = document.getElementById("save");
       const worldsButton = document.getElementById("worlds");
@@ -387,14 +390,54 @@
       // The stored journals' writes, one after another. One that fails (a
       // full disk) is said, and the next write writes the files whole from
       // the entries kept here, which are all of them since the snapshot.
+      // Until one does, what the world does is not kept, and the bar says
+      // so beside the world's name (#222): a failure only in the console
+      // was a session's work lost without a word.
+      // Only a whole write that succeeds says the journals are kept again:
+      // an append that succeeds after one that failed adds its entry after
+      // the gap, so until a whole write has run, every write is whole.
       let journalWrite = Promise.resolve();
       let appendFailed = false;
-      const queueJournalWrite = (task) => {
-        journalWrite = journalWrite.then(task).catch((error) => {
-          console.error("a journal could not be written; the next write writes it whole", error);
-          appendFailed = true;
-        });
+      const queueJournalWrite = (task, whole = false) => {
+        journalWrite = journalWrite.then(task).then(
+          () => {
+            if (whole) {
+              appendFailed = false;
+              keptAgain();
+            }
+          },
+          (error) => {
+            console.error("a journal could not be written; the next write writes it whole", error);
+            journalNotKept(error);
+          });
       };
+      const queueWholeWrite = (dir) => queueJournalWrite(writeJournals(dir), true);
+      function journalNotKept(error) {
+        appendFailed = true;
+        notKept(error);
+      }
+      let notKeptSince = null;
+      function notKept(error) {
+        notKeptSince ??= new Date();
+        const time = notKeptSince.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        kept.textContent = `Not kept since ${time}: ${storageTrouble(error)}. Download keeps a copy.`;
+        kept.hidden = false;
+      }
+      function keptAgain() {
+        if (notKeptSince === null) return;
+        notKeptSince = null;
+        kept.hidden = true;
+      }
+      // What went wrong, in the person's words, by the errors the file
+      // system's specification names.
+      function storageTrouble(error) {
+        switch (error?.name) {
+          case "QuotaExceededError": return "the browser's storage is full";
+          case "NotFoundError": return "its files were removed, perhaps from another tab";
+          case "NoModificationAllowedError": return "another tab is writing its files";
+          default: return `it could not be written (${error?.message ?? error})`;
+        }
+      }
 
       // Take the entries the world wrote and append them to the stored
       // journals at once: a crash a second later loses nothing.
@@ -413,8 +456,7 @@
         if (!world) return;
         const dir = world.dir;
         if (appendFailed) {
-          appendFailed = false;
-          queueJournalWrite(writeJournals(dir));
+          queueWholeWrite(dir);
         } else {
           queueJournalWrite(async () => {
             for (const [kind, text] of added) await append(dir, `${kind}.journal`, text);
@@ -517,10 +559,14 @@
           world.meta = { ...world.meta, current: next, size: bytes.length };
           await write(world.dir, "meta.json", JSON.stringify(world.meta));
           for (const kind of JOURNALS) journal[kind] = journal[kind].slice(cut[kind]);
-          queueJournalWrite(writeJournals(world.dir));
+          queueWholeWrite(world.dir);
           await journalWrite;
         } catch (error) {
           console.error("the checkpoint failed; the last one stands", error);
+          // The world's files are gone (deleted from another tab's start
+          // page): what the journals held is lost with them, so the bar
+          // says so now, not when the world next writes an entry.
+          if (error?.name === "NotFoundError") journalNotKept(error);
           // Tried again when the world is next idle a moment, or within the
           // ceiling, never at once: a game's world is idle between frames.
           dirty = true;

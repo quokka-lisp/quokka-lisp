@@ -386,6 +386,12 @@ page's thread; and each journal entry is appended to its file, where every
 entry rewrote the whole journal
 ([#221](https://github.com/quokka-lisp/quokka-lisp/issues/221)).
 
+When a stored world's journal cannot be written (the browser's storage is
+full, or another tab deleted the world), the bar says beside the world's
+name since when its work is not kept and why, until the journals are
+written whole again; it was said only in the console
+([#222](https://github.com/quokka-lisp/quokka-lisp/issues/222)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

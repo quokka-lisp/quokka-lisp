@@ -264,7 +264,10 @@ clock), and each transaction a command makes in a journalled store.
 Reloading the tab opens the last snapshot and evaluates those forms again,
 so the listener and every variable a form set are as they were. What a
 command did outside a journalled store since the last snapshot is lost,
-and so is a form still running when the tab closed. A form that is not run
+and so is a form still running when the tab closed. If the journals cannot
+be written (the browser's storage is full, or the world was deleted from
+another tab), the bar says "Not kept since" a time and why, until they are
+written whole again; Download keeps a copy meanwhile (#222). A form that is not run
 again (Stop ended it, or on replay it asked for something it did not ask
 for the first time) comes back marked, and *Run Again* in the listener's
 bar runs the marked forms. A presentation the listener shows can be dragged

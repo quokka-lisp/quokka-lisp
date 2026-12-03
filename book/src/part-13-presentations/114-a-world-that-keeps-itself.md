@@ -281,9 +281,25 @@ joins and sends the whole journal. The checkpoint writes the journals whole
 once, with only what the new snapshot does not hold, in the same queue as
 the appends, and its text is taken when it is queued: so an append queued
 before it lands first and is overwritten, and one queued after it adds
-only its own entry. A write that fails, as on a full disk, is said in the
-console, and the next one writes the files whole from the entries the page
-keeps.
+only its own entry.
+
+A write can fail: the browser's storage is full, or another tab's start page
+deleted the world while this tab had it open. The page first had one promise
+chain for its journal writes and nothing to catch a rejection, so one failed
+write left the chain rejected, every later write was skipped, and every
+checkpoint failed as it waited for the chain; the only sign was a line in the
+console, which a person never sees (#222). Now a failure is caught where it
+happens, every write after it writes the files whole from the entries the
+page keeps, and the bar says what is at stake beside the world's name: "Not
+kept since 14:02: the browser's storage is full. Download keeps a copy." A
+checkpoint that finds the world's files gone says the same at once, since
+the entries already appended went with them. The note stays until a whole
+write succeeds, because until then the work of the session exists only in
+the tab, and Download is the one way left to keep it. Only a whole write
+may take it away: our first version let any write that succeeded hide it,
+and the review found that an append queued before the failure, landing
+after it, added its entry behind the gap and hid the note while the gap was
+still there.
 
 The page also checkpoints when its tab is hidden or closed (`pagehide`, and
 `visibilitychange` to hidden). The browser need not let that write finish,
