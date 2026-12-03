@@ -1583,6 +1583,39 @@ fn output_after_a_stop_stays_with_its_form() {
     );
 }
 
+/// What a form prints redraws no viewer (#235). Its lines reach the page in
+/// thunks posted every `%lines-a-flush` lines, and each was followed by a
+/// redraw of every visible viewer: 2,000 lines drew a viewer beside the
+/// listener a hundred times. Output and values only flush the display now;
+/// the end of the form is what redraws, once.
+#[test]
+fn printing_at_the_listener_redraws_no_viewer() {
+    let (mut q, first) = listener();
+    let program = "(defpackage :drawing (:use :common-lisp :quokka-ui)) (in-package :drawing) \
+         (defvar *draws* 0) \
+         (define-viewer drawn () ()) \
+         (defmethod display-viewer ((v drawn) stream) (incf *draws*) (write-string \"drawn\" stream))";
+    let after = type_in(&mut q, focused(&first), program, "Enter");
+    assert!(after.contains("DISPLAY-VIEWER"), "{after}");
+    let opened = at_listener(&mut q, &after, "(open-viewer 'drawn)");
+    assert!(opened.contains("\"drawn\""), "{opened}");
+    let printed = at_listener(
+        &mut q,
+        &opened,
+        "(let ((before *draws*)) (dotimes (i 2000) (print i)) (list :draws (- *draws* before)))",
+    );
+    let at = printed.find("(:DRAWS ").expect("the count is shown") + "(:DRAWS ".len();
+    let draws: u32 = printed[at..]
+        .split(')')
+        .next()
+        .and_then(|n| n.parse().ok())
+        .expect("a number of draws");
+    assert!(
+        draws <= 1,
+        "printing 2,000 lines drew the viewer {draws} times"
+    );
+}
+
 /// Only the command loop changes the page (#234). A form at the listener
 /// runs in a thread of its own; `(setf record-property)` on a record that
 /// is on the page goes to the command loop and reaches the page, and adding
@@ -2453,6 +2486,27 @@ fn profile_listener_round_trips() {
         at = focused(&after);
     }
     eprintln!("400 round trips: {:?}", start.elapsed());
+    #[cfg(feature = "step-profile")]
+    eprintln!("{}", quokka_vm::vm::profile::report(120));
+}
+
+/// Forms entered at the listener with the Tower of Hanoi open beside it, as
+/// the tutorial's section 8 types them (#235).
+#[test]
+#[ignore]
+fn profile_listener_round_trips_beside_hanoi() {
+    let (mut q, opened) = hanoi();
+    let mut messages = opened;
+    for i in 0..20 {
+        messages = at_listener(&mut q, &messages, &format!("(+ 1 {i})"));
+    }
+    #[cfg(feature = "step-profile")]
+    quokka_vm::vm::profile::reset();
+    let start = std::time::Instant::now();
+    for i in 0..400 {
+        messages = at_listener(&mut q, &messages, &format!("(+ 1 {i})"));
+    }
+    eprintln!("400 round trips beside Hanoi: {:?}", start.elapsed());
     #[cfg(feature = "step-profile")]
     eprintln!("{}", quokka_vm::vm::profile::report(120));
 }

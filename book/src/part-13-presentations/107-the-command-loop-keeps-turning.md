@@ -37,9 +37,10 @@ the owner. Only the command loop, in the main process, makes, changes or
 removes records; another process posts it a function to run:
 
 ```lisp
-(defun post-to-command-loop (thunk)
-  (do () ((let ((old (svref %posted-thunks 0)))
-            (eq old (%compare-and-swap-svref %posted-thunks 0 old (cons thunk old))))))
+(defun post-to-command-loop (thunk &key (redisplay t))
+  (let ((entry (cons thunk redisplay)))
+    (do () ((let ((old (svref %posted-thunks 0)))
+              (eq old (%compare-and-swap-svref %posted-thunks 0 old (cons entry old)))))))
   (%post-event)
   ;; Replay waits on the queue itself (`%replay-listener-form`).
   (%process-wake %posted-thunks)
@@ -47,7 +48,10 @@ removes records; another process posts it a function to run:
 ```
 
 The queue is a list in a one-element vector, changed only by the atomic
-compare-and-swap, so two processes posting at once lose nothing. The last
+compare-and-swap, so two processes posting at once lose nothing. The
+command loop runs what was posted as it runs a command, and afterwards
+draws every visible viewer again, unless every thunk it ran was posted with
+`:redisplay nil`; then it only sends the page what changed. The last
 wake is for the one time the main process waits for posts without waiting
 for events, while a reload replays the listener's forms (chapter 126).
 `call-in-command-loop` posts and parks until the thunk has run, for a caller
@@ -107,6 +111,21 @@ line, for `read-line` or for the debugger's `0]` prompt, it asks the
 command loop to show an editor for the line and parks until Enter in that
 editor wakes it. When it ends, however it ends, it posts what is left: the
 values, the package it leaves behind, and a new prompt.
+
+Only the last of those posts draws the viewers again. At first every
+posted thunk was followed by a redraw of every visible viewer, as a command
+is, and the review after phase 5 measured what that cost (#235): with the
+Tower of Hanoi open beside the listener, a form that printed 2,000 lines
+drew the puzzle 97 times, once for every twenty lines. Writing lines into
+the transcript changes nothing another viewer shows, so the listener posts
+its output and its values with `:redisplay nil`, and the command loop then
+only sends the page what changed. The end of the form is posted as before
+and draws once, which is what a form that changed the puzzle's state
+needs. A form still draws the viewers twice: at Enter, which is a command
+like any key and after which Stop applies, and at its end. With the puzzle
+open, `(+ 1 2)` there and back takes 24 ms natively, against 13 ms with the
+listener alone, and the difference is the cost of drawing an unchanged
+puzzle twice.
 
 The debugger needed one change. In the terminal a background thread waits
 for the console before it opens its session, so that two threads never

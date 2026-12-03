@@ -324,6 +324,12 @@ command loop, and any other change to the page from another process
 signals an error naming `post-to-command-loop`
 ([#234](https://github.com/quokka-lisp/quokka-lisp/issues/234)).
 
+A posted thunk says whether the viewers are drawn again after it
+(`:redisplay`). What a form prints, and its values, only flush the display;
+the end of the form draws once. Printing 2,000 lines drew a viewer beside
+the listener 97 times, and now not at all
+([#235](https://github.com/quokka-lisp/quokka-lisp/issues/235)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

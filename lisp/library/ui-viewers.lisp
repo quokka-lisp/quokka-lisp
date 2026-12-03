@@ -569,17 +569,25 @@
 
 ;;; What was posted and not yet run, newest first, in a cell that only an
 ;;; atomic compare-and-swap changes, so that two processes posting at once
-;;; lose nothing.
+;;; lose nothing. Each entry is the thunk and whether the viewers are drawn
+;;; again after it.
 (defvar %posted-thunks (vector nil))
 
 ;;; Set by the machine's `%post-event` when it found the command loop not
 ;;; waiting; its next `%await-event` then answers `(:posted)` at once.
 (defvar %event-posted nil)
 
-;;; Queue THUNK for the command loop, and wake it.
-(defun post-to-command-loop (thunk)
-  (do () ((let ((old (svref %posted-thunks 0)))
-            (eq old (%compare-and-swap-svref %posted-thunks 0 old (cons thunk old))))))
+;;; Queue THUNK for the command loop, and wake it. After it, as after a
+;;; command, every visible viewer is drawn again, unless REDISPLAY is nil:
+;;; then the display is only flushed. A thunk that only adds to records
+;;; already on the page needs no more, and the listener's output is such a
+;;; thunk every `%lines-a-flush` lines: drawing every viewer after each
+;;; drew one beside the listener a hundred times for 2,000 printed lines
+;;; (#235).
+(defun post-to-command-loop (thunk &key (redisplay t))
+  (let ((entry (cons thunk redisplay)))
+    (do () ((let ((old (svref %posted-thunks 0)))
+              (eq old (%compare-and-swap-svref %posted-thunks 0 old (cons entry old)))))))
   (%post-event)
   ;; Replay waits on the queue itself (`%replay-listener-form`).
   (%process-wake %posted-thunks)
@@ -601,7 +609,8 @@
         (%wait-until (lambda () (svref done 0)) :on done)
         (values-list (svref done 1)))))
 
-;;; Everything posted so far, oldest first, taken off the queue at once.
+;;; Everything posted so far, oldest first, taken off the queue at once:
+;;; each entry a thunk and whether to redraw after it.
 (defun %take-posted ()
   (do () (nil)
     (let ((old (svref %posted-thunks 0)))
@@ -609,12 +618,16 @@
         (return (reverse old))))))
 
 ;;; Run what was posted, each as a command is run, and redisplay once after
-;;; them all; whether there was anything.
+;;; them all if any of them asked for it, else only flush; whether there was
+;;; anything.
 (defun %run-posted ()
-  (let ((thunks (%take-posted)))
-    (when thunks
-      (dolist (thunk thunks) (%run-command thunk))
-      (%after-event)
+  (let ((entries (%take-posted))
+        (redisplay nil))
+    (when entries
+      (dolist (entry entries)
+        (%run-command (car entry))
+        (when (cdr entry) (setq redisplay t)))
+      (if redisplay (%after-event) (flush-display))
       t)))
 
 ;;; The next event from the host, or nil when the host will never have one.

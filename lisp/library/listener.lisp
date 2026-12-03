@@ -568,7 +568,8 @@
                     (post-to-command-loop
                      (lambda ()
                        (let ((*package* package))
-                         (%show-values values-block values))))))))
+                         (%show-values values-block values)))
+                     :redisplay nil)))))
           (abort ()
             :report "Return to the listener."
             (fresh-line stream)
@@ -678,7 +679,7 @@
     (do () ((svref finished 0))
       (%wait-until (lambda () (or (svref finished 0) (svref %posted-thunks 0)))
                    :on %posted-thunks)
-      (dolist (thunk (%take-posted)) (%run-command thunk)))
+      (dolist (entry (%take-posted)) (%run-command (car entry))))
     (join-thread thread :default nil)
     (cond ((eq (car result) :done) nil)
           ((%process-allowance-spent-p (thread-process thread))
@@ -856,8 +857,10 @@
       (let ((text (coerce pending 'simple-string))
             (out (or out (%listener-current-output stream))))
         (%clear-pending stream)
+        ;; Lines added to the transcript: no viewer needs drawing again.
         (post-to-command-loop
-         (lambda () (write-string text (or out (%listener-out stream)))))))))
+         (lambda () (write-string text (or out (%listener-out stream))))
+         :redisplay nil)))))
 
 (defun %clear-pending (stream)
   (setf (fill-pointer (%pending-output stream)) 0

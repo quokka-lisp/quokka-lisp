@@ -300,7 +300,12 @@ the command loop, creates, changes or removes output records and flushes the
 display. Any other process that wants something on the screen *posts* a
 thunk: `(post-to-command-loop thunk)` queues it and wakes the command loop,
 which runs it between events, followed by redisplay, as it runs a command;
-`(call-in-command-loop thunk)` posts and waits for its values. Viewer code
+`(call-in-command-loop thunk)` posts and waits for its values. A thunk
+posted with `:redisplay nil` is followed only by a flush: it adds to records
+already on the page and no viewer needs drawing again. The listener's
+output and values are posted so, and the end of a form redraws, once
+(#235); before, 2,000 printed lines drew a viewer beside the listener 97
+times. Viewer code
 holds no lock. This is the rule of CLIM's event queue and of most toolkits
 (Swing's `invokeLater` and `invokeAndWait`). We rejected one lock around
 every record operation and every flush, which every operation would pay
