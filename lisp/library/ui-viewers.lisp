@@ -471,30 +471,49 @@
                    (values '%invalid end)
                    (%read-event-list text end count (cons item items))))))))
 
-;;; A string after its opening quote: copied as it lies if it has no
-;;; backslash, which a page's strings nearly never have.
+;;; A string after its opening quote, and where it ends.
 (defun %read-event-string (text at count)
-  (let ((close (%position-of-char #\" text at count)))
-    (cond ((null close) (values '%invalid count))
-          ((not (%position-of-char #\\ text at close))
-           (values (%copy-range text at close nil) (+ close 1)))
-          (t (%read-escaped-string text at count (make-string-output-stream))))))
+  (%read-event-runs text at count nil nil 0))
 
-(defun %read-escaped-string (text at count out)
-  (if (>= at count)
-      (values '%invalid at)
-      (let ((c (char text at)))
-        (cond ((eq c #\") (values (get-output-stream-string out) (+ at 1)))
-              ((and (eq c #\\) (< (+ at 1) count))
-               (write-char (char text (+ at 1)) out)
-               (%read-escaped-string text (+ at 2) count out))
-              (t (write-char c out)
-                 (%read-escaped-string text (+ at 1) count out))))))
+;;; The string is the runs of TEXT between its escapes, each escaped
+;;; character a run of one, found and copied by the string primitives a
+;;; chunk at a time (#236). An editor's whole text comes in every `:edit`,
+;;; and read a character at a time it cost 120 steps a character, 260 with
+;;; a documentation string in it. RUNS are the ranges found so far, newest
+;;; first, and LENGTH their total; QUOTE is the next `"` from AT, kept while
+;;; it is still ahead, so a run of escapes does not search for it again.
+(defun %read-event-runs (text at count quote runs length)
+  (let ((quote (if (and quote (>= quote at)) quote (%position-of-char #\" text at count))))
+    (if (null quote)
+        (values '%invalid count)
+        (let ((escape (%position-of-char #\\ text at quote)))
+          (if (null escape)
+              (values (%join-runs text (cons (cons at quote) runs) (+ length (- quote at)))
+                      (+ quote 1))
+              ;; The escaped character is before QUOTE, or is it.
+              (%read-event-runs text (+ escape 2) count quote
+                                (cons (cons (+ escape 1) (+ escape 2)) (cons (cons at escape) runs))
+                                (+ length (- escape at) 1)))))))
+
+;;; One string of LENGTH characters, the RUNS of TEXT, newest first, so it
+;;; is filled from its end.
+(defun %join-runs (text runs length)
+  (%copy-runs text runs (%make-string length #\Space) length))
+
+(defun %copy-runs (text runs string end)
+  (if (null runs)
+      string
+      (let* ((run (car runs))
+             (start (- end (- (cdr run) (car run)))))
+        (%copy-chars text (car run) (cdr run) string start)
+        (%copy-runs text (cdr runs) string start))))
 
 ;;; The characters of TEXT from START to END as a new string, in upper case
-;;; if UPCASE.
+;;; if UPCASE, which only a short token asks for.
 (defun %copy-range (text start end upcase)
-  (%copy-event-chars (%make-string (- end start) #\Space) text start end 0 upcase))
+  (if upcase
+      (%copy-event-chars (%make-string (- end start) #\Space) text start end 0 upcase)
+      (%copy-chars text start end (%make-string (- end start) #\Space) 0)))
 
 (defun %copy-event-chars (copy text i end j upcase)
   (if (>= i end)

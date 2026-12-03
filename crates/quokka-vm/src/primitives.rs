@@ -16,7 +16,9 @@
 //! their arguments. The ones that are not are bounded another way, each
 //! saying how where it is defined: a size is checked against the heap before
 //! anything is allocated (`size`); a walk along a list stops on a cycle
-//! (`Mutation::list_elements`); a hash looks at a fixed number of elements.
+//! (`Mutation::list_elements`); a hash looks at a fixed number of elements;
+//! a walk along a string does a fixed chunk and answers where it stopped,
+//! and Lisp calls it again from there (`STRING_CHUNK`, #236).
 //! A few are still linear in one step — `%assemble`, a stale table's rehash —
 //! and say so. A new primitive whose cost grows with its argument needs one
 //! of these answers before it is added.
@@ -242,6 +244,8 @@ pub enum Prim {
     JournalEntries = 182,
     ProcessAllowSteps = 183,
     ProcessAllowanceSpentP = 184,
+    StringFindChars = 185,
+    StringCopyChars = 186,
 }
 
 impl Prim {
@@ -886,6 +890,16 @@ const TABLE: &[(Prim, &str, Arity)] = &[
         Prim::ProcessAllowanceSpentP,
         "%PROCESS-ALLOWANCE-SPENT-P",
         Arity::Exactly(1),
+    ),
+    (
+        Prim::StringFindChars,
+        "%STRING-FIND-CHARS",
+        Arity::Exactly(4),
+    ),
+    (
+        Prim::StringCopyChars,
+        "%STRING-COPY-CHARS",
+        Arity::Exactly(5),
     ),
 ];
 
@@ -1549,6 +1563,8 @@ pub fn call_slice<'h>(
             Ok(crate::ratio::make(mc, args[0], args[1]))
         }
         Prim::StringMismatch => Ok(string_mismatch(mc, args)),
+        Prim::StringFindChars => Ok(string_find_chars(mc, args)),
+        Prim::StringCopyChars => Ok(string_copy_chars(mc, args)),
         // The two kinds of instance CLOS is built on (#124): see
         // `crate::instance` for why they are Rust. Every one is O(1).
         Prim::AllocateStandardInstance => Ok(crate::instance::make_standard(mc, args[0], args[1])),
@@ -2188,6 +2204,90 @@ fn to_vec<'h>(mc: &Mutation<'h>, list: Value<'h>) -> Vec<Value<'h>> {
 #[cfg(test)]
 #[path = "unit/primitives.rs"]
 mod tests;
+
+/// How many characters `%string-find-chars` and `%string-copy-chars` look
+/// at in one call (#236). Each is linear in the range it is given, so each
+/// stops after this many and answers where it stopped, and the library
+/// calls it again from there: a call is a few microseconds however long the
+/// string, and a slice can end between two (rule 9). A person's text in an
+/// editor is the long string they were written for, sent whole with every
+/// keystroke; read a character at a time in Lisp, a thousand characters
+/// cost 120,000 steps.
+const STRING_CHUNK: usize = 4096;
+
+/// At most this many characters to look for at once, so that a call's cost
+/// stays bounded by the set as well as by [`STRING_CHUNK`].
+const STRING_SET_LIMIT: usize = 64;
+
+/// `(%string-find-chars chars string start end)` (#236): the index of the
+/// first character from START, before END, that is CHARS (a character) or
+/// one of CHARS (a simple string of at most [`STRING_SET_LIMIT`]); or, if
+/// none is in the first [`STRING_CHUNK`] characters, where it stopped looking,
+/// which is END when the range is done. So the answer is a hit exactly when
+/// it is below END and the character there is one of CHARS, which the
+/// library checks. Nil for anything but a simple STRING and a range inside
+/// it, which the library's own walk handles.
+fn string_find_chars<'h>(mc: &Mutation<'h>, args: &[Value<'h>]) -> Value<'h> {
+    let simple = |v: Value<'h>| v.is_object() && mc.header(v).object_type.is_string();
+    let index = |v: Value<'h>| v.as_fixnum().and_then(|n| usize::try_from(n).ok());
+    let (chars, string) = (args[0], args[1]);
+    let (Some(start), Some(end)) = (index(args[2]), index(args[3])) else {
+        return Value::NIL;
+    };
+    if !simple(string) || start > end || end > mc.string_length(string) {
+        return Value::NIL;
+    }
+    let set: Vec<char> = if let Some(c) = chars.as_character() {
+        vec![c]
+    } else if simple(chars) && mc.string_length(chars) <= STRING_SET_LIMIT {
+        (0..mc.string_length(chars))
+            .map(|i| mc.string_char(chars, i))
+            .collect()
+    } else {
+        return Value::NIL;
+    };
+    let stop = end.min(start + STRING_CHUNK);
+    let found = (start..stop)
+        .find(|&i| set.contains(&mc.string_char(string, i)))
+        .unwrap_or(stop);
+    Value::fixnum(found as i64).unwrap_or(Value::NIL)
+}
+
+/// `(%string-copy-chars from start end to at)` (#236): copy the characters
+/// of FROM from START towards END into TO from AT, at most [`STRING_CHUNK`]
+/// of them, and answer where in FROM it stopped, which is END when the
+/// range is done. TO must be a string that can be written, `make-string`'s
+/// kind, with room for the whole range, and not FROM itself, whose ranges
+/// could overlap. Nil for anything else, which the library's own walk
+/// handles. A string holds character codes, not references, so no store
+/// barrier is needed, as `%set-aref` needs none for a string.
+fn string_copy_chars<'h>(mc: &mut Mutation<'h>, args: &[Value<'h>]) -> Value<'h> {
+    let simple =
+        |mc: &Mutation<'h>, v: Value<'h>| v.is_object() && mc.header(v).object_type.is_string();
+    let index = |v: Value<'h>| v.as_fixnum().and_then(|n| usize::try_from(n).ok());
+    let (from, to) = (args[0], args[3]);
+    let (Some(start), Some(end), Some(at)) = (index(args[1]), index(args[2]), index(args[4]))
+    else {
+        return Value::NIL;
+    };
+    // Checked in this order, so each test may rely on the ones before it.
+    let fits = simple(mc, from)
+        && to.is_object()
+        && mc.header(to).object_type == ObjectType::String
+        && from != to
+        && start <= end
+        && end <= mc.string_length(from)
+        && matches!(at.checked_add(end - start), Some(last) if last <= mc.string_length(to));
+    if !fits {
+        return Value::NIL;
+    }
+    let stop = end.min(start + STRING_CHUNK);
+    for i in start..stop {
+        let c = mc.string_char(from, i);
+        mc.set_raw_slot(to, at + (i - start), c as u64);
+    }
+    Value::fixnum(stop as i64).unwrap_or(Value::NIL)
+}
 
 /// `(%string-mismatch a b start1 end1 start2 end2 fold)` (#82): where the two
 /// ranges of simple strings A and B first differ, and how — `4i` if they are

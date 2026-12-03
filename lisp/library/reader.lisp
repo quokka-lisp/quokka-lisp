@@ -749,10 +749,20 @@
   (let ((copy (make-string (- end start))))
     (%copy-chars string start end copy 0)))
 
+;;; Copy FROM's characters from START to END into TO from AT; answer TO.
+;;; The primitive copies a chunk a call and says where it stopped (#236);
+;;; the walk is for strings it does not take, one with a fill pointer, or
+;;; a literal as TO, which `setf` of `aref` refuses with the right error.
 (defun %copy-chars (from start end to at)
+  (let ((stop (%string-copy-chars from start end to at)))
+    (cond ((null stop) (%copy-chars-walk from start end to at))
+          ((eq stop end) to)
+          (t (%copy-chars from stop end to (+ at (- stop start)))))))
+
+(defun %copy-chars-walk (from start end to at)
   (if (< start end)
       (progn (setf (aref to at) (aref from start))
-             (%copy-chars from (+ start 1) end to (+ at 1)))
+             (%copy-chars-walk from (+ start 1) end to (+ at 1)))
       to))
 
 ;;; A number, or a symbol found or made through the package system.
@@ -886,10 +896,19 @@
   (let ((end (length text)))
     (%position-of-char #\/ text 0 end)))
 
+;;; The primitive looks a chunk at a time and answers where it found CHAR
+;;; or stopped looking (#236); the walk is for a string it does not take.
 (defun %position-of-char (char text at end)
+  (let ((stop (%string-find-chars char text at end)))
+    (cond ((null stop) (%position-of-char-walk char text at end))
+          ((eq stop end) nil)
+          ((eq (aref text stop) char) stop)
+          (t (%position-of-char char text stop end)))))
+
+(defun %position-of-char-walk (char text at end)
   (cond ((eq at end) nil)
         ((eq (aref text at) char) at)
-        (t (%position-of-char char text (+ at 1) end))))
+        (t (%position-of-char-walk char text (+ at 1) end))))
 
 ;;; A float (step M, #17). The token's syntax was checked above; Rust turns
 ;;; the digits into the nearest double (decision 5), once they are in its

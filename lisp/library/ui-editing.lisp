@@ -128,22 +128,35 @@
 ;;; The current readtable decides, through `%char-syntax`, as the reader's
 ;;; own loop does.
 
-;;; The tokens of TEXT, each `(start . end)`, in order.
-(defun %editor-tokens (text)
-  (let ((n (length text)) (spans nil) (i 0))
-    (do () ((>= i n) (nreverse spans))
-      (let* ((char (char text i))
-             (syntax (%char-syntax char)))
-        (cond ((eq syntax :whitespace) (setq i (+ i 1)))
-              ((eq syntax :terminating)
-               (let ((function (get-macro-character char)))
+;;; The tokens of TEXT, each `(start . end)`, in order, up to the first that
+;;; starts after UPTO: help while you type asks about the token at the
+;;; caret, and what follows it cannot change where that token is (#236).
+;;; Where a token or a string goes on, the string primitive jumps to the
+;;; next character that could end it (`%token-stops`).
+(defun %editor-tokens (text upto)
+  (let* ((n (length text)) (spans nil) (i 0)
+         (tables (%editor-scan-tables))
+         (stops (car tables)) (classes (cdr tables)) (readtable *readtable*))
+    (do () ((if (< i n) (> i upto) t) (nreverse spans))
+      (let* ((char (aref text i))
+             (code (char-code char))
+             (entry (if (< code 128)
+                        (aref classes code)
+                        (%editor-char-class readtable char)))
+             (kind (cond ((eq entry :whitespace) :whitespace)
+                         ((eq entry :token) :token)
+                         ((null (cdr entry)) :terminating)
+                         ((and (eq (car entry) #'%read-dispatch) (< (+ i 1) n)) :dispatch)
+                         (t :token))))
+        (cond ((eq kind :whitespace) (setq i (+ i 1)))
+              ((eq kind :terminating)
+               (let ((function (car entry)))
                  (setq i (cond ((eq function #'%read-string)
-                                (%editor-string-end text (+ i 1) n char))
+                                (%editor-string-end text (+ i 1) n char stops))
                                ((eq function #'%read-comment) (%editor-line-end text i n))
                                (t (+ i 1))))))
-              ((and (eq syntax :non-terminating) (< (+ i 1) n)
-                    (eq (get-macro-character char) #'%read-dispatch))
-               (let* ((sub (char text (+ i 1)))
+              ((eq kind :dispatch)
+               (let* ((sub (aref text (+ i 1)))
                       (function (get-dispatch-macro-character char sub)))
                  (setq i (cond ((eq function #'%read-block-comment)
                                 (%editor-block-end text (+ i 2) n char sub 1))
@@ -151,59 +164,120 @@
                                ;; character's, whatever it is, and a name
                                ;; such as `Space` may follow it.
                                ((eq function #'%read-sharp-backslash)
-                                (%editor-token-end text (min n (+ i 3)) n))
+                                (%editor-token-end text (min n (+ i 3)) n stops))
                                (t (+ i 2))))))
-              (t (let ((end (%editor-token-end text i n)))
+              (t (let ((end (%editor-token-end text i n stops)))
                    (push (cons i end) spans)
                    (setq i (if (> end i) end (+ i 1))))))))))
 
-(defun %editor-token-end (text i n)
-  (if (>= i n)
-      n
-      (let ((syntax (%char-syntax (char text i))))
-        (cond ((eq syntax :single-escape) (%editor-token-end text (+ i 2) n))
-              ((eq syntax :multiple-escape)
-               (%editor-token-end text (%editor-bar-end text (+ i 1) n) n))
-              ((or (eq syntax :whitespace) (eq syntax :terminating)) i)
-              (t (%editor-token-end text (+ i 1) n))))))
+;;; Two tables the tokens are found with, worked out from the current
+;;; readtable and kept until it changes, as `editor-syntax` is: in the car,
+;;; the characters a token or a string may end at (`%find-token-stops`), and
+;;; in the cdr what each of the 128 ASCII characters is to the tokenizer
+;;; (`%editor-char-class`), so that a character costs one `aref` and not a
+;;; look in the readtable's hash tables. A table indexed by the character's
+;;; code is how most lexers classify characters; ours stops at ASCII, and a
+;;; character beyond it is asked each time.
+(defvar %editor-scan-kept nil)
+
+(defun %editor-scan-tables ()
+  (let ((readtable *readtable*)
+        (kept %editor-scan-kept))
+    (if (and (eq (first kept) readtable) (eq (second kept) %readtable-changes))
+        (third kept)
+        (let* ((changes %readtable-changes)
+               (classes (make-array 128))
+               (tables (cons (%find-token-stops readtable) classes)))
+          (dotimes (code 128)
+            (setf (svref classes code) (%editor-char-class readtable (code-char code))))
+          (setq %editor-scan-kept (list readtable changes tables))
+          tables))))
+
+;;; A macro character's entry in READTABLE, its function and whether it is
+;;; non-terminating; or `:whitespace`; or `:token` for anything a token may
+;;; start with.
+(defun %editor-char-class (readtable char)
+  (let ((entry (gethash char (%readtable-macros readtable))))
+    (cond (entry entry)
+          ((eq (%table-syntax readtable char) :whitespace) :whitespace)
+          (t :token))))
+
+;;; Every character that may end a token or a string, or escape in one, as
+;;; a string for `%string-find-chars`; or nil when there are too many for
+;;; it, and each character is asked. A character in it is still asked its
+;;; syntax, so it may hold more than it must, and it does: the standard
+;;; whitespace and escapes, and every character the readtable has a macro
+;;; or a syntax type for, whatever they are now. It must never hold fewer.
+
+;;; Page is `(code-char 12)`: the Rust printer, which the system's source
+;;; is checked against, has no name for it.
+(defun %find-token-stops (readtable)
+  (let ((chars (list #\Space #\Newline #\Tab #\Return (code-char 12) #\\ #\|)))
+    (flet ((note (char value)
+             (declare (ignore value))
+             (unless (member char chars) (push char chars))))
+      (maphash #'note (%readtable-macros readtable))
+      (when (%readtable-syntax readtable)
+        (maphash #'note (%readtable-syntax readtable))))
+    ;; `%string-find-chars` takes at most 64.
+    (if (> (length chars) 64)
+        nil
+        (coerce chars 'simple-string))))
+
+;;; Where a token from I ends: STOPS, when there are, take it to the next
+;;; character that may end it, a chunk at a time; a character the
+;;; primitive stopped at for the chunk's end is a constituent, and the walk
+;;; goes on after it.
+(defun %editor-token-end (text i n stops)
+  (let ((i (if (and stops (< i n)) (or (%string-find-chars stops text i n) i) i)))
+    (if (< i n)
+        (let ((syntax (%char-syntax (aref text i))))
+          (cond ((eq syntax :single-escape) (%editor-token-end text (+ i 2) n stops))
+                ((eq syntax :multiple-escape)
+                 (%editor-token-end text (%editor-bar-end text (+ i 1) n) n stops))
+                ((or (eq syntax :whitespace) (eq syntax :terminating)) i)
+                (t (%editor-token-end text (+ i 1) n stops))))
+        n)))
 
 ;;; After the bar that ends a run of escaped characters.
 (defun %editor-bar-end (text i n)
-  (if (>= i n)
+  (if (not (< i n))
       n
-      (let ((syntax (%char-syntax (char text i))))
+      (let ((syntax (%char-syntax (aref text i))))
         (cond ((eq syntax :multiple-escape) (+ i 1))
               ((eq syntax :single-escape) (%editor-bar-end text (+ i 2) n))
               (t (%editor-bar-end text (+ i 1) n))))))
 
-;;; After the quote that ends a string.
-(defun %editor-string-end (text i n quote)
-  (cond ((>= i n) n)
-        ((eq (char text i) quote) (+ i 1))
-        ((eq (%char-syntax (char text i)) :single-escape) (%editor-string-end text (+ i 2) n quote))
-        (t (%editor-string-end text (+ i 1) n quote))))
+;;; After the quote that ends a string. QUOTE is a macro character, so it is
+;;; one of STOPS, and so is every escape.
+(defun %editor-string-end (text i n quote stops)
+  (let ((i (if (and stops (< i n)) (or (%string-find-chars stops text i n) i) i)))
+    (cond ((not (< i n)) n)
+          ((eq (aref text i) quote) (+ i 1))
+          ((eq (%char-syntax (aref text i)) :single-escape)
+           (%editor-string-end text (+ i 2) n quote stops))
+          (t (%editor-string-end text (+ i 1) n quote stops)))))
 
 (defun %editor-line-end (text i n)
-  (cond ((>= i n) n)
-        ((eq (char text i) #\Newline) i)
-        (t (%editor-line-end text (+ i 1) n))))
+  (or (%position-of-char #\Newline text i n) n))
 
 ;;; After the `|#` that closes a block comment opened DEPTH deep: they nest.
 (defun %editor-block-end (text i n open sub depth)
-  (cond ((>= (+ i 1) n) n)
-        ((and (eq (char text i) sub) (eq (char text (+ i 1)) open))
+  (cond ((not (< (+ i 1) n)) n)
+        ((and (eq (aref text i) sub) (eq (aref text (+ i 1)) open))
          (if (eq depth 1)
              (+ i 2)
              (%editor-block-end text (+ i 2) n open sub (- depth 1))))
-        ((and (eq (char text i) open) (eq (char text (+ i 1)) sub))
+        ((and (eq (aref text i) open) (eq (aref text (+ i 1)) sub))
          (%editor-block-end text (+ i 2) n open sub (+ depth 1)))
         (t (%editor-block-end text (+ i 1) n open sub depth))))
 
 ;;; The token PLACE is in or just after, or nil.
 (defun %editor-token-at (text place)
-  (dolist (span (%editor-tokens text) nil)
-    (when (and (<= (car span) place) (<= place (cdr span))) (return span))
-    (when (> (car span) place) (return nil))))
+  (dolist (span (%editor-tokens text place) nil)
+    (if (> (car span) place)
+        (return nil)
+        (unless (> place (cdr span)) (return span)))))
 
 ;;; The symbol a token names, as two values, the symbol and whether there is
 ;;; one. It is found, never made: asking about a name must not intern it,

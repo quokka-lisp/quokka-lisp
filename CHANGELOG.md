@@ -330,6 +330,12 @@ the end of the form draws once. Printing 2,000 lines drew a viewer beside
 the listener 97 times, and now not at all
 ([#235](https://github.com/quokka-lisp/quokka-lisp/issues/235)).
 
+Typing in a long text costs a few steps a character where it cost 120 to
+260: two primitives find and copy characters in a string, at most 4,096 a
+call, and the event reader copies the runs between escapes. Tab finds the
+token at the caret from a table of the ASCII characters and stops there
+([#236](https://github.com/quokka-lisp/quokka-lisp/issues/236)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

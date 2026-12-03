@@ -218,7 +218,9 @@ fn the_table_order_is_pinned() {
             "%JOURNAL",
             "%JOURNAL-ENTRIES",
             "%PROCESS-ALLOW-STEPS",
-            "%PROCESS-ALLOWANCE-SPENT-P"
+            "%PROCESS-ALLOWANCE-SPENT-P",
+            "%STRING-FIND-CHARS",
+            "%STRING-COPY-CHARS"
         ]
     );
 }

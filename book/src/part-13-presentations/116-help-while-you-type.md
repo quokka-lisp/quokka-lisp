@@ -82,10 +82,12 @@ Tab with the caret at the end of a name asks the world for the names that
 could complete it. The world first has to find the name, and the text
 around it is Lisp, not words: `"car"` is a string, `; car` a comment and
 `#\c` a character, and none of them holds a name. So `%editor-tokens`
-walks the text with the reader's own question about each character,
-`%char-syntax`, skipping strings, comments and characters as the reader
-does, and collects the *tokens*, the runs of characters the reader would
-turn into a symbol or a number (chapter 38).
+walks the text up to the caret, asking of each character what the current
+readtable makes of it, skipping strings, comments and characters as the
+reader does, and collects the *tokens*, the runs of characters the reader
+would turn into a symbol or a number (chapter 38). At first it asked the
+readtable about every character of the whole text, at 230 steps a
+character; chapter 111 tells how it came down to about 65.
 
 Finding the symbol a token names needs care too. The obvious way is to call
 `read-from-string`, but reading a name *interns* it: it makes the symbol

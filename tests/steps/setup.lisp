@@ -96,3 +96,20 @@
       (quokka-ui:command-button stream 'bench-row)
       (terpri stream))))
 (defvar *updating-rows* (make-instance 'updating-rows :buttons t))
+
+;;; What the page sends as a person types (#236): an `:edit` carries the
+;;; editor's whole text, here a thousand characters of definitions, and in
+;;; the second a documentation string in each, whose escaped quotes take
+;;; the event reader off its plain path. Tab asks for the token at the
+;;; caret, at the end of the text.
+(defun bench-text (line length)
+  (let ((text ""))
+    (do () ((>= (length text) length) (subseq text 0 length))
+      (setq text (concatenate 'string text line (string #\Newline))))))
+(defun bench-edit (text)
+  (format nil "(:edit :target 1 :text ~S :start ~D :end ~D)" text (length text) (length text)))
+(defvar *edit-text*
+  (bench-text "(defun next-state (state) (list (car state) (cdr state)))" 1000))
+(defvar *edit-1000* (bench-edit *edit-text*))
+(defvar *edit-escaped-1000*
+  (bench-edit (bench-text "(defun next-state (state) \"Answer the \\\"next\\\" state.\" state)" 1000)))

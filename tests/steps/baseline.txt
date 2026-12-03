@@ -42,9 +42,9 @@ record-accessor 27
 draw-rectangle 3437
 redisplay-picture 102795
 redisplay-frame 5728
-redisplay-100-rows 3283985
-redisplay-100-button-rows 4845396
-redisplay-100-updating-rows 582989
+redisplay-100-rows 3283967
+redisplay-100-button-rows 4845378
+redisplay-100-updating-rows 582971
 ash-right 119
 ash-left 101
 logand 90
@@ -55,3 +55,6 @@ floor 93
 random 277
 get-internal-real-time 88
 get-universal-time 94
+parse-edit-1000 14908
+parse-edit-escaped-1000 39228
+token-at-end-1000 65916

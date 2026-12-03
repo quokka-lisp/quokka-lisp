@@ -72,6 +72,76 @@ lists. Each now has a small reader or writer of its own. A frame worked
 out its commands on every event; the list is now kept per class until a
 command is defined.
 
+## Typing in a long text
+
+The page sends an editor's whole text with every key pressed, in an
+`:edit` event, and the small event reader read a string in it a character
+at a time. `%position-of-char` looked for the closing quote with one call
+of a Lisp function a character, the copy wrote one character a call, and a
+string with a backslash in it, which every documentation string has, went
+to a slower loop that wrote each character to a string stream. The review
+after phase 5 measured it (#236): a thousand characters cost 118,835
+steps, and 260,744 with a documentation string in each definition, about 11
+and 24 milliseconds in the browser for every key. The Hanoi tutorial's
+longest form is 600 characters, and a field of phase 6 or a definition in
+the editor of phase 8 can be far longer.
+
+Looking for a character and copying characters is what a loop of machine
+instructions does well, so the fix is a primitive, and rule 9 is in the
+way: nothing interrupts a primitive, so one that copies a string of any
+length is a step of any length. `%string-mismatch` lives with that and
+says so. The two new primitives answer it another way. Each looks at or
+copies at most 4,096 characters and answers where it stopped, and Lisp
+calls it again from there:
+
+```lisp
+(defun %position-of-char (char text at end)
+  (let ((stop (%string-find-chars char text at end)))
+    (cond ((null stop) (%position-of-char-walk char text at end))
+          ((eq stop end) nil)
+          ((eq (aref text stop) char) stop)
+          (t (%position-of-char char text stop end)))))
+```
+
+The answer is a hit when it is below the end and the character there is
+the one asked for; otherwise it is where the chunk ended, and the search
+goes on from it. A call takes a few microseconds, a slice can end between
+two calls, and the Lisp pays one call for 4,096 characters where it paid
+one for each. The walk in Lisp stays for a string the primitive does not
+take, such as one with a fill pointer. `%string-copy-chars` is the same for
+copying. The event reader now finds the next quote and the next backslash
+with them and copies the runs between the escapes, so a documentation
+string costs a few calls more than plain text. A thousand plain characters
+are 14,908 steps, eight times fewer, and with documentation strings 39,228.
+
+Tab and Alt-. look for the name at the caret (chapter 116), and the walk
+that finds it asked the readtable about every character, two lookups in
+its hash tables each, at 230 steps a character. Now it stops at the caret,
+since nothing after the caret changes where the name under it begins. It
+jumps through the inside of a name or a string to the next character that
+could end it, with the same primitive. And it learns what each of the 128
+ASCII characters is from a table indexed by the character's code, made
+from the readtable and kept until the readtable changes, which is how most
+lexers classify characters. Tab at the end of a thousand characters went
+from 230,726 steps to 65,916. The profiler (below) found the last third of
+that: `>=`, `<=`, `svref` and `not` are functions of the library, each a
+call, where `<`, `>` and `aref` are instructions of the machine.
+
+The issue proposed reading only from the start of the top-level form the
+caret is in. Finding that start is the difficulty: whether a parenthesis
+opens a form depends on everything before it, since a string or a block
+comment can begin anywhere, so a start that is always right costs the same
+walk from the beginning. Emacs settles for a convention, that an opening
+parenthesis in the first column starts a definition, which is wrong inside
+a documentation string that has one. We kept the walk and made it cheap.
+
+An `:edit` still carries the whole text, so a key still costs something in
+proportion to it, now about fifteen steps a character, and Enter in an
+unfinished form still reads all of it to see whether the form is complete.
+Sending what changed as a range, from the page to the world as the world
+already does to the page with `replace-editor-text`, is what makes a key
+cost the same in any text.
+
 ## A step that cost too much
 
 The profiler's answer was about the machine. Three things stood out.
@@ -158,6 +228,12 @@ dispatch, the event reader and message writer, and the fixes above. Calls
 that take the long way through dispatch, a function with two dispatched
 arguments or one called with many classes, cost 13 to 18 more steps than
 before, which we accepted.
+
+The typing work after phase 6 added two primitives, `%string-find-chars`
+and `%string-copy-chars`, and their answer to rule 9 is now one of those
+the primitive table lists: a walk along a string does a fixed chunk and
+says where it stopped. The tokenizer's tables are a few dozen lines of
+Lisp.
 
 The page now spends about 17 ms of the world's time on a key at the puzzle,
 four times the target, and about 14 ms on a form at the listener, half its

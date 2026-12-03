@@ -427,7 +427,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3343 :REPLACED 2370)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3351 :REPLACED 2377)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -4082,5 +4082,50 @@ fn files_on_the_image_host() {
     assert_eq!(
         lines[13], "=> \"#<QUOKKA::IMAGE-FILE-INPUT-STREAM \\\"kept.txt\\\">\"",
         "{lines:#?}"
+    );
+}
+
+/// What the page sends as a person types is read whole, however long and
+/// however escaped (#236): the event reader copies runs of a string between
+/// its escapes with a primitive that does a bounded chunk a call, so texts
+/// longer than a chunk, escapes on either side of a chunk's end, and a text
+/// of nothing but escapes are the cases. Tab's token is found as the reader
+/// would see it in a long text: none in a string, a comment or a character,
+/// and a name with bars whole.
+#[test]
+fn a_long_text_is_read_whole_and_its_tokens_found() {
+    let out = run_compiled(
+        r##"(defun long-text (line n)
+             (with-output-to-string (s)
+               (loop for written from 0 by (+ (length line) 1) while (< written n)
+                     do (write-line line s))))
+           (defun reads-back-p (text)
+             (let ((event (quokka::%parse-event
+                           (format nil "(:edit :target 1 :text ~S :start 0 :end 0)" text))))
+               (and event (string= text (quokka::event-text event)))))
+           (reads-back-p (long-text "(defun f (x) x)" 5000))
+           (reads-back-p (long-text "(defun f (x) \"a \\\"q\\\" λ \\\\ b\" x)" 5000))
+           (list (reads-back-p "") (reads-back-p "\"") (reads-back-p "\\")
+                 (quokka::%parse-event "(:edit :target 1 :text \"abc\\\")"))
+           (reads-back-p (make-string 3000 :initial-element #\\))
+           (reads-back-p (concatenate 'string (make-string 4095 :initial-element #\a) "\""
+                                      (make-string 1000 :initial-element #\b) "\\"))
+           (defvar *text* (concatenate 'string
+                                       (long-text "(defun f (x) \"str car\" #\\( |a b| ; car" 5000)
+                                       "(mapc"))
+           (defun token-at (string offset)
+             (quokka::%editor-token-at *text* (+ (search string *text* :from-end t) offset)))
+           (equal (quokka::%editor-token-at *text* (length *text*))
+                  (cons (- (length *text*) 4) (length *text*)))
+           (token-at "str car" 5)
+           (token-at "; car" 3)
+           (let ((p (search "|a b|" *text* :from-end t))) (equal (token-at "|a b|" 1) (cons p (+ p 5))))
+           (token-at "#\\(" 2)
+           (let ((p (search "defun" *text* :from-end t))) (equal (token-at "defun" 2) (cons p (+ p 5))))"##,
+    );
+    assert_eq!(
+        out,
+        "=> LONG-TEXT\n=> READS-BACK-P\n=> T\n=> T\n=> (T T T NIL)\n=> T\n=> T\n\
+         => *TEXT*\n=> TOKEN-AT\n=> T\n=> NIL\n=> NIL\n=> T\n=> NIL\n=> T\n"
     );
 }
