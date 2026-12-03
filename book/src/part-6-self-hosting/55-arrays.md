@@ -172,6 +172,27 @@ panic, and a panic ends the whole machine. Now the element's place in the
 simple array is checked against that array's real length, and the program
 gets an error it can handle, as SBCL signals one.
 
+A displacement can also disagree with its target about what an element is.
+Since a displaced array reads and writes its target's storage, its element
+type is the target's, and `array-element-type` answers it by following the
+chain. For two phases `make-array` let a program ask for something else:
+`(make-array 3 :element-type 'double-float :displaced-to octets)` succeeded
+and was an array of octets, an array of type `t` displaced to a vector of
+octets said its type was octets, `:initial-element` with `:displaced-to` was
+accepted and ignored, and `(adjust-array octets 5 :element-type t)` handed
+back a general vector. Every store was still checked against the real
+storage, so nothing was corrupted, but each call answered something other
+than what it was asked. The review after phase 5 (#211) found these, and
+SBCL refuses all four, with `simple-error`s whose messages we copied.
+`make-array` now compares the upgraded element type it is asked for with
+the target's (`%check-displacement`), so `(integer 0 200)` onto octets is
+allowed, since both upgrade to `(unsigned-byte 8)`, and `double-float` is
+not. It also refuses initial contents with a displacement, and
+`adjust-array` keeps an array's element type and checks a new target
+against it. CLHS calls these cases undefined, so they are tested in Rust
+(`a_displaced_array_has_its_targets_element_type`) and not in
+`tests/lisp/arrays.lisp`, which holds what the standard defines.
+
 The runner's own comparison needed the same lesson as `equal`. ansi-test's
 `equalp-with-case` compares arrays of any rank by their dimensions and their
 elements; ours compared only vectors, so a bit operation on a 2-by-2 array

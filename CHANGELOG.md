@@ -273,6 +273,12 @@ SBCL's `loop` makes. `type-of` of 0 and 1 is `bit`, as in SBCL. An untyped
 loop costs what it did
 ([#261](https://github.com/quokka-lisp/quokka-lisp/issues/261)).
 
+A displaced array must ask for its target's element type, compared after
+upgrading, and may not be given initial contents; `adjust-array` keeps an
+array's element type. Each is a `simple-error` with SBCL's message, where
+the array used to take the target's type silently
+([#262](https://github.com/quokka-lisp/quokka-lisp/issues/262)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

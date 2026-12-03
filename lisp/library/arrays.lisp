@@ -203,6 +203,23 @@
   (%make-array-header (if string (%make-string size #\Space) (%make-vector size nil))
                       0 0 (list size) nil t))
 
+;;; A displaced array reads and writes its target's storage, so the two
+;;; must agree on what an element is. Storage was safe without this, since
+;;; every store is checked against the real data vector, but the array said
+;;; it had the target's element type whatever it asked for, and initial
+;;; contents would have overwritten the target. SBCL refuses both, with
+;;; these messages, comparing upgraded element types: `(integer 0 200)`
+;;; onto octets is allowed (#262).
+(defun %check-displacement (element-type displaced-to initial-element-p initial-contents-p)
+  (if initial-element-p
+      (error ":INITIAL-ELEMENT may not be specified with the :DISPLACED-TO option"))
+  (if initial-contents-p
+      (error ":INITIAL-CONTENTS may not be specified with the :DISPLACED-TO option"))
+  (let ((ours (upgraded-array-element-type element-type))
+        (theirs (array-element-type displaced-to)))
+    (if (not (equal ours theirs))
+        (error "Can't displace an array of type ~S into another of type ~S" ours theirs))))
+
 (defun %make-array (dimensions &key (element-type t)
                                    (initial-element nil initial-element-p)
                                    (initial-contents nil initial-contents-p)
@@ -214,6 +231,8 @@
         (error "only a vector can have a fill pointer"))
     (if (and initial-element-p initial-contents-p)
         (error "make-array takes initial-element or initial-contents, not both"))
+    (if displaced-to
+        (%check-displacement element-type displaced-to initial-element-p initial-contents-p))
     (if (and displaced-to (> (+ displaced-index-offset size) (array-total-size displaced-to)))
         (error "a displaced array must fit inside the one it is displaced to"))
     (let ((data (if displaced-to
@@ -306,7 +325,7 @@
 ;;; gets new data. Any other array is copied into a new one. Elements whose
 ;;; subscripts are inside both the old and the new dimensions keep their
 ;;; values (CLHS).
-(defun adjust-array (array dimensions &key (element-type (array-element-type array))
+(defun adjust-array (array dimensions &key (element-type (array-element-type array) element-type-p)
                                           (initial-element nil initial-element-p)
                                           (initial-contents nil initial-contents-p)
                                           fill-pointer displaced-to
@@ -318,6 +337,15 @@
         (error "adjust-array cannot change an array's rank"))
     (if (and fill-pointer (not (array-has-fill-pointer-p array)))
         (error "adjust-array cannot give a fill pointer to an array without one"))
+    ;; An array keeps its element type, as in SBCL (#262).
+    (if (and element-type-p
+             (not (equal (upgraded-array-element-type element-type)
+                         (array-element-type array))))
+        (error "The new element type, ~S, is incompatible with old type, ~S."
+               element-type (array-element-type array)))
+    (if displaced-to
+        (%check-displacement (array-element-type array) displaced-to
+                             initial-element-p initial-contents-p))
     (let ((data (cond (displaced-to displaced-to)
                       (initial-contents-p
                        (%fill-contents (%make-simple (%element-kind element-type) size nil nil)

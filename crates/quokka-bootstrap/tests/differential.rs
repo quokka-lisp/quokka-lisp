@@ -427,7 +427,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3327 :REPLACED 2356)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3328 :REPLACED 2357)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -1254,6 +1254,63 @@ fn loop_checks_its_step_and_its_typed_variables() {
            (type-error (c) (list (type-error-datum c) (type-error-expected-type c))))",
     );
     assert_eq!(out, "=> (0 (AND NUMBER (REAL (0))))\n");
+}
+
+/// A displaced array has the element type it asks for, and that must be
+/// the target's (#262): SBCL refuses a displacement whose upgraded element
+/// type differs, and initial contents with one; `adjust-array` keeps an
+/// array's element type. CLHS leaves these undefined, so they are here and
+/// not in a differential file; every answer is SBCL's, measured through
+/// its full `make-array` (a constant call in compiled code skips the check).
+#[test]
+fn a_displaced_array_has_its_targets_element_type() {
+    let out = run_compiled(
+        "(let ((octets (make-array 5 :element-type '(unsigned-byte 8) \
+                                     :initial-contents '(1 2 3 4 5))) \
+               (general (vector 'a 'b 'c 'd))) \
+           (mapcar (lambda (thunk) (handler-case (funcall thunk) (error (c) (type-of c)))) \
+             (list (lambda () (make-array 3 :displaced-to octets)) \
+                   (lambda () (make-array 3 :element-type 'double-float :displaced-to octets)) \
+                   (lambda () (make-array 3 :element-type '(unsigned-byte 8) :displaced-to general)) \
+                   (lambda () (array-element-type \
+                                (make-array 3 :element-type '(integer 0 200) :displaced-to octets))) \
+                   (lambda () (coerce (make-array 3 :element-type '(unsigned-byte 8) \
+                                                    :displaced-to octets :displaced-index-offset 1) \
+                                      'list)) \
+                   (lambda () (make-array 3 :displaced-to general :initial-element 0)) \
+                   (lambda () (make-array 3 :displaced-to general :initial-contents '(1 2 3))) \
+                   (lambda () (make-array 3 :displaced-to \"abcd\")) \
+                   (lambda () (make-array 3 :element-type 'character :displaced-to \"abcd\")) \
+                   (lambda () (adjust-array octets 5 :element-type t)) \
+                   (lambda () (coerce (adjust-array octets 6 :element-type '(unsigned-byte 8)) 'list)) \
+                   (lambda () (adjust-array (make-array 3 :adjustable t) 4 \
+                                            :element-type '(unsigned-byte 8))) \
+                   (lambda () (adjust-array (make-array 3 :adjustable t) 4 :displaced-to octets)) \
+                   (lambda () (coerce (adjust-array (make-array 3 :adjustable t \
+                                                                  :element-type '(unsigned-byte 8)) \
+                                                    2 :displaced-to octets) \
+                                      'list)) \
+                   (lambda () (adjust-array (make-array 3 :adjustable t \
+                                                          :element-type '(unsigned-byte 8)) \
+                                            2 :displaced-to octets :initial-element 0)))))",
+    );
+    assert_eq!(
+        out,
+        "=> (SIMPLE-ERROR SIMPLE-ERROR SIMPLE-ERROR (UNSIGNED-BYTE 8) (2 3 4) SIMPLE-ERROR \
+         SIMPLE-ERROR SIMPLE-ERROR \"abc\" SIMPLE-ERROR (1 2 3 4 5 0) SIMPLE-ERROR SIMPLE-ERROR \
+         (1 2) SIMPLE-ERROR)\n"
+    );
+    let out = run_compiled(
+        "(let ((octets (make-array 2 :element-type '(unsigned-byte 8)))) \
+           (list (handler-case (make-array 1 :displaced-to octets) (error (c) (princ-to-string c))) \
+                 (handler-case (adjust-array octets 2 :element-type t) \
+                   (error (c) (princ-to-string c)))))",
+    );
+    assert_eq!(
+        out,
+        "=> (\"Can't displace an array of type T into another of type (UNSIGNED-BYTE 8)\" \
+         \"The new element type, T, is incompatible with old type, (UNSIGNED-BYTE 8).\")\n"
+    );
 }
 
 /// A cache keeps nothing worked out before a concurrent `defmethod` (#254).
