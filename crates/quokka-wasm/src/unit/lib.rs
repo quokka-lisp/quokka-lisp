@@ -2675,6 +2675,122 @@ fn a_name_opens_its_definition_in_the_inspector() {
     assert!(menu.contains("\"class\""), "{menu}");
 }
 
+/// The presentation whose text, as sent, is TEXT in SHOWN: the number of
+/// the `(:PRESENTATION ` nearest before it.
+fn presentation_before(shown: &str, text: &str) -> u64 {
+    let at = shown
+        .find(text)
+        .unwrap_or_else(|| panic!("{text} is shown: {shown}"));
+    let before = &shown[..at];
+    let start = before.rfind("(:PRESENTATION ").expect("its presentation") + 15;
+    before[start..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<String>()
+        .parse()
+        .expect("a number")
+}
+
+/// Inspecting a symbol leads to its definition, whose source shows under
+/// the table, and *Edit* puts that source in the listener's form at the
+/// bottom, which takes the focus (#321).
+#[test]
+fn a_symbol_leads_to_its_definition_and_edit_puts_it_in_the_listener() {
+    let (mut q, first) = listener();
+    let shown = type_forms(&mut q, &first, &["(defun hello () 'hi)", "'hello"]);
+    let value = presentation_before(&shown, "\"HELLO\"");
+    q.post_event(&format!(
+        "(:pointer :target {value} :action :down :x 1 :y 1 :button 2)"
+    ));
+    let menu = settle(&mut q);
+    let inspect = node_id(&menu, "BUTTON", " (:LABEL \"Inspect\" :ENABLED T)").expect("Inspect");
+    q.post_event(&format!("(:click :target {inspect})"));
+    let symbol = settle(&mut q);
+    assert!(symbol.contains("\"Inspector · symbol\""), "{symbol}");
+    assert!(
+        symbol.contains("\"definition       \""),
+        "a row for it: {symbol}"
+    );
+    let row = presentation_before(&symbol, "\"#<QUOKKA-DEBUG:DEFINITION :FUNCTION HELLO>\"");
+    q.post_event(&format!(
+        "(:pointer :target {row} :action :down :x 1 :y 1 :button 0)"
+    ));
+    let definition = settle(&mut q);
+    assert!(
+        definition.contains("\"Inspector · definition\""),
+        "{definition}"
+    );
+    assert!(
+        definition.contains("(defun hello () 'hi)"),
+        "its source: {definition}"
+    );
+    // The bar's *Edit* was made with the inspector, not applying to a
+    // symbol; shown a definition, it applies.
+    let edit = node_id(&symbol, "BUTTON", " (:LABEL \"Edit\" :ENABLED NIL")
+        .unwrap_or_else(|| panic!("Edit is in the bar: {symbol}"));
+    assert!(
+        definition.contains(&format!("(:SET {edit} :ENABLED T)")),
+        "Edit applies: {definition}"
+    );
+    q.post_event(&format!("(:click :target {edit})"));
+    let edited = settle(&mut q);
+    assert!(
+        edited.contains("\"(defun hello () 'hi)\""),
+        "the source goes to the listener's form: {edited}"
+    );
+    assert!(
+        edited.contains("(:FOCUS "),
+        "which takes the focus: {edited}"
+    );
+}
+
+/// A generic function, a function and a standard object, shows its
+/// definition and still its slots, its name among them once (#321's review).
+#[test]
+fn a_generic_function_keeps_its_slots() {
+    let (mut q, first) = listener();
+    let shown = type_forms(&mut q, &first, &["(defgeneric greet (x))", "#'greet"]);
+    let value = presentation_before(&shown, "\"#<");
+    q.post_event(&format!(
+        "(:pointer :target {value} :action :down :x 1 :y 1 :button 2)"
+    ));
+    let menu = settle(&mut q);
+    let inspect = node_id(&menu, "BUTTON", " (:LABEL \"Inspect\" :ENABLED T)").expect("Inspect");
+    q.post_event(&format!("(:click :target {inspect})"));
+    let function = settle(&mut q);
+    assert!(function.contains("\"definition       \""), "{function}");
+    assert!(
+        function.contains("\"methods          \""),
+        "its slots: {function}"
+    );
+    assert_eq!(
+        function.matches("\"name             \"").count(),
+        1,
+        "{function}"
+    );
+}
+
+/// Inspecting a function shows its name and the definition that made it
+/// (#321).
+#[test]
+fn a_function_shows_its_definition() {
+    let (mut q, first) = listener();
+    let shown = type_forms(&mut q, &first, &["(defun hello () 'hi)", "#'hello"]);
+    let value = presentation_before(&shown, "\"#<function HELLO>\"");
+    q.post_event(&format!(
+        "(:pointer :target {value} :action :down :x 1 :y 1 :button 2)"
+    ));
+    let menu = settle(&mut q);
+    let inspect = node_id(&menu, "BUTTON", " (:LABEL \"Inspect\" :ENABLED T)").expect("Inspect");
+    q.post_event(&format!("(:click :target {inspect})"));
+    let function = settle(&mut q);
+    assert!(function.contains("\"name             \""), "{function}");
+    assert!(
+        function.contains("\"#<QUOKKA-DEBUG:DEFINITION :FUNCTION HELLO>\""),
+        "{function}"
+    );
+}
+
 /// A key at the puzzle changes the title, and at the first move whether
 /// Back applies: the frame's records are kept and given the new text and
 /// state, never made again (#169).

@@ -106,7 +106,38 @@
                 (cons "package" (symbol-package object)))
           (if (boundp object) (list (cons "value" (symbol-value object))) nil)
           (if (fboundp object) (list (cons "function" (fdefinition object))) nil)
-          (if (symbol-plist object) (list (cons "plist" (symbol-plist object))) nil)))
+          (if (symbol-plist object) (list (cons "plist" (symbol-plist object))) nil)
+          (%definition-fields object)))
+
+;;; A function: its name, and the definition that made it, whose source
+;;; shows under the table (#321). A generic function is a function and a
+;;; standard object, `function` first among its classes, so this method is
+;;; the one it gets: it keeps its slots, which say its name, its methods and
+;;; its lambda list, after the definition.
+(defmethod inspector-fields ((object function))
+  (let ((name (%inspected-function-name object)))
+    (if (typep object 'standard-object)
+        (append (list (cons "type" (type-of object)))
+                (%definition-fields name)
+                (%slot-fields object))
+        (append (list (cons "type" (type-of object)))
+                (if name (list (cons "name" name)) nil)
+                (%definition-fields name)))))
+
+;;; FUNCTION's name, or nil for an anonymous one: the third value of
+;;; `function-lambda-expression`, which knows what the compiler calls a
+;;; function made with no name.
+(defun %inspected-function-name (function)
+  (nth-value 2 (function-lambda-expression function)))
+
+;;; The row that leads from a name to what defines it (#321): one
+;;; definition, or a list when the name has several, a function and a class
+;;; say. Cmd-click on a name in an editor leads to the same place (#203).
+(defun %definition-fields (name)
+  (let ((definitions (if name (definitions-named name) nil)))
+    (cond ((null definitions) nil)
+          ((null (cdr definitions)) (list (cons "definition" (car definitions))))
+          (t (list (cons "definitions" definitions))))))
 
 ;;; ------------------------------------------------------------------------
 ;;; The viewer
@@ -178,6 +209,47 @@
     (v)
   "Look again at the object looked at before this one."
   (setf (inspector-object v) (pop (%inspector-history v))))
+
+;;; ------------------------------------------------------------------------
+;;; Editing a definition (#321)
+;;;
+;;; Until the environment gives a definition an editor of its own (phase 8,
+;;; docs/design.md, *The world is a database of definitions*), *Edit* puts
+;;; its text in the listener's form at the bottom, as Up puts an earlier
+;;; form there (#200), and Enter installs the new version. It replaces what
+;;; was typed there, as Up does.
+
+;;; The listener on the surface whose form at the bottom can take a
+;;; definition's text: not one running a form, whose form at the bottom is
+;;; that form. Nil if there is none.
+(defun %listener-to-edit-in ()
+  (let ((listener (find-if (lambda (v) (typep v 'listener)) (visible-viewers))))
+    (if (and listener (not (%listener-busy listener))) listener nil)))
+
+;;; The text replaces the form's by a range, so that what the page has
+;;; not yet told the world is not wiped out (docs/display.md, decision 5),
+;;; and the form is the typed one again for Up and Down.
+(defun %edit-in-listener (definition)
+  (let* ((listener (%listener-to-edit-in))
+         (editor (listener-entry-editor (%input-entry listener))))
+    (replace-editor-text editor 0 (length (editor-text editor)) (definition-text definition))
+    (setf (%history-place listener) nil)
+    (%focus-viewer listener)))
+
+(define-command (edit-definition :applies-to definition :label "Edit Definition"
+                                 :when (and (definition-text d) (%listener-to-edit-in)))
+    (d)
+  "Put this definition's source in the listener's form, to change and enter again."
+  (%edit-in-listener d))
+
+(define-command (edit-inspected-definition
+                 :applies-to inspector :label "Edit" :bar t
+                 :when (let ((object (inspector-object v)))
+                         (and (typep object 'definition) (definition-text object)
+                              (%listener-to-edit-in))))
+    (v)
+  "Put the source of the definition shown here in the listener's form, to change and enter again."
+  (%edit-in-listener (inspector-object v)))
 
 ;;; Show OBJECT in the inspector on the surface, or in a new one beside the
 ;;; tile with the focus. In the command loop.

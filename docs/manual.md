@@ -287,7 +287,10 @@ any case and spacing), its function's name (`step-back`, or
 could mean several is answered with their titles (#239). A value the
 listener shows is a presentation: a right press on it opens a menu of what
 can be done with it, *Inspect* among them, which shows it in the inspector
-beside the listener (#208). `(open-viewer 'some-viewer)` at the listener
+beside the listener (#208). A symbol or a function there has a row for its
+definition, which shows the source; *Edit* in the inspector's bar puts that
+source in the listener's form at the bottom, and Enter installs the changed
+version (#321). `(open-viewer 'some-viewer)` at the listener
 splits the tile with the focus and shows a new viewer in the other half;
 `docs/tutorials/tower-of-hanoi.md` builds one, and its code, as it is typed,
 is `tests/tutorials/tower-of-hanoi.lisp`. A viewer lines up a list with
@@ -425,7 +428,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3390 :REPLACED 2408)`, and the numbers
+- Every rebuild reports `(:FORMS 3397 :REPLACED 2412)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its

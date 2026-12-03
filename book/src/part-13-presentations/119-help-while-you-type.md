@@ -255,6 +255,41 @@ issue also proposed a right-click menu for a name, and we left the right
 press in an editor to the browser: its menu cuts and pastes, which a page
 cannot do for itself without asking permission to use the clipboard.
 
+## From the inspector to the source, and back
+
+The first time we used this in earnest, after phase 6, we defined a
+function, inspected its name, and found no way from there to its source:
+the inspector showed the symbol's name, package and function, and stopped.
+The definition was in the world, and Cmd-click reached it, but the
+inspector, where a person looking at a thing naturally goes, did not lead
+there (#321).
+
+So the inspector's view of a symbol now has a row `definition`, or
+`definitions` when the name has several, holding what `definitions-named`
+finds; a view of a function has its name and the same row. A click on the
+row opens the definition, with its text under the table, as Cmd-click does:
+
+```lisp
+(defun %definition-fields (name)
+  (let ((definitions (if name (definitions-named name) nil)))
+    (cond ((null definitions) nil)
+          ((null (cdr definitions)) (list (cons "definition" (car definitions))))
+          (t (list (cons "definitions" definitions))))))
+```
+
+Seeing the source invites changing it, and phase 8 is where a definition
+gets an editor of its own, which installs a new version on Cmd-Enter
+(`docs/design.md`, *The world is a database of definitions*). Until then,
+*Edit*, in the inspector's bar while it shows a definition, and *Edit
+Definition* on a definition's menu, put the definition's text in the
+listener's form at the bottom, as Up puts an earlier form there, and give
+that form the focus. Enter installs the new version, and if the text
+changed, the definition's `versions` count goes up. It replaces whatever was typed there, as Up does, and does not apply
+while a form runs, since then the form at the bottom is the running one. We
+chose this small step because what it teaches lasts: find the definition,
+change its text, install it. When the editor comes, the same command will
+open it there.
+
 ## A race we had lived with
 
 Trying completion in the browser turned up an old fault. We typed
