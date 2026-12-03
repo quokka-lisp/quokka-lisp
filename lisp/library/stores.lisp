@@ -462,8 +462,9 @@
 ;;; cannot be written so cannot be journalled, which is an error, and the
 ;;; transaction is undone.
 
-;;; Where entries go: a function of the entry's text. G3 makes it the host's
-;;; journal; until then, and in tests, a list in the world.
+;;; Where entries go: a function of the entry's text. `journals.lisp` makes
+;;; it the host's data journal (phase 5 step G3); this one, a list in the
+;;; world, is what it is before that file loads.
 (defvar %data-journal nil)
 (defvar %journal-data #'(lambda (text) (push text %data-journal)))
 

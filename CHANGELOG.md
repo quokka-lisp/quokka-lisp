@@ -309,6 +309,15 @@ and a system definition's text, or a journalled one, is read back with the
 standard readtable and base
 ([#267](https://github.com/quokka-lisp/quokka-lisp/issues/267)).
 
+A test holds rule 6's export list: `COMMON-LISP` exports its 978 symbols
+and nothing else, against SBCL, and `COMMON-LISP-USER` uses only it; seven
+comments that described an earlier system say what is there now
+([#268](https://github.com/quokka-lisp/quokka-lisp/issues/268)).
+
+What a stopped form printed last stays in its own entry, and output with no
+form running goes above the prompt, never under it
+([#233](https://github.com/quokka-lisp/quokka-lisp/issues/233)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

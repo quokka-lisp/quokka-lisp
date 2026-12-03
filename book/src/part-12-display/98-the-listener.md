@@ -194,3 +194,19 @@ loop, when it starts again, asks each viewer to put right what a cleanup
 would have (`viewer-restarted`), and the listener's method clears its state
 and opens a new prompt; the tests stop a form, run one out of heap, and
 leave the debugger for the command loop, and then type another form.
+
+The form's thread itself still runs its cleanup as it dies, and the review
+after phase 5 found that its last lines then landed in the wrong place
+(#233). The thread keeps what it writes and hands it to the command loop
+every twenty lines, posting a function that writes it out. The function
+asked, when it ran, where output was going; after a Stop the listener had
+already opened a new prompt, no entry was running, and the answer was the
+bottom of the transcript. So `(dotimes (i 100000) (print i))`, stopped,
+and then `(+ 2 2)` showed the `4`, then the stopped form's last numbers,
+then the prompt. A posted write now takes its destination with it, decided
+when it is made: the thread's own entry for the last lines, and whatever
+the entry it ran under was writing to for the rest. Output written when no
+form is running at all, by a thread a form started and left behind, goes
+in a block of its own above the entry waiting at the bottom, never under
+it. A test stops that loop, runs another form, and checks on the page
+drawn again that every number is above it.

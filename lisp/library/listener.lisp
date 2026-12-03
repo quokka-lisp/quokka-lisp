@@ -355,6 +355,10 @@
 ;;; again on replay; its entry comes back marked (#220).
 (defun %run-entry-thread (listener entry text package then sequence)
   (let ((me (current-thread))
+        ;; The entry's output stream, which the command loop set before it
+        ;; made this thread: the last lines go there, even if Stop has
+        ;; opened another entry by the time they are written (#233).
+        (out (%listener-current-output (%listener-stream listener)))
         (*package* package)
         (answers (list :record))
         (ended :stopped))
@@ -365,7 +369,7 @@
       (let ((after *package*)
             (stream (%listener-stream listener))
             (kept (reverse (cdr answers))))
-        (%flush-output stream)
+        (%flush-output stream out)
         (post-to-command-loop
          (lambda ()
            ;; A listener started again after Stop has forgotten this thread,
@@ -784,12 +788,23 @@
 (defun %reading-editor (listener)
   (%listener-reading-editor (%listener-stream listener)))
 
-;;; Output, to the running entry's block; with no entry running, to the
-;;; bottom of the transcript.
+;;; Output, to the running entry's block; with no entry running, to a block
+;;; of its own above the entry waiting at the bottom, never under it: the
+;;; transcript is a record of what ran, in the order it ran (#233).
 (defun %listener-out (stream)
   (or (%listener-current-output stream)
       (setf (%listener-current-output stream)
-            (make-record-stream (%listener-transcript (%stream-listener stream))))))
+            (make-record-stream (%output-above-input (%stream-listener stream))))))
+
+(defun %output-above-input (listener)
+  (let ((block (make-block-record :style (make-text-style :fixed nil nil)))
+        (transcript (%listener-transcript listener))
+        (input (%input-entry listener)))
+    (if input
+        (insert-record transcript block
+                       (position (listener-entry-block input) (%record-children transcript)))
+        (add-record transcript block))
+    block))
 
 ;;; A form that prints is seen printing. Nothing was shown until a form
 ;;; returned, unless it called `finish-output` itself: a loop that printed
@@ -829,31 +844,47 @@
     string))
 
 ;;; Hand what the thread wrote to the command loop, which writes it into the
-;;; entry and shows it. Posted, not waited for: the thread goes on.
-(defun %flush-output (stream)
+;;; entry and shows it. Posted, not waited for: the thread goes on. The
+;;; write goes to OUT, or where output was going when it was made: by the
+;;; time the command loop runs it, Stop may have opened a new entry, and
+;;; the last lines of a stopped form went under the new prompt (#233). OUT
+;;; is a stream, not a record, so a thread may hold it; only the command
+;;; loop writes through it.
+(defun %flush-output (stream &optional out)
   (let ((pending (%pending-output stream)))
     (when (> (length pending) 0)
-      (let ((text (coerce pending 'simple-string)))
+      (let ((text (coerce pending 'simple-string))
+            (out (or out (%listener-current-output stream))))
         (%clear-pending stream)
         (post-to-command-loop
-         (lambda () (write-string text (%listener-out stream))))))))
+         (lambda () (write-string text (or out (%listener-out stream)))))))))
 
 (defun %clear-pending (stream)
   (setf (fill-pointer (%pending-output stream)) 0
         (%pending-lines stream) 0))
 
 ;;; The column: of the entry's records, moved on by what is still pending.
+;;; Asked in a form's thread by `fresh-line` and `~&`, which must not make
+;;; the block for output with no entry running: that is a record, made in
+;;; the command loop when the output gets there (#233), and it starts at
+;;; column 0.
 (defmethod stream-line-column ((stream listener-stream))
   (let* ((pending (%pending-output stream))
          (newline (position #\Newline pending :from-end t)))
     (if newline
         (- (length pending) newline 1)
-        (let ((column (stream-line-column (%listener-out stream))))
+        (let* ((out (if (%process-main-p (%current-process))
+                        (%listener-out stream)
+                        (%listener-current-output stream)))
+               (column (if out (stream-line-column out) 0)))
           (and column (+ column (length pending)))))))
 
 ;;; A drawing written to the listener goes into the running entry
-;;; (`ui-drawing.lisp`).
-(defmethod stream-record-stream ((stream listener-stream)) (%listener-out stream))
+;;; (`ui-drawing.lisp`), or, with none running, into the block above the
+;;; entry at the bottom, which only the command loop makes.
+(defmethod stream-record-stream ((stream listener-stream))
+  (or (%listener-current-output stream)
+      (call-in-command-loop (lambda () (%listener-out stream)))))
 
 ;;; Show what was written so far: a form that prints and then computes for a
 ;;; long time is seen printing.
@@ -971,7 +1002,7 @@
 ;;; The environment's surface
 ;;;
 ;;; Phase 4's surface is one listener (docs/display.md, decision 8); the
-;;; window manager of phase 6 will make it a tree. The command loop shows
+;;; window manager of phase 8 will make it a tree. The command loop shows
 ;;; whatever `*environment-surface*` makes, the first time it runs; the
 ;;; debugger is on, since the listener is a console that can answer it.
 

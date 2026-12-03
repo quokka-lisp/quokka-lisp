@@ -119,3 +119,14 @@
 ;; gentemp makes fresh symbols in the current package.
 (let ((s (gentemp "PS-TEMP")))
   (list (eq (symbol-package s) *package*) (not (eq s (gentemp "PS-TEMP")))))
+
+;; COMMON-LISP exports its 978 symbols and nothing else: every symbol
+;; accessible in it is one of them, external, with COMMON-LISP its home
+;; (rule 6, #268). A system name that leaked into it, or one missing, shows.
+(let ((externals 0) (others 0) (homed-elsewhere 0) (cl (find-package "COMMON-LISP")))
+  (do-external-symbols (s cl)
+    (setq externals (+ externals 1))
+    (unless (eq (symbol-package s) cl) (setq homed-elsewhere (+ homed-elsewhere 1))))
+  (do-symbols (s cl)
+    (unless (eq (status (symbol-name s) cl) :external) (setq others (+ others 1))))
+  (list externals others homed-elsewhere))

@@ -427,7 +427,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3338 :REPLACED 2366)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3339 :REPLACED 2367)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -3094,6 +3094,22 @@ fn the_system_names_include_quokkas_own() {
         out, "!! package-error\n=> QUOKKA::%A-NAME-NO-ONE-EXPORTS\n",
         "{out}"
     );
+}
+
+/// `COMMON-LISP-USER` uses `COMMON-LISP` and nothing else (rule 6, #268),
+/// so the bare names the library's own code uses, `loop`'s `neq` and
+/// `ensure-list` among them, are not accessible to a program there and
+/// cannot clash with its own. SBCL's uses its extension packages too, so
+/// this is Quokka's and not in a differential file, which holds the other
+/// half: `COMMON-LISP` exports its 978 symbols and nothing else.
+#[test]
+fn cl_user_uses_only_common_lisp() {
+    let out = run_compiled(
+        "(mapcar #'package-name (package-use-list \"COMMON-LISP-USER\")) \
+         (list (find-symbol \"NEQ\" \"COMMON-LISP-USER\") \
+               (find-symbol \"ENSURE-LIST\" \"COMMON-LISP-USER\"))",
+    );
+    assert_eq!(out, "=> (\"COMMON-LISP\")\n=> (NIL NIL)\n");
 }
 
 thread_local! {

@@ -1546,6 +1546,43 @@ fn the_listener_works_after_a_stop() {
     assert!(next.contains("NIL \"42\")"), "{next}");
 }
 
+/// What a form printed before Stop ended it stays with that form (#233):
+/// the dying thread hands its last lines to the command loop after the
+/// listener has opened a new entry, and they went to the bottom of the
+/// transcript, under the new prompt. A second Stop draws the page again
+/// whole, in order: every number printed is above the next form.
+#[test]
+fn output_after_a_stop_stays_with_its_form() {
+    let (mut q, first) = listener();
+    q.post_event(&format!(
+        "(:edit :target {} :text \"(dotimes (i 100000) (print i))\" :start 30 :end 30)",
+        focused(&first)
+    ));
+    q.post_event(&format!(
+        "(:key :target {} :key \"Enter\" :code \"Enter\" :modifiers ())",
+        focused(&first)
+    ));
+    for _ in 0..300 {
+        assert!(q.run(1_000), "spinning");
+    }
+    q.interrupt();
+    let after = settle(&mut q);
+    let next = type_in(&mut q, focused(&after), "(+ 2 2)", "Enter");
+    assert!(next.contains("NIL \"4\")"), "{next}");
+    q.interrupt();
+    let page = settle(&mut q);
+    let printed = page
+        .find("\n0 \n1 ")
+        .expect("the stopped form's lines are shown");
+    let form = page
+        .find("(:TEXT \"(+ 2 2)\"")
+        .expect("the next form is shown");
+    assert!(
+        printed < form,
+        "a stopped form's lines under the next form: {page}"
+    );
+}
+
 /// No form typed at the listener can take the listener away (#230), nor
 /// can a Stop or a reload afterwards. `*package*` left as something that is
 /// not a package goes back to the package before, with a line saying so; a

@@ -54,8 +54,10 @@
 ;;; The generator's step runs on every `random`, so it uses the fixnum
 ;;; primitives directly: `logand` and `logxor` take any number of integers
 ;;; of any size, and the general path cost over a thousand steps a number.
-;;; Every value here is below 2^36, a fixnum. A shift left is a product and
-;;; a shift right a quotient, by a power of two named in the call.
+;;; Every value here is a fixnum: a word is below 2^32, and the largest
+;;; product, a word rotated by 11 bits, is below 2^43. A shift left is a
+;;; product and a shift right a quotient, by a power of two named in the
+;;; call.
 
 ;;; X, below 2^32, rotated left by K bits within 32: SHIFT is 2^K and BACK
 ;;; is 2^(32-K).

@@ -502,10 +502,10 @@
 ;;;
 ;;; Each form runs inside an `abort` restart, CLHS's way back to the top
 ;;; level (#125, decision 5). An error nobody handles goes to the debugger,
-;;; which calls a program's `*debugger-hook*` and then, there being no
-;;; debugger yet (step F), invokes the innermost `abort` restart: this one,
-;;; which tells the host what went wrong so that it can carry on with the
-;;; next form, as a REPL does. Until step B the form ran inside a
+;;; which calls a program's `*debugger-hook*` and then, when no one is at a
+;;; console to answer it (`debugger.lisp`), invokes the innermost `abort`
+;;; restart: this one, which tells the host what went wrong so that it can
+;;; carry on with the next form, as a REPL does. Until step B the form ran inside a
 ;;; `handler-case` that caught every error, so an error never reached the
 ;;; debugger, nor a program's hook. What cannot be caught at all, the step
 ;;; budget running out, the host sees as a failure of the call itself. The

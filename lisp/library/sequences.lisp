@@ -97,8 +97,9 @@
         (t :vector)))
 
 ;;; The kind a type specifier asks for: `list`, `vector`, `string` and
-;;; their usual spellings. There is no type system yet (phase 3), so this is
-;;; a table, not `subtypep`.
+;;; their usual spellings, by a table, written before the type system
+;;; (phase 3). `types.lisp` wraps it to expand a `deftype` name first and to
+;;; ask `subtypep` of a type the table does not know by its head.
 (defun %kind-of-type (type)
   (let ((head (if (consp type) (car type) type)))
     (cond ((member head '(list cons null)) :list)

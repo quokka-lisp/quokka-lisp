@@ -14,9 +14,8 @@
 ;;;; the package it belongs to.
 ;;;;
 ;;;; `eq` compares homes against 0 and 1 below where `eql` would be idiomatic:
-;;;; Quokka has no `eql` yet, and until bignums and floats exist every number is
-;;;; an immediate fixnum, for which the two agree. `eql` arrives with bignums
-;;;; (step L), which is where they start to differ.
+;;;; a home is a package or one of those two fixnums, for which the two agree,
+;;;; and `eql` is a library call where `eq` is one instruction.
 ;;;;
 ;;;; MUST BE THE LAST FILE OF THE LIBRARY: only symbols that exist when the
 ;;;; adoption runs are adopted. Until the Lisp reader (step C) exists, every
@@ -206,11 +205,13 @@
             (values symbol t)
             (%find-inherited name (cdr packages))))))
 
-;;; The gap until step C. The compiled world still reads with the Rust reader,
-;;; which interns into the system table and knows nothing of `*package*`, so a
-;;; symbol read since adoption is there, home `0`, in no package. Reading it
-;;; in `COMMON-LISP-USER` is what the Lisp reader will do, so that is where it
-;;; is adopted, the first time anything asks for it there.
+;;; A symbol the machine interned itself after adoption (`intern` in
+;;; `heap.rs`, which knows nothing of `*package*`) is in the system table with
+;;; home `0`, in no package. When the Lisp reader replaced the Rust one for a
+;;; built world (phase 2, step C) this was every symbol a person read; now it
+;;; is only those the machine makes by name. Reading such a name in
+;;; `COMMON-LISP-USER` is what the Lisp reader would have done, so that is
+;;; where it is adopted, the first time anything asks for it there.
 (defun %find-unadopted (package name)
   (if (eq package %cl-user-package)
       (let ((symbol (%find-system-symbol name nil)))
