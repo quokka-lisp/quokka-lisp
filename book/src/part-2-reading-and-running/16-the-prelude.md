@@ -407,7 +407,7 @@ the thing functions cannot do to their own arguments.
 ```
 
 `cadr` in Rust would be a primitive nobody could change. Here it is nine
-characters of Lisp and costs the 15k-line budget nothing.
+characters of Lisp and adds nothing to the Rust.
 
 `length` is written with the tail recursion from chapter 10: the recursive call
 is the last thing `walk` does, so it runs in constant frame stack however long
@@ -460,7 +460,7 @@ What actually changed is three things:
    to implement.
 3. The mechanism exists. `boot.rs` is paid for once, and every macro from here
    on, meaning `dolist`, `push`, `case`, `defstruct`, and eventually most of
-   the compiler, costs the Rust budget nothing at all. That is the whole
+   the compiler, adds nothing to the Rust at all. That is the whole
    argument for rule 1, and it only starts paying from the second customer
    onwards.
 
