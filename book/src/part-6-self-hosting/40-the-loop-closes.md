@@ -43,8 +43,9 @@ returns.
 
 That is the standard's rule, and the reason is visible in the code. The form is
 compiled on its own, in an empty scope, so the compiler has no way to know that
-`lexical` was a local somewhere else. A special variable's value lives in the
-symbol (chapter 35), and the compiled code finds it there.
+`lexical` was a local somewhere else. A special variable is found through its
+symbol (chapter 35), in the running process's own cell for it or else in the
+symbol's global value (chapter 105), and the compiled code finds it there.
 
 ### Compiling inside a compilation
 

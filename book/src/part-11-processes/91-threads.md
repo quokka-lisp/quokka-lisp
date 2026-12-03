@@ -91,10 +91,13 @@ the other's half-made function.
 would have needed the interpreter to learn dynamic binding, since it runs
 the compiler too. Building processes showed a simpler way, the one
 bordeaux-threads offers as `*default-special-bindings*`. Every thread binds
-the compiler's globals at its base, and chapter 90's swap does the rest:
-when the compiler in one thread `setq`s `%code`, it writes that thread's
-binding, and when another process runs, the binding is swapped out. The
-compiler did not change at all, so neither did the fixpoint.
+the compiler's globals at its base, and the binding does the rest: when the
+compiler in one thread `setq`s `%code`, it writes that thread's binding,
+which no other process sees. When this was built, a switch swapped the
+bindings of the leaving process out and the arriving one's in (chapter 90);
+since #175 each process has its own value cell for the variable, and a
+switch walks nothing (chapter 105). The compiler did not change at all, so
+neither did the fixpoint.
 
 We wanted to be sure the test for this was testing something. It compiles
 in three threads at once, a dozen small functions each, with the scheduler

@@ -151,6 +151,12 @@ error restores the old value through machinery that is already written and
 tested. Henry Baker's *Shallow Binding in Lisp 1.5* (1978) is the classic
 account of the trade.
 
+The cost came due as predicted. With processes, a switch swapped every
+binding in and out, and in phase 5 we measured it too slow and moved each
+binding's value into a cell of the process that made it, as SBCL keeps its
+threads' bindings; the record on the stack stayed. Chapter 35 ends with that
+change, and chapter 105 tells it.
+
 ## Packages before the fixpoint
 
 The design made one scheduling decision long before this chapter: packages

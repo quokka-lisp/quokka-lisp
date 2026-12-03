@@ -176,7 +176,7 @@ counting it as a run-time link. A `special` declaration pushes another, and
 ```
 
 A name the lookup does not find is a global read through the symbol, which
-under shallow binding is the dynamic value. `proclaim` and `declaim` of
+gives the variable's current dynamic value (chapter 35). `proclaim` and `declaim` of
 `special` work like `defvar` without a value. One gap remains: a macro that
 puts its body somewhere other than the start of a binding form, as `dolist`
 puts it inside a `tagbody`, loses a `special` declaration in that body.

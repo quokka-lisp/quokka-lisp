@@ -113,21 +113,21 @@ waiting for the host is *parked*. The machine runs the others, and the host
 answers the parked request between slices, so a process waiting for a line
 from the console does not stop the rest.
 
-## Bindings, and why they must be swapped
+## Bindings, and why they were swapped
 
-Chapter 35 made special variables *shallow*: the current value of
-`*print-base*` is in the symbol, and binding it pushes a record that keeps
-the old value until the binding ends. With one computation that is all
-there is to it. With two it is wrong, because the symbol has room for one
-value, and a binding is supposed to be seen only by the process that made
-it.
+When this step was built, chapter 35's special variables were *shallow*:
+the current value of `*print-base*` was in the symbol, and binding it pushed
+a record that kept the old value until the binding ended. With one
+computation that is all there is to it. With two it is wrong, because the
+symbol has room for one value, and a binding is supposed to be seen only by
+the process that made it.
 
-So a switch swaps bindings. When a process leaves, its binding records are
-walked from the innermost out, and each symbol's value is exchanged with
-the value in the record. Afterwards the symbols hold what they had outside
-the process, and the records hold the process's own values. When a process
-arrives, its records are walked from the outermost in and exchanged again,
-which puts back exactly what it had:
+So a switch swapped bindings. When a process left, its binding records were
+walked from the innermost out, and each symbol's value was exchanged with
+the value in the record. Afterwards the symbols held what they had outside
+the process, and the records held the process's own values. When a process
+arrived, its records were walked from the outermost in and exchanged again,
+which put back exactly what it had:
 
 ```rust
     for at in records {
@@ -149,13 +149,14 @@ outer binding is redone first, and the symbol ends with the inner value.
 This is the scheme Genera used; the standard reference for shallow binding
 and its alternative, *deep* binding, which keeps bindings in a list per
 process and makes switching free and every access a search, is Baker's
-*Shallow Binding in Lisp 1.5*. A switch costs one exchange for each binding
-open in the two processes, which in practice is a few dozen.
+*Shallow Binding in Lisp 1.5*. A switch cost one exchange for each binding
+open in the two processes, which we expected to be a few dozen.
 
-*Later:* in practice it was sometimes ten thousand, and a switch took
-milliseconds inside one step. Since phase 5 each process keeps its own
-value cells for the variables it binds, and a switch walks nothing
-(chapter 105).
+In practice it was sometimes ten thousand, and a switch took milliseconds
+inside one step, which rule 9 forbids. Since phase 5 (#175) each process
+keeps its own value cells for the variables it binds, the symbol holds only
+the global value, and a switch exchanges one register and walks nothing.
+Chapter 105 tells that change; the code above is gone.
 
 ## Ending a process
 
@@ -202,7 +203,7 @@ kind of frame that returns nothing, and is left for later.
 ## What did it cost?
 
 In the machine: the process object and its checks, the ring, the switch
-with its swap, the scheduling in the step, finding a parked request for the
+with its swap (since removed), the scheduling in the step, finding a parked request for the
 host, and eleven primitives. All of that is Rust because it is the machine's
 registers that move. Image format 10. A test drives the primitives directly:
 the order in which processes take turns, which is fixed by the ring and the

@@ -5,7 +5,13 @@
 > packages, the reader and the printer all need them. This chapter adds them,
 > by the shallow binding chapter 34 chose, and lays down two things the rest of
 > the phase will use: the **tier-1 library**, and the **tier-1 leg** of the
-> differential tests.
+> differential tests. The binding record and the instruction it built still
+> stand; where the value lives changed in phase 5, and the last section tells
+> how.
+
+*Status: done, issue #40, step A of phase 2. Since #175 (chapter 105) a
+binding's value lives in a cell of the process that made it, not in the
+symbol.*
 
 ## What a special variable is
 
@@ -41,12 +47,12 @@ one place that uses it read it.
 
 ## Shallow binding, and the record that makes it easy
 
-Chapter 34 chose **shallow binding**, which keeps the current value in the
+Chapter 34 chose **shallow binding**, which kept the current value in the
 symbol's value cell, where a global variable's value already lived. So reading
-a special variable needs nothing new at all. It was already `GREF`, one load
+a special variable needed nothing new at all. It was already `GREF`, one load
 from the symbol, and assigning it was already `GSET`.
 
-Only *binding* is new, and it has to answer one question: when the binding
+Only *binding* was new, and it had to answer one question: when the binding
 ends, how does the old value come back?
 
 The answer was already in the machine. Chapter 27 built **unwind records**,
@@ -60,7 +66,7 @@ That is exactly the guarantee a binding needs. So binding a special variable
 pushes one more kind of record, holding the symbol and the value it had before,
 and stores the new value. The instruction is `DBIND`, Quokka's thirty-ninth; it
 finds its symbol among the function's constants and hands it to one small
-function:
+function, which as first written was this:
 
 ```rust
 fn bind_special(&mut self, symbol: Value<'h>, value: Value<'h>) {
@@ -73,7 +79,7 @@ fn bind_special(&mut self, symbol: Value<'h>, value: Value<'h>) {
 }
 ```
 
-And every way of dropping a record now checks whether it is a binding:
+And every way of dropping a record checks whether it is a binding:
 
 ```rust
 fn restore_binding(&mut self, at: usize) {
@@ -90,10 +96,12 @@ the whole of the restoring: a `throw` out of a binding, a `return-from` through
 one, an error caught outside one, a `go` out of one, all of them were already
 dropping records, and now they put a value back as they do.
 
-*Later: `bind_special` is a function of its own rather than the body of the
-instruction because chapter 44's `progv` needed a second way in. `DBIND-SYMBOL`,
-the fortieth instruction, takes its symbol off the stack instead of from the
-constants, and binds through the same five lines.*
+`bind_special` is a function of its own rather than the body of the
+instruction because chapter 44's `progv` needed a second way in.
+`DBIND-SYMBOL`, the fortieth instruction, takes its symbol off the stack
+instead of from the constants, and binds through the same function. The two
+blocks above are as first written; the last section shows them as they are
+now.
 
 ### The ways out nobody takes
 
@@ -136,8 +144,8 @@ involved.
 So the compiler binds all the values lexically first, exactly as a plain `let`
 does, but gives each special a hidden name nothing can refer to, and only then
 copies those values into their symbols with `DBIND`. References to the special
-in the body find no lexical binding of that name, and reach its value cell, as
-they must.
+in the body find no lexical binding of that name, and reach the variable
+through its symbol, as they must.
 
 A function parameter that names a special, as in `(defun with-depth (*depth*)
 ...)`, works the same way: the call binds the argument lexically, under a hidden
@@ -198,20 +206,84 @@ captures lexical variables but never a dynamic binding, and `let` evaluates its
 initial values before binding. Forty-one forms, and compiled Quokka agreed with
 SBCL on every one on the first run.
 
-## What is not here
+## What was not here, and what came of it
 
-- Local special declarations, `(declare (special x))`, which make one
-  binding dynamic without proclaiming the symbol everywhere. Quokka has no
-  declarations yet.
-- `progv`, which binds a list of symbols computed at run time. It is step I,
-  and will push the same records.
-- Threads. With shallow binding, a thread switch must swap each thread's
-  bindings out and in. That is phase 3's cost, chosen knowingly.
+Three things were left out of this step. Local special declarations,
+`(declare (special x))`, which make one binding dynamic without proclaiming
+the symbol everywhere, waited for declarations: `declare` is a prelude macro
+that expands to nil, and the compiler reads `special` declarations in `let`,
+`let*`, `lambda` and `locally` as a compile-time scope of their own (chapter
+50). `progv`, which binds a list of symbols computed at run time, is chapter
+44, and it pushes the same records.
 
-*Later: the first two arrived. `declare` is a prelude macro that expands to
-nil, and the compiler reads `special` declarations in `let`, `let*`, `lambda`
-and `locally` as a compile-time scope of their own (chapter 50). `progv` is
-chapter 44, and it does push the same records.*
+The third was threads. With shallow binding a thread switch must swap each
+thread's bindings out and in, and we called that phase 3's cost, chosen
+knowingly. Phase 3 paid it (chapter 91): a switch swapped every binding of
+the leaving process out and every binding of the arriving one in, walking
+both stacks in one step. Measured in phase 5, a thread beside a computation
+ten thousand bindings deep made it five times slower, and at a hundred
+thousand a single switch took several milliseconds inside one step, which
+rule 9 forbids (`docs/processes.md` has the table). So we moved the value,
+as SBCL does for its threads (#175, chapter 105).
+
+## Where the value lives now
+
+A special variable has one **global value**, in its symbol's value cell, and
+in every process that has bound it, a **value cell of that process's own**.
+A symbol that has ever been bound dynamically gets an index, the same in
+every process; each process has a bindings vector with a cell for each
+index, held by a register for the running process and saved with it when it
+is switched out. A cell holds the process's own value, or a marker,
+`NO_CELL`, when the process has no binding of the symbol and sees the global
+value.
+
+Reading a special variable is one indirection more than it was: the
+symbol's index, the running process's cell, and only if that is empty the
+symbol's own value. `GREF` reads through `binding::value`. A switch
+exchanges one register and walks nothing.
+
+The record and `DBIND` stood. Binding still pushes a record holding the old
+value, and every way of dropping a record still puts it back. What changed is
+what is saved and where the new value goes:
+
+```rust
+fn bind_special(&mut self, symbol: Value<'h>, value: Value<'h>) -> Result<(), EvalError> {
+    crate::binding::make_room(self.mc, symbol)?;
+    self.push_mark(mark::SPECIAL, symbol, 0);
+    let old = crate::binding::bind(self.mc, symbol, value)?;
+    let at = self.mc.mp();
+    self.mc.stack_set(at + mark::SAVED, old);
+    Ok(())
+}
+```
+
+`binding::bind` writes the process's cell and returns what was in it, which
+may be `NO_CELL`; the record keeps that. The first binding of a symbol in a
+process may have to grow its bindings vector, so `make_room` does that
+before the record is pushed (#244). Dropping the record puts the old content
+back:
+
+```rust
+fn restore_binding(&mut self, at: usize) {
+    if self.mark_slot(at, mark::KIND).as_fixnum() == Some(mark::SPECIAL) {
+        let symbol = self.mark_slot(at, mark::DATUM);
+        let old = self.mark_slot(at, mark::SAVED);
+        crate::binding::unbind(self.mc, symbol, old);
+    }
+}
+```
+
+So the symbol's value cell, `symbol::VALUE` in the machine, now holds only
+the global value. Anything in Rust that reads or writes a special variable
+goes through `binding::value`, `set`, `bind` and `unbind`, never through the
+symbol's slot, or it sees the global value where a process has its own.
+
+Strict shallow binding made a switch cost as much as the bindings open. This
+makes a reference cost one slot read more, and the first binding of a symbol
+in a process the growing of a vector. We rejected *deep binding*,
+which searches a list of bindings at every reference, and a smaller change
+that would have walked only the binding records at a switch, which still
+grows with the bindings open.
 
 ---
 
