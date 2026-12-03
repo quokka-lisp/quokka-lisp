@@ -55,7 +55,10 @@ The `setf` inside the transaction is an ordinary one. It reaches
 `stored-class`'s method of `(setf slot-value-using-class)`, the slot
 protocol of chapter 115, which writes a line in the transaction's *log*.
 `slot-makunbound` reaches the same method's twin, since making a slot
-unbound is a change too. The log holds three kinds of line, newest first:
+unbound is a change too. The stores library is part of every world, so
+these methods are too, which ended a shortcut in the slot functions that
+had counted on a world having no such method; chapter 115 tells what
+replaced it. The log holds four kinds of line, newest first:
 
 ```lisp
 (:add object number)               ; put in the store

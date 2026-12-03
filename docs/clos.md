@@ -78,8 +78,13 @@ about how it works.
   `validate-superclass` deciding which superclasses its classes may have.
   The stores library's `stored-class` is built on them. A class to which
   only the system's methods of the four apply is *plain*, and its slots are
-  reached as before, by place; `slot-value` asks nothing at all while no
-  method but the system's exists, so the fast paths of #162 and #169 hold.
+  reached as before, by place, so the fast paths of #162 and #169 hold. The
+  slot functions first compare the instance's wrapper with `%plain-wrapper`,
+  the last one found plain (and `%plain-reader-wrapper` for reading), and
+  ask nothing more when it matches. The first plan, a variable saying that
+  no method but the system's exists, was true in no world anyone used once
+  the stores library defined its method, and was replaced by the wrapper
+  (13 steps on a slot access; `slot-value` is 164 steps on 4 Dec 2026).
   Plainness is judged for each of the four apart, as a mask (#227): a
   stored class, which has a method only for writing, reads by place.
 - `define-condition`, `handler-bind`, restarts, and conditions as instances.

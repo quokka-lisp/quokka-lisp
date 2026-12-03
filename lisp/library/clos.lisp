@@ -1453,8 +1453,10 @@
 ;;; only the system's own methods of the four apply to it, and a plain
 ;;; class's slots are reached as before. SBCL and PCL do the same.
 ;;; `%slot-dispatch-anywhere` is nil while no method but the system's
-;;; exists on any of the four, which is nearly always, and then no class is
-;;; asked; otherwise each class's answer is kept with the dispatch epoch.
+;;; exists on any of the four, and then no class is asked; otherwise each
+;;; class's answer is kept with the dispatch epoch. The stores library has
+;;; such a method, so it is true in every world once the library is loaded,
+;;; and the slot functions rely on the wrappers below instead.
 
 (defvar %slot-dispatch-anywhere nil)
 ;;; And whether one of those methods could apply to a class of
@@ -1613,7 +1615,8 @@
   object)
 
 ;;; The slot functions: through the protocol for a class that is not plain,
-;;; and otherwise as before it, the test in front costing one variable read.
+;;; and otherwise as before it. The test in front compares the instance's
+;;; wrapper with the two kept, and asks the class only when neither is it.
 (defun slot-value (object slot-name)
   (if (and %slot-dispatch-anywhere
            (not (eq (%instance-wrapper object) %plain-wrapper))

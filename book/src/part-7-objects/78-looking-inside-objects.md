@@ -48,7 +48,14 @@ program change how the system works, with a metaclass of its own whose
 instances keep their slots in a database, or a generic function that
 chooses its methods by some rule of its own. We decided when CLOS was
 planned (`docs/clos.md`) to build only the first. The second is large,
-and nothing Quokka needs before the inspector depends on it.
+and nothing Quokka needed before the inspector depended on it. Phase 5
+built one part of it after all, when the stores of chapter 116 had to see
+every write to a slot: chapter 115 lets a program's metaclass take over
+how its instances' slots are read and written, which is the database of
+the example above. The rest is still left out. A generic function cannot
+choose its methods by a rule of its own (AMOP's
+`compute-discriminating-function` does not exist), and a class cannot
+compute its own slots (`compute-slots`).
 
 ## A package of its own
 
@@ -93,10 +100,13 @@ passes these readers whatever it is shown, would have shown nonsense
 instead of reporting an error, as SBCL does.
 
 AMOP makes every reader a generic function, so that a program's own
-metaclass could add methods to them. Without the intercessory half there
-is no such metaclass, and a method on a reader could change only what the
-system says about itself, never what it does; so we kept them ordinary
-functions.
+metaclass could add methods to them. Dispatch, slot access and
+`make-instance` read a class through the `%` readers, so a method on a
+public reader could change only what a program is told about a class,
+never how the class behaves; so we kept them ordinary functions. That still holds since
+chapter 115 let a program define a metaclass, because what such a
+metaclass changes is how slots are reached, through the four slot
+functions, and none of the readers here takes part in that.
 
 A structure class had no slot definitions at all: a structure's slots are
 described by its layout (chapter 61), not by CLOS. The review found that

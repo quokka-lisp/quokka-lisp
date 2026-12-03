@@ -12,12 +12,15 @@
 ;;;; in it).
 ;;;;
 ;;;; This is the *introspective* half: a program can look, but not change
-;;;; how the system works. The *intercessory* half, a program's own
-;;;; metaclasses, `slot-value-using-class`, `compute-discriminating-function`,
-;;;; is a non-goal (`docs/clos.md`). That is also why the readers here are
-;;;; ordinary functions, where AMOP makes them generic: a method on one
-;;;; could only change what the system reports about itself, never what it
-;;;; does. Each checks the kind of object it is given and calls the `%`
+;;;; how the system works. Of the *intercessory* half only the slot protocol
+;;;; is built (`slot-value-using-class` and its kin, in `clos.lisp`, for the
+;;;; stores); a generic function choosing its own methods
+;;;; (`compute-discriminating-function`) or a class its own slots is a
+;;;; non-goal (`docs/clos.md`). The readers here are ordinary functions,
+;;;; where AMOP makes them generic: dispatch, slot access and
+;;;; `make-instance` read a class through the `%` readers, so a method on
+;;;; one could only change what the system reports about itself, never what
+;;;; it does. Each checks the kind of object it is given and calls the `%`
 ;;;; reader Quokka's own code uses.
 
 ;;; Each reader first checks that it was given the kind of metaobject it

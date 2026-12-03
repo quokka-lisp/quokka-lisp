@@ -39,9 +39,6 @@ for SBCL, and the one chapter 101 already used for `make-instance`: a class
 is *plain* while only the system's own methods of the four functions apply
 to it, and a plain class's slots are reached as before. Which classes are
 plain is worked out from the methods, and kept until a method is added.
-Better still, while no method but the system's exists on any of the four,
-which is nearly always, `slot-value` asks nothing at all: one variable says
-so. Turning the protocol on cost `slot-value` eight steps.
 
 Plainness is judged for each of the four functions apart. The stores of
 the next chapter watch only writes, so a stored class has a program's method
@@ -49,9 +46,9 @@ on the writing function and none on the reading one, and its instances'
 slots are read as a plain class's are. The answer for a class is a *mask*,
 one bit for each of the four functions, kept with the class until a method
 is added; `slot-value` asks about the reading bits, `(setf slot-value)`
-about the writing one. A second variable remembers the last instance layout
-found to read plainly, so reading the slots of one card after another asks
-nothing at all.
+about the writing one. A second variable remembers the last instance found
+to read plainly, as the next section tells, so reading the slots of one
+card after another asks nothing at all.
 
 Everything that reached slots by a shortcut had to respect the line. The
 constructor of chapter 114 fills a slot vector directly, so only a class
@@ -69,7 +66,47 @@ is there, because a store watches writes and leaves boundness to the
 system: asking every time a stored card is made cost 270 steps of the
 2,700 its making took, and looking at the mask costs 120.
 
-The variable that remembers the last plain layout is compared before
+## The shortcut that did not last
+
+We first meant to go one better. While no method but the system's exists
+on any of the four, `slot-value` need ask nothing at all, and one variable,
+`%slot-dispatch-anywhere`, said so. Turning the protocol on cost
+`slot-value` eight steps that way, 151 where it had cost 143. The shortcut
+lasted until the next chapter. The stores library defines a method on
+`(setf slot-value-using-class)` for its `stored-class`, and the library is
+part of every world, so the variable is true from the moment a world is
+built, and the shortcut never runs in a world anyone uses. Asking about
+the class on every access then cost 66 steps more.
+
+What replaced it is a variable that remembers the *wrapper*, the object
+that names an instance's class and the order of its slots (chapter 73),
+of the last instance whose class was found plain. The slot functions
+compare it with `eq` before anything else, and a second one does the same
+with the wrapper of the last instance whose class reads plainly:
+
+```lisp
+(defun slot-value (object slot-name)
+  (if (and %slot-dispatch-anywhere
+           (not (eq (%instance-wrapper object) %plain-wrapper))
+           (not (eq (%instance-wrapper object) %plain-reader-wrapper))
+           (%slot-dispatching-p object 1))
+      (%slot-value-by-protocol object slot-name)
+      (%slot-value-directly object slot-name)))
+```
+
+A program that reads the slots of one kind of object after another, as
+most loops do, finds the wrapper there and asks nothing more. When the
+wrapper does not match, `%slot-dispatching-p` finds the metaclass from the
+wrappers alone, without `class-of`, and keeps the answer in the two
+variables as it goes. A slot access cost 13 steps more than with the
+shortcut. The variable `%slot-dispatch-anywhere` is still tested first,
+and is nil only while the library is loading, before the stores library's
+method exists. What we learned is that a fast
+path that depends on nobody using a feature is gone the day the system's
+own library uses it, where one that depends on what the last access found
+holds whoever uses the feature.
+
+The variable that remembers the last plain wrapper is compared before
 anything else, so whatever can make a plain class stop being plain must
 forget it. A method on one of the four functions is the obvious way, and
 adding one forgets it. The review found two more. A `defclass` could give
@@ -120,6 +157,9 @@ writes `make-instance` makes included.
 
 No Rust. In `clos.lisp`, the plainness test, its mask, and the slot
 functions' paths through the protocol; in `generic-functions.lisp`, the four generic
-functions, `validate-superclass`, and keeping the one variable true. A
-`slot-value` costs 151 steps where it cost 143, and catching a condition 27
-more, since making one now asks whether its class is plain.
+functions, `validate-superclass`, and keeping the two wrappers right. A
+`slot-value` cost 151 steps where it had cost 143 when this step landed,
+and catching a condition 27 more, since making one asks whether its class
+is plain. With the wrappers in place of the shortcut, the step benchmark
+of 4 December 2026 has `slot-value` at 164 steps, its `setf` at 153, and a
+reader accessor at 145.
