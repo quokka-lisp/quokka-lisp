@@ -45,3 +45,13 @@ redisplay-frame 5728
 redisplay-100-rows 3262884
 redisplay-100-button-rows 4817280
 redisplay-100-updating-rows 582273
+ash-right 119
+ash-left 101
+logand 90
+logior 90
+logxor 90
+mod 42
+floor 93
+random 277
+get-internal-real-time 88
+get-universal-time 94

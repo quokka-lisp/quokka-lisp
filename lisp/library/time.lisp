@@ -26,7 +26,7 @@
 (defun get-internal-run-time () (%now))
 
 (defun get-universal-time ()
-  (+ (values (floor (%now) 1000)) %unix-epoch))
+  (+ (%quotient (%now) 1000) %unix-epoch))
 
 ;;; Days since 1970-01-01 as a year, month (1-12) and day (1-31): the
 ;;; proleptic Gregorian calendar, by Howard Hinnant's `civil_from_days`,

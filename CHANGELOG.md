@@ -233,6 +233,14 @@ check and by CI, fails for a name defined in two Lisp files unless
 `scripts/lisp-names-allowed.txt` says why
 ([#255](https://github.com/quokka-lisp/quokka-lisp/issues/255)).
 
+`ash`, `logand`, `logior`, `logxor` and `mod` on two fixnums no longer take
+the path written for bignums: a shift right is 119 steps where it was
+1,428, a `logand` 90 where it was 210, a `mod` 42 where it was 195.
+Reading the clock is 88 steps where it was 601, its digits read by a
+loop rather than by `parse-integer`, which was some 500 of them. `(ash 1.5 2)` is a `type-error`,
+as in SBCL, where it answered 6.0. The forms are in the step benchmark
+([#256](https://github.com/quokka-lisp/quokka-lisp/issues/256)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

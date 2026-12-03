@@ -99,6 +99,56 @@ built on places works through it: `(incf (ldb (byte 4 0) (car cell)) 3)`
 evaluates the byte specifier and the inner place once each, and adds 3 to
 the field.
 
+## The price of a shift
+
+Everything above was written for integers of any size, and for a long time
+that was the only path, even for two small numbers. The review after phase
+5 (#211) measured what that cost, in steps of the machine (chapter 111),
+for one call on fixnums inside a loop, and found it far out of line with
+the arithmetic around it (#256). Phase 5 had added vectors of bytes, and
+the code that fills one is shifts and masks:
+
+| form | steps |
+| --- | --- |
+| `(ash i -2)` | 1,428 |
+| `(ash i 3)` | 315 |
+| `(logand i 255)` | 210 |
+| `(mod i 256)` | 195 |
+| a store into a byte vector and a read back | 26 |
+
+`ash` shifted left by multiplying by `(expt 2 count)` and right by
+`floor`ing a division by it, so a shift right computed a power of two by
+repeated squaring and then divided with two values. `logand` folded its
+arguments through `%logop2`, which asks whether either is a bignum and
+calls the operation through `funcall`. None of this is wrong for a bignum,
+and all of it is wasted on two fixnums, which is what nearly every call is.
+
+So each of these now begins by asking whether its arguments are two
+fixnums, and if so does the small thing directly, much as `<=` and `>=`
+go straight to the primitive when given two arguments (chapter 67).
+`logand`, `logior` and `logxor` call the primitives
+the bignum code uses on single limbs, `%fixnum-logand` and its siblings,
+which work on any fixnum. `ash` multiplies or divides by a power of two
+taken from a table of the sixty-two that are fixnums, and rounds a
+division of a negative number down, since an arithmetic shift right rounds
+towards minus infinity: `(ash -9 -2)` is -3, where the truncating
+`%quotient` gives -2. `mod` takes `rem`'s remainder and adds the divisor
+when the two have different signs. Anything else, a bignum, a count past
+the table, falls through to the general path as before.
+
+| form | steps before | after |
+| --- | --- | --- |
+| `(ash i -2)` | 1,428 | 119 |
+| `(ash i 3)` | 315 | 101 |
+| `(logand i 255)` | 210 | 90 |
+| `(mod i 256)` | 195 | 42 |
+
+The forms are in the step benchmark now, so a change that makes them dear
+again fails a test. Writing the edge cases for `bit-fields.lisp` found an
+older fault on the general path: `(ash 1.5 2)` answered 6.0, because only
+a shift of zero checked that the count was an integer and nothing checked
+the number. Both are checked now, and it is a `type-error`, as in SBCL.
+
 ## What did it cost?
 
 This step needed no Rust. It took about 90 lines of Lisp at the end of

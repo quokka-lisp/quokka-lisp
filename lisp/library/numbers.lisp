@@ -24,8 +24,15 @@
         (values quotient remainder))))
 
 ;;; `(mod n d)` — `floor`'s remainder, which has the divisor's sign.
+;;; Two integers take `rem`'s answer and move it to the divisor's side
+;;; when the two signs differ, without `floor`'s two values (#256).
 (defun mod (number divisor)
-  (nth-value 1 (floor number divisor)))
+  (if (and (integerp number) (integerp divisor))
+      (let ((remainder (rem number divisor)))
+        (if (or (eq remainder 0) (eq (< remainder 0) (< divisor 0)))
+            remainder
+            (+ remainder divisor)))
+      (nth-value 1 (floor number divisor))))
 
 ;;; A float by its sign bit, so that (abs -0.0) is 0.0, as in SBCL.
 (defun abs (number)

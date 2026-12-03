@@ -407,12 +407,47 @@
 ;;; converted to two's complement in enough limbs, the operation is done
 ;;; limb by limb, and the result converted back — as CPython does.
 
+;;; Are A and B both fixnums? Written out where it is used, rather than
+;;; called: the fast paths below exist to save the steps a call costs.
+(defmacro %fixnums-p (a b)
+  `(and (integerp ,a) (not (%bignump ,a)) (integerp ,b) (not (%bignump ,b))))
+
+;;; 2 to the powers 0 to 61, the largest that is a fixnum: a shift of a
+;;; fixnum is a multiplication or a division by one of them.
+(defvar %powers-of-two
+  (let ((powers (make-array 62)) (power 1))
+    ;; 2^62 is a bignum, and bignums are not loaded yet: stop before it.
+    (dotimes (i 62 powers)
+      (setf (svref powers i) power)
+      (if (< i 61) (setq power (* power 2))))))
+
+;;; A fixnum shifted by a fixnum, the shift a program does to pack bytes
+;;; and fields, without the general path's `expt` and `floor`: that cost
+;;; 1,400 steps a shift right, sixty times a vector store (#256). Right,
+;;; the quotient is rounded towards minus infinity, as an arithmetic shift
+;;; rounds; a count past every bit of a fixnum is 0 or -1.
+(defun ash (integer count)
+  (if (%fixnums-p integer count)
+      (cond ((< count 0)
+             (if (< count -61)
+                 (if (< integer 0) -1 0)
+                 (let* ((divisor (svref %powers-of-two (- count)))
+                        (quotient (%quotient integer divisor)))
+                   (if (and (< integer 0) (not (eq (rem integer divisor) 0)))
+                       (- quotient 1)
+                       quotient))))
+            ((< count 62) (* integer (svref %powers-of-two count)))
+            (t (%ash integer count)))
+      (%ash integer count)))
+
 ;;; A shift right past every bit is 0 or -1 without computing a power of
 ;;; two as large as the count, and shifting 0 is 0: `(logbitp
 ;;; most-positive-fixnum 0)` shifts by that much (ansi-test logbitp.3,
 ;;; which ran out of steps).
-(defun ash (integer count)
-  (cond ((eql integer 0) (if (integerp count) 0 (error 'type-error "not an integer" count)))
+(defun %ash (integer count)
+  (unless (integerp integer) (error 'type-error :datum integer :expected-type 'integer))
+  (unless (integerp count) (error 'type-error :datum count :expected-type 'integer))
+  (cond ((eql integer 0) 0)
         ((>= count 0) (* integer (expt 2 count)))
         ((>= (- count) (integer-length integer)) (if (minusp integer) -1 0))
         ;; `floor`, not `truncate`: shifting right rounds towards minus
@@ -468,12 +503,23 @@
             (setf (aref out i) (funcall op (aref x i) (aref y i))))
           (%from-twos out)))))
 
+;;; Two fixnums, the usual call, go straight to the primitive (#256): the
+;;; general fold through `%logop2` cost 210 steps for one `logand`.
 (defun logand (&rest integers)
-  (let ((r -1)) (dolist (n integers r) (setq r (%logop2 #'%fixnum-logand r n)))))
+  (let ((a (car integers)) (more (cdr integers)))
+    (if (and more (null (cdr more)) (%fixnums-p a (car more)))
+        (%fixnum-logand a (car more))
+        (let ((r -1)) (dolist (n integers r) (setq r (%logop2 #'%fixnum-logand r n)))))))
 (defun logior (&rest integers)
-  (let ((r 0)) (dolist (n integers r) (setq r (%logop2 #'%fixnum-logior r n)))))
+  (let ((a (car integers)) (more (cdr integers)))
+    (if (and more (null (cdr more)) (%fixnums-p a (car more)))
+        (%fixnum-logior a (car more))
+        (let ((r 0)) (dolist (n integers r) (setq r (%logop2 #'%fixnum-logior r n)))))))
 (defun logxor (&rest integers)
-  (let ((r 0)) (dolist (n integers r) (setq r (%logop2 #'%fixnum-logxor r n)))))
+  (let ((a (car integers)) (more (cdr integers)))
+    (if (and more (null (cdr more)) (%fixnums-p a (car more)))
+        (%fixnum-logxor a (car more))
+        (let ((r 0)) (dolist (n integers r) (setq r (%logop2 #'%fixnum-logxor r n)))))))
 
 (defun logbitp (index integer) (oddp (ash integer (- index))))
 

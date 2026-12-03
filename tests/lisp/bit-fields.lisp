@@ -33,3 +33,22 @@
 (let ((v (vector 0 255))) (setf (ldb (byte 2 0) (aref v 1)) 0) v)
 (let ((x 0)) (list (setf (mask-field (byte 4 4) x) #xFF) x))
 (let ((cell (list 0))) (incf (ldb (byte 4 0) (car cell)) 3) cell)
+
+;; The fixnum fast paths (#256) at their edges: counts at and past the
+;; width of a fixnum, negative numbers rounding down, the largest and
+;; smallest fixnums, and arguments that are not fixnums.
+(list (ash 1 61) (ash 1 62) (ash -1 62) (ash 3 0) (ash -3 0) (ash 0 100))
+(list (ash most-positive-fixnum 1) (ash most-negative-fixnum 1) (ash most-positive-fixnum 61))
+(list (ash -7 -1) (ash -8 -2) (ash -9 -2) (ash 7 -1) (ash -1 -100) (ash 5 -100)
+      (ash most-negative-fixnum -61) (ash most-negative-fixnum -62)
+      (ash most-positive-fixnum -61) (ash most-positive-fixnum -62))
+(list (ash (expt 2 70) -68) (ash -5 (- (expt 2 70))) (ash 5 (- (expt 2 70))))
+(list (logand most-negative-fixnum -1) (logior most-positive-fixnum most-negative-fixnum)
+      (logxor -1 most-positive-fixnum) (logand -6 7) (logand) (logior 5) (logxor 1 2 4)
+      (logand (expt 2 70) -1) (logior 1 (expt 2 70)))
+(list (mod -7 2) (mod 7 -2) (mod -7 -2) (mod 7 2) (mod most-negative-fixnum 3)
+      (mod 6 3) (mod -6 3) (mod (expt 2 70) 7) (mod (- (expt 2 70)) 7) (mod -7 5/2))
+(list (handler-case (mod 1 0) (division-by-zero () :division-by-zero))
+      (handler-case (ash 1.5 2) (type-error () :type-error))
+      (handler-case (logand 1.0 2) (type-error () :type-error))
+      (handler-case (mod 'a 2) (type-error () :type-error)))

@@ -92,7 +92,10 @@ a form can see goes through one function:
 Recording, it asks the host and keeps the answer; replaying, it gives back
 the next answer kept, and asks nothing. `ask` is a function rather than a
 value so that a replay never makes the request at all. The clock (`%now`
-in `threads.lisp`) goes through it as `:time`, a line read at the listener
+in `threads.lisp`) goes through it as `:time`, its answer read from the
+host's string of digits by a loop over the digits rather than by
+`parse-integer`, which cost a game reading the clock every frame some
+five hundred steps a reading (#256); a line read at the listener
 as `:line`, and the text `load` reads as `:source`. `sleep` replayed
 returns at once, since the time it would read afterwards is in the journal
 too. This is the *record and replay* technique of deterministic replay

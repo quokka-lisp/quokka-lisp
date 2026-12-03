@@ -261,7 +261,16 @@
 
 ;;; The time, as the host tells it, in milliseconds since 1970: the machine
 ;;; has no clock of its own, and never will (`docs/processes.md`).
-(defun %now () (%host-answer :time (lambda () (values (parse-integer (%current-time))))))
+;;; The host's answer is milliseconds since 1970 as decimal digits, nothing
+;;; else, so a loop over the digits reads it; `parse-integer`, which
+;;; skips spaces, takes a sign and a radix and returns two values, was
+;;; some five hundred of the six hundred steps a reading cost (#256).
+(defun %now () (%host-answer :time (lambda () (%clock-value (%current-time) 0 0))))
+
+(defun %clock-value (digits at value)
+  (if (< at (length digits))
+      (%clock-value digits (+ at 1) (+ (* value 10) (- (char-code (aref digits at)) 48)))
+      value))
 
 ;;; The host time SECONDS from now, a real number of them.
 (defun %deadline (seconds)
