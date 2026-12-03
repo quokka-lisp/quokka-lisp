@@ -40,7 +40,7 @@ winding down), #265 (a background debugger says one line before it waits),
   told inside it.
 
 Two numbers that are asserted in tests and change with the library: a warm
-rebuild reports `(:FORMS 3328 :REPLACED 2357)` (`differential.rs`), and the
+rebuild reports `(:FORMS 3330 :REPLACED 2359)` (`differential.rs`), and the
 image format is 14.
 
 **Where the history is.** This file holds what is standing. How each step

@@ -42,7 +42,9 @@ that `next` expanded `bump`.
 The compiler already passes the two places that matter. When it compiles a
 call of a global function, it emits an instruction that fetches the
 function from the symbol at run time, and when it meets a global macro, it
-expands it. Both now note the name, if someone asked:
+expands it. Both now note the name, if someone asked, and so does a third
+place, added later for the warnings below: reading a variable that no
+binding around it supplies.
 
 ```lisp
 (defun %note-reference (kind name)
@@ -51,9 +53,13 @@ expands it. Both now note the name, if someone asked:
           (if (member name (car %references))
               nil
               (rplaca %references (cons name (car %references))))
-          (if (member name (cdr %references))
-              nil
-              (rplacd %references (cons name (cdr %references)))))
+          (if (eq kind ':variable)
+              (if (member name (cdr (cdr %references)))
+                  nil
+                  (rplacd (cdr %references) (cons name (cdr (cdr %references)))))
+              (if (member name (car (cdr %references)))
+                  nil
+                  (rplaca (cdr %references) (cons name (car (cdr %references)))))))
       nil))
 ```
 
@@ -72,6 +78,31 @@ names for them, from its `sb-introspect` module:
 (who-calls 'next)              ; the definitions that call NEXT
 (who-macroexpands 'bump)       ; (#<DEFINITION :FUNCTION NEXT>)
 ```
+
+The same notes give a warning when a definition names something nobody has
+defined (#110). `eval` keeps what each definition named, and when the unit
+ends, a line at a terminal, a file given to `load` or an entry in the
+listener, it warns of each function or variable that is still undefined:
+
+```
+WARNING: undefined function: UNDEFINED-THING-ZZ
+WARNING: undefined variable: UNBOUND-ZZ
+```
+
+The review after phase 5 (#211) found two of these warnings wrong. A
+variable can be made special just where it is used, `(defun f () (declare
+(special x)) x)`, which reads whatever dynamic binding of `x` is in force
+when `f` runs. The compiler knew `x` was not lexical there, but it noted the
+read like any other, and the warning called `x` undefined, where SBCL says
+nothing. The compiler now asks `%declared-special-p`, which looks for a
+`special` declaration naming the variable in the scope around the read, and
+notes the read only when there is none. The second was the name of a setf
+function. `(setf (accessor x) 2)` calls the function `(setf accessor)`,
+which Quokka keeps in an uninterned symbol named `(SETF ACCESSOR)`
+(chapter 66), so the note held that symbol and the warning printed
+`#:|(SETF ACCESSOR)|`. The symbol now carries its owner on its property
+list, and the warning names the function as it was written, `(SETF
+ACCESSOR)`.
 
 ## Stale, not recompiled at once
 

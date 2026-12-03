@@ -1720,6 +1720,18 @@
 ;;; run time. Which is chapter 26's distinction, and the reason for it — a
 ;;; lexical binding is created and destroyed by code the compiler can see in
 ;;; full, and a global is reachable by anything at any time.
+;;; Whether a `special` declaration in ENV names NAME (#263). A variable
+;;; read under one is declared where it is used, as in `(defun f () (declare
+;;; (special x)) x)`, and is not the slip of the fingers that an undefined
+;;; variable's warning is for; SBCL does not warn of it either. Asked only of
+;;; a variable `%lookup` found no lexical binding for.
+(defun %declared-special-p (name env)
+  (if (null env)
+      nil
+      (if (if (eq (car (car env)) ':special) (member name (cdr (car env))) nil)
+          t
+          (%declared-special-p name (cdr env)))))
+
 (defun %compile (form env tail)
   (cond ((null form) (%emit (list 'NIL)))
         ((eq form t) (%emit (list 'T)))
@@ -1730,7 +1742,9 @@
                (let ((place (%lookup form env 0 ':variable)))
                  (if place
                      (%emit (list 'LREF (car place) (cdr place)))
-                     (progn (%note-reference ':variable form)
+                     (progn (if (%declared-special-p form env)
+                                nil
+                                (%note-reference ':variable form))
                             (%emit (list 'GREF (%constant-index form)))))))))
         ((consp form) (%compile-cons form env tail))
         (t (%compile-value form))))

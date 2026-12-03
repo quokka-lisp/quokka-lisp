@@ -69,11 +69,15 @@ where `defun` is defined:
         (let ((symbol (make-symbol (%string-append "(SETF "
                                                    (%string-append (symbol-name name) ")")))))
           (%set-symbol-plist name (cons '%setf-function (cons symbol (symbol-plist name))))
+          (%set-symbol-plist symbol (cons '%setf-function-of (cons name nil)))
           symbol))))
 ```
 
 The symbol is uninterned, so it belongs to no package and nothing can
-find it by reading `(SETF FOO)`; only the property list leads to it.
+find it by reading `(SETF FOO)`; only the property list leads to it. Its
+own property list leads back to `foo`. That line was added after phase 6
+(#263), when a warning printed the hidden symbol, `#:|(SETF FOO)|`, where
+the program had written `(setf foo)`; chapter 85 tells it.
 `%setf-function-symbol-if-any` is the same search without the making,
 for `fboundp` and `fdefinition`, which should answer a question about a
 name without changing anything.

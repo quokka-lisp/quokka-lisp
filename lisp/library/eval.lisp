@@ -83,6 +83,13 @@
       (unless (%variable-known-p name)
         (pushnew (cons :variable name) %undefined-pending :test #'equal)))))
 
+;;; A function's name as the program wrote it: the symbol that holds
+;;; `#'(setf foo)` is uninterned and named "(SETF FOO)", and printed it
+;;; would read `#:|(SETF FOO)|` (#263).
+(defun %written-function-name (symbol)
+  (let ((owner (and (symbolp symbol) (get symbol '%setf-function-of))))
+    (if owner (list 'setf owner) symbol)))
+
 (defun %function-known-p (name)
   (or (not (symbolp name)) (fboundp name) (special-operator-p name)))
 
@@ -96,7 +103,7 @@
     (dolist (entry pending)
       (if (eq (car entry) :function)
           (unless (%function-known-p (cdr entry))
-            (warn 'style-warning "undefined function" (cdr entry)))
+            (warn 'style-warning "undefined function" (%written-function-name (cdr entry))))
           (unless (%variable-known-p (cdr entry))
             (warn 'warning "undefined variable" (cdr entry)))))))
 

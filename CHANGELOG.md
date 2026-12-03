@@ -279,6 +279,11 @@ array's element type. Each is a `simple-error` with SBCL's message, where
 the array used to take the target's type silently
 ([#262](https://github.com/quokka-lisp/quokka-lisp/issues/262)).
 
+A variable declared special where it is read draws no warning that it is
+undefined, and an undefined setf function is named as written, `(SETF
+FOO)`, not by the symbol that holds it
+([#263](https://github.com/quokka-lisp/quokka-lisp/issues/263)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

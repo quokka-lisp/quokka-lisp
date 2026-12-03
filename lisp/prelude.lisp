@@ -281,6 +281,9 @@
         (let ((symbol (make-symbol (%string-append "(SETF "
                                                    (%string-append (symbol-name name) ")")))))
           (%set-symbol-plist name (cons '%setf-function (cons symbol (symbol-plist name))))
+          ;; And the way back, so that a message can name the function as
+          ;; it was written, `(setf foo)`, and not by this symbol (#263).
+          (%set-symbol-plist symbol (cons '%setf-function-of (cons name nil)))
           symbol))))
 
 ;; A function name as the symbol whose function cell holds it.

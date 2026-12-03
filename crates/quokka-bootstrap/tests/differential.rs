@@ -427,7 +427,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3328 :REPLACED 2357)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3330 :REPLACED 2359)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -3089,6 +3089,28 @@ fn what_is_named_and_not_defined_is_warned_about() {
     );
     assert_eq!(out, "=> \"undefined function: NOPE2-ZZ\"\n=> :MUFFLED\n");
     assert_eq!(errors, "");
+}
+
+/// A variable declared special where it is read is not undefined, and a
+/// setf function is named as the program wrote it (#263): SBCL warns of
+/// neither the first nor names the second by an internal symbol.
+#[test]
+fn a_local_special_is_known_and_a_setf_function_is_named_as_written() {
+    let (out, errors) = run_compiled_with_errors(
+        "(defun u8 () (declare (special dyn-zz)) dyn-zz) \
+         (defun u9 () (let ((dyn2-zz 1)) (declare (special dyn2-zz)) dyn2-zz)) \
+         (defun u10 () (locally (declare (special dyn3-zz)) dyn3-zz)) \
+         (defun u11 () (locally (declare (special other-zz)) unbound2-zz)) \
+         (defun u12 () (setf (undefined-accessor-zz 1) 2)) \
+         (defun (setf acc-zz) (v x) x v) \
+         (defun u13 () (setf (acc-zz 1) 2))",
+    );
+    assert!(out.ends_with("=> U13\n"), "{out}");
+    assert_eq!(
+        errors,
+        "WARNING: undefined variable: UNBOUND2-ZZ\n\
+         WARNING: undefined function: (SETF UNDEFINED-ACCESSOR-ZZ)\n"
+    );
 }
 
 /// `run_compiled`, with LINES typed at the console, each ending in a
