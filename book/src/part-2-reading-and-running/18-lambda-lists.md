@@ -135,16 +135,29 @@ that cannot tell those apart cannot implement `&key` correctly, because
 
 So `bind_lambda_list` binds a missing parameter to a **marker** rather than to
 nil, and the generated `let*` turns the marker into the default. The marker is
-a symbol interned under a name with a space in it:
+a symbol named `UNSUPPLIED MARKER` that no name reaches. It lives in the
+heap's static area beside `nil` and `t` (chapter 11), it belongs to no
+package, and it was never put in the table that the reader and `intern`
+look names up in. So there is no way to write it or to look it up, and a
+program cannot pass it as an argument: a value the user cannot forge.
 
-```text
-UNSUPPLIED MARKER
+Our first marker was an ordinary interned symbol under that name, and the
+space in the name did the protecting. The bootstrap reader has no
+`|bar quoting|`, so a space ends a token and no input could name the symbol;
+it was the trick chapter 15's backquote markers use. That held until the
+world got a reader of its own, written in Lisp, which has `|...|` because
+Common Lisp requires it. From then on `quokka::|UNSUPPLIED MARKER|` named
+the marker, and passing it made a supplied argument look unsupplied:
+
+```lisp
+(defun f (&optional (x 5 xp)) (list x xp))
+(f 'quokka::|UNSUPPLIED MARKER|)   ; was (5 NIL); now the symbol and T
 ```
 
-The reader has no `|bar quoting|`, so a space ends a token and no input can
-name this symbol. It is the trick from chapter 15's backquote markers, used
-again for the same reason: a value the user cannot forge, obtained by making
-it *unwriteable* rather than by hiding it.
+The review after phase 5 found it (#248), and the marker moved into the
+static area. That cost a change of image format, because every compiled
+function with an `&optional` or `&key` parameter quotes the marker, and a
+saved world must find it in the same place when it is loaded again.
 
 ## &key, and the details that only a standard has
 

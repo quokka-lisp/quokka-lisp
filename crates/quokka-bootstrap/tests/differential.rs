@@ -1171,6 +1171,32 @@ fn a_condition_notification_is_never_lost() {
     assert_eq!(out, "=> T\n=> (300 0)\n");
 }
 
+/// No name reaches the unsupplied marker (#248). It was a symbol interned
+/// as `UNSUPPLIED MARKER`, which the Lisp reader's `|...|` and `%intern`
+/// could both name, and passing it made a supplied argument look
+/// unsupplied: `(f (quokka::%intern "UNSUPPLIED MARKER"))` answered
+/// `(5 NIL)`. Now it is a static symbol in no package, and a symbol of that
+/// name is an ordinary argument like any other.
+#[test]
+fn no_name_reaches_the_unsupplied_marker() {
+    let out = run_compiled(
+        "(defun f (&optional (x 5 xp)) (list (symbolp x) xp)) \
+         (f) \
+         (f nil) \
+         (f (quokka::%intern \"UNSUPPLIED MARKER\")) \
+         (f 'quokka::|UNSUPPLIED MARKER|) \
+         (defun g (&key (k 1 kp)) (list (symbolp k) kp)) \
+         (g) \
+         (g :k 'quokka::|UNSUPPLIED MARKER|) \
+         (destructuring-bind (&optional (d 2 dp)) (list 'quokka::|UNSUPPLIED MARKER|) (list (symbolp d) dp))",
+    );
+    assert_eq!(
+        out,
+        "=> F\n=> (NIL NIL)\n=> (T T)\n=> (T T)\n=> (T T)\n\
+         => G\n=> (NIL NIL)\n=> (T T)\n=> (T T)\n"
+    );
+}
+
 /// A special variable has a value cell in each process that binds it (#175):
 /// a new thread sees the global value, not its creator's binding; a thread's
 /// binding is its own while other processes run; `setq` of a variable a

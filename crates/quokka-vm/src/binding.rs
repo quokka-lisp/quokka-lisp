@@ -79,6 +79,15 @@ pub fn set<'h>(mc: &mut Mutation<'h>, symbol: Value<'h>, v: Value<'h>) {
     }
 }
 
+/// Is SYMBOL one the machine never lets a program bind or assign: `nil`,
+/// `t` or a keyword, each of which must go on meaning itself? `set` and
+/// `makunbound` ask this of a name computed at run time (#113), and so
+/// does `progv`, which binds one (#248). A `defconstant` name is the
+/// library's to refuse (`%progv`), since only it knows the name is one.
+pub fn is_constant<'h>(mc: &Mutation<'h>, symbol: Value<'h>) -> bool {
+    symbol.is_nil() || symbol == Value::T || mc.is_keyword(symbol)
+}
+
 /// Make sure SYMBOL has a cell index and the running process a cell for
 /// it, so that [`bind`] cannot fail. Called before the binding's record is
 /// pushed, so that a binding that cannot be made leaves no record behind.

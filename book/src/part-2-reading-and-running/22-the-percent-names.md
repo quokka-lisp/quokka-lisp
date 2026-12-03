@@ -159,30 +159,42 @@ internal symbols in the implementation's package and a program would never see
 them; here they sit in the same namespace as `car`, distinguished only by
 spelling.
 
-## The three you cannot type
+## The ones you cannot type
 
 A fourth category, and the most interesting one, because these are hidden by a
 mechanism rather than a convention:
 
 | | Where | Chapter |
 | --- | --- | --- |
-| `UNQUOTE MARKER` | the reader, between reading `,` and handling the list | 15 |
+| `UNQUOTE MARKER` | the bootstrap reader, between reading `,` and handling the list | 15 |
 | `SPLICE MARKER` | the same, for `,@` | 15 |
-| `UNSUPPLIED MARKER` | lambda lists, meaning "no argument was given" | 18 |
 
-Each name **contains a space**. Quokka's reader has no `|bar quoting|`, so a
-space ends a token, and therefore *no input can produce these symbols*. They
-are not hidden by a naming convention anybody could ignore. They cannot be
-written.
+Each name **contains a space**. The bootstrap reader has no `|bar quoting|`,
+so a space ends a token, and *no input it reads can produce these symbols*.
+They are not hidden by a naming convention anybody could ignore. They cannot
+be written.
 
-That difference matters. `%set-aref` is a request; `UNSUPPLIED MARKER` is a
-guarantee. The first relies on a programmer reading a prefix and deciding to
-behave; the second relies on the reader being unable to make the symbol at
-all. Where correctness depends on the distinction, as it does when an
-unsupplied argument must be told apart from `nil` and a comma marker must not
-be forgeable, the convention was not good enough and the guarantee was used
-instead. A rule that can be followed needs discipline, and a rule that cannot
-be broken needs none.
+That difference matters. `%set-aref` is a request; a marker is a guarantee.
+The first relies on a programmer reading a prefix and deciding to behave; the
+second relies on there being no way to make the symbol at all. Where
+correctness depends on the distinction, as it does when a comma marker must
+not be forgeable, the convention was not good enough and the guarantee was
+used instead. A rule that can be followed needs discipline, and a rule that
+cannot be broken needs none.
+
+A built world reads with its own reader, written in Lisp, which has `|...|`
+because Common Lisp requires it, so there the space no longer stops anyone.
+The backquote markers do not mind: only the bootstrap reader makes them, and
+nothing in a built world gives a symbol of that name any meaning.
+
+The table had a third row until the review after phase 5. The unsupplied
+marker, the value a lambda list gives a parameter that got no argument
+(chapter 18), was an interned symbol named `UNSUPPLIED MARKER`, kept safe the
+same way. In a built world `quokka::|UNSUPPLIED MARKER|` named it, and
+passing it as an argument made a supplied argument look unsupplied (#248).
+It is now a symbol in the heap's static area that no package holds and no
+name finds, so its guarantee is kept by where it lives instead of by what it
+is called.
 
 ## What the convention costs, and when it goes
 

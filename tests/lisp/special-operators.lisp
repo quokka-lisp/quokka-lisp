@@ -34,6 +34,16 @@
 (progv '(*x*) '(53) (progv '(*x*) '(54) *x*))
 *x*
 
+;; A constant cannot be bound, by progv either (#248): nil, t, a keyword and
+;; a defconstant name each signal, and nothing is left bound.
+(defconstant +fixed+ 7)
+(progv (list nil) (list 1) (symbol-value nil))
+(progv (list t) (list 5) (symbol-value t))
+(progv (list :key) (list 5) (symbol-value :key))
+(progv (list '+fixed+) (list 8) +fixed+)
+(progv (list '*x* nil) (list 70 1) *x*)
+(list *x* (symbol-value nil) t +fixed+)
+
 ;; The body's values all come back, and the lexical variables around it are
 ;; visible inside.
 (multiple-value-list (progv '(*x*) '(60) (values *x* 'second)))

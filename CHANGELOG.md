@@ -201,6 +201,14 @@ marks its token instead of taking it out of the queue without the mutex,
 and a waiter whose time ran out just after it was told answers t
 ([#252](https://github.com/quokka-lisp/quokka-lisp/issues/252)).
 
+`progv` no longer binds a constant: `nil`, `t`, a keyword or a
+`defconstant` name signals an error, as in SBCL, where it used to bind it
+and leave `(symbol-value nil)` answering 1 inside. The unsupplied marker
+of lambda lists is a symbol in the heap's static area that no package
+holds, where `quokka::|UNSUPPLIED MARKER|` used to name it and make a
+supplied argument look unsupplied. Image format 14
+([#248](https://github.com/quokka-lisp/quokka-lisp/issues/248)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

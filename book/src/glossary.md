@@ -1107,7 +1107,7 @@ a dead one would keep what it last held alive. ([25](part-3-compiling/25-a-machi
 **Stale (definition).** A definition whose compiled code is older than what its form now means, because a macro it expanded, or a name it called that has since become a macro, was defined after it was compiled. The world marks it, and recompiles it from its kept form when asked. ([85](part-9-definitions/85-who-uses-what.md))
 
 <a id="static-area"></a>
-**Static area.** The first words of the heap, which the collector copies verbatim and never relocates. A reference into it is therefore a compile-time constant, which is how `nil` can be an ordinary symbol *and* `Value::NIL` a Rust constant. `t` lives there too; the keyword package will. ([11](part-2-reading-and-running/11-the-trouble-with-nil.md))
+**Static area.** The first words of the heap, which the collector copies verbatim and never relocates. A reference into it is therefore a compile-time constant, which is how `nil` can be an ordinary symbol *and* `Value::NIL` a Rust constant. `t` lives there too, and so does the unsupplied marker of [lambda lists](#lambda-list), a symbol kept there so that no name reaches it (#248); the keyword package will. ([11](part-2-reading-and-running/11-the-trouble-with-nil.md))
 
 <a id="stream"></a>
 **Step allowance.** A number of its own steps that a [process](#process) may run before the machine ends it, as `terminate-thread` would. Only the process's own steps count, so it is given up at the same point on every machine, however the host [slices](#slice) the run. A world replaying its journal gives one to each form, so that a form that does not end cannot keep the world from opening. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))

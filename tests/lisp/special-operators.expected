@@ -18,6 +18,13 @@
 => 1
 => 54
 => 1
+=> +FIXED+
+!! error
+!! error
+!! error
+!! error
+!! error
+=> (1 NIL T 7)
 => (60 SECOND)
 => (LEXICAL 61)
 => *MADE*

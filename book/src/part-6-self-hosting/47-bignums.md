@@ -213,11 +213,16 @@ functions constantly, made it impossible to miss.
 
 The fix is a small cache in the heap. A system symbol the machine needs on a
 hot path is found by name once and then kept in a vector the collector knows
-about. The unsupplied marker and the arithmetic fallback functions both use
-it. The cache is not part of the world: saving an image drops it, and a
-loaded world fills it again as it goes, so two images of the same world
-still compare equal. With it, the twelve tier-1 differential files run in
-five seconds instead of eighteen.
+about. The arithmetic fallback functions use it, and so do a few symbols the
+machine reads while it runs processes. The cache is not part of the world:
+saving an image drops it, and a loaded world fills it again as it goes, so
+two images of the same world still compare equal. With it, the twelve tier-1
+differential files ran in five seconds instead of eighteen.
+
+The unsupplied marker was the cache's first user. It no longer needs one: it
+became a symbol in the heap's static area beside `nil` and `t` (#248,
+chapter 18), so that no name could reach it, and the machine now refers to
+it as a constant, `Value::UNSUPPLIED`, the way it refers to `nil`.
 
 ## What did it cost?
 

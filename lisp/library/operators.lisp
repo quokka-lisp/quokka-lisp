@@ -34,11 +34,16 @@
 ;;; left is bound and then made unbound, as CLHS says: the binding is what
 ;;; puts its old value back afterwards.
 (defun %progv (symbols values body)
-  (if (null symbols)
-      (funcall body)
-      (%dynamic-bind (car symbols) (car values)
-        (if (null values) (makunbound (car symbols)))
-        (%progv (cdr symbols) (cdr values) body))))
+  (cond ((null symbols) (funcall body))
+        ;; A constant keeps its value (#248): `nil`, `t`, a keyword or a
+        ;; `defconstant` name, as SBCL refuses them, with a `simple-error`.
+        ;; The compiler refuses to bind one by name, and `set` refuses to
+        ;; assign one, so `progv` was the way round both.
+        ((and (symbolp (car symbols)) (%constant-name-p (car symbols)))
+         (error "Cannot bind ~S: it is a constant." (car symbols)))
+        (t (%dynamic-bind (car symbols) (car values)
+             (if (null values) (makunbound (car symbols)))
+             (%progv (cdr symbols) (cdr values) body)))))
 
 ;;; ------------------------------------------------------------------------
 ;;; load-time-value

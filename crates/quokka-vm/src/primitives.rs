@@ -1861,7 +1861,7 @@ pub fn call_slice<'h>(
             // (#113). The compiler refuses to bind or assign one by name;
             // this is the same rule for a name computed at run time.
             if matches!(prim, Prim::Set | Prim::Makunbound)
-                && (args[0].is_nil() || args[0] == Value::T || mc.is_keyword(args[0]))
+                && crate::binding::is_constant(mc, args[0])
             {
                 return Err(EvalError::WrongType {
                     name,

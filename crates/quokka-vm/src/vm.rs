@@ -2378,6 +2378,16 @@ impl Vm<'_, '_> {
                         wanted: "a symbol",
                     });
                 }
+                // A name computed at run time, so the compiler's refusal to
+                // bind a constant cannot have seen it (#248). `%progv`
+                // refuses first, with SBCL's error; this is for any other
+                // caller of the instruction.
+                if crate::binding::is_constant(self.mc, symbol) {
+                    return self.fail(EvalError::WrongType {
+                        name: "PROGV",
+                        wanted: "a symbol that is not a constant: nil, t and keywords keep their values",
+                    });
+                }
                 if let Err(e) = self.bind_special(symbol, value) {
                     return self.fail(e);
                 }

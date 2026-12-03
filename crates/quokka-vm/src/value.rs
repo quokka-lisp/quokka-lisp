@@ -221,6 +221,14 @@ impl<'h> Value<'h> {
         PhantomData,
     );
 
+    /// What a parameter that got no argument holds until its default is
+    /// computed (`lambda_list`): a static, uninterned symbol that no name
+    /// reaches (#248).
+    pub const UNSUPPLIED: Value<'h> = Value(
+        ((crate::heap::statics::UNSUPPLIED_INDEX as u64) << TAG_BITS) | TAG_OBJECT,
+        PhantomData,
+    );
+
     /// Marks a variable or slot that has no value.
     ///
     /// Never visible to Lisp code: reading an unbound variable signals rather

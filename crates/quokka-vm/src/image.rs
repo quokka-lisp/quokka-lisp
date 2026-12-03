@@ -117,7 +117,11 @@ pub const MAGIC: u64 = u64::from_le_bytes(*b"QUOKKA\0\0");
 /// bytes and of doubles.
 ///
 /// **Version 13** (#223): a process has a slot more, its step allowance.
-pub const FORMAT_VERSION: u64 = 13;
+///
+/// **Version 14** (#248): the static area holds a third symbol after `nil`
+/// and `t`, the unsupplied marker, which was an interned symbol that
+/// `quokka::|UNSUPPLIED MARKER|` could name.
+pub const FORMAT_VERSION: u64 = 14;
 
 /// Words before the heap's own: magic, version, length, checksum, scalars,
 /// and how much machine the image needs.

@@ -245,29 +245,34 @@ pub mod statics {
     pub const NIL_INDEX: usize = 0;
     /// Where the symbol `t` lives: immediately after `nil`.
     pub const T_INDEX: usize = NIL_INDEX + HEADER_WORDS + symbol::SLOTS;
+    /// Where the unsupplied marker lives, after `t` (#248): the value
+    /// `lambda_list::bind` gives a parameter that got no argument. A symbol
+    /// in no package and not in the obarray, so no name reaches it: not the
+    /// reader's `|...|`, not `%intern`. Static, so it is the same object in
+    /// every image of a world and the machine needs no lookup to find it.
+    pub const UNSUPPLIED_INDEX: usize = T_INDEX + HEADER_WORDS + symbol::SLOTS;
 }
 
 /// The slots of the symbol cache ([`Mutation::cached_symbol`]).
 pub mod symbol_cache {
-    /// `UNSUPPLIED MARKER`, which `lambda_list::bind` gives a parameter that
-    /// got no argument.
-    pub const UNSUPPLIED: usize = 0;
     /// The first of the arithmetic fallbacks, one slot each from here.
-    pub const FALLBACKS: usize = 1;
+    /// (Slot 0 was the unsupplied marker's until #248 made the marker a
+    /// static object; the cache is never saved, so renumbering is free.)
+    pub const FALLBACKS: usize = 0;
     /// `%SIGNAL-MACHINE-ERROR`, which the machine calls with an error of
     /// its own once the library defines it (#125). After the twelve
     /// fallbacks.
-    pub const MACHINE_ERROR: usize = 13;
+    pub const MACHINE_ERROR: usize = 12;
     /// `%INTERRUPTS-DEFERRED`, which the machine reads at every step while
     /// a process has been told to end and has not yet (`threads.lisp`).
-    pub const INTERRUPTS_DEFERRED: usize = 14;
+    pub const INTERRUPTS_DEFERRED: usize = 13;
     /// `%TERMINATE-PROCESS`, what such a process unwinds towards.
-    pub const TERMINATE_PROCESS: usize = 15;
+    pub const TERMINATE_PROCESS: usize = 14;
     /// `%EVENT-POSTED`, true when something was posted to the command loop
     /// while it was not waiting for an event (`%post-event`, #149).
-    pub const EVENT_POSTED: usize = 16;
+    pub const EVENT_POSTED: usize = 15;
     /// How many slots the cache has.
-    pub const SLOTS: usize = 17;
+    pub const SLOTS: usize = 16;
 }
 
 /// How many buckets the obarray's index starts with
@@ -1212,9 +1217,10 @@ impl<'h> Mutation<'h> {
     /// The system symbol called `name`, found once and then remembered in
     /// slot `slot` of the symbol cache — for the names the machine itself
     /// needs on a hot path, where [`Self::intern`]'s walk of the whole symbol
-    /// table on every call is far too slow: the unsupplied marker on each call
-    /// with `&optional` or `&key` (#16 found it costing 50 µs a call), and
-    /// the arithmetic fallbacks. The slots are fixed in [`symbol_cache`].
+    /// table on every call is far too slow (#16 found it costing 50 µs a
+    /// call for the unsupplied marker, which is now a static symbol, #248):
+    /// the arithmetic fallbacks and the symbols the machine reads while it
+    /// runs processes. The slots are fixed in [`symbol_cache`].
     pub fn cached_symbol(&mut self, slot: usize, name: &str) -> Value<'h> {
         // `nil` is a heap object too (a symbol in the static area), so the
         // empty cache is recognised as nil, not as "not an object".
@@ -1793,11 +1799,25 @@ impl Heap {
             assert_eq!(nil, Value::NIL, "nil must be the first static object");
             let t = mc.alloc(ObjectType::Symbol, symbol::SLOTS);
             assert_eq!(t, Value::T, "t must follow nil in the static area");
+            let marker = mc.alloc(ObjectType::Symbol, symbol::SLOTS);
+            assert_eq!(
+                marker,
+                Value::UNSUPPLIED,
+                "the unsupplied marker must follow t in the static area"
+            );
 
             // The names live in the static area too, so nothing here needs to
             // point into collected space on an empty heap.
             let nil_name = mc.alloc_constant_string("NIL");
             let t_name = mc.alloc_constant_string("T");
+            let marker_name = mc.alloc_constant_string(crate::lambda_list::UNSUPPLIED);
+
+            // The marker is an uninterned symbol, as `make-symbol` makes
+            // one: no home package, and never put in the obarray below.
+            mc.set_slot(marker, symbol::NAME, marker_name);
+            mc.set_slot(marker, symbol::VALUE, Value::UNBOUND);
+            mc.set_slot(marker, symbol::FUNCTION, Value::UNBOUND);
+            mc.set_slot(marker, symbol::HOME, Value::NIL);
 
             for (s, name) in [(nil, nil_name), (t, t_name)] {
                 mc.set_slot(s, symbol::NAME, name);

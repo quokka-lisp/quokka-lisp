@@ -57,17 +57,17 @@
 //! # The unsupplied marker
 //!
 //! "No argument was given" has to be distinguishable from "nil was given",
-//! because `(f)` and `(f nil)` must be able to differ. The marker is a symbol
-//! interned under a name containing a space:
+//! because `(f)` and `(f nil)` must be able to differ. The marker is
+//! [`Value::UNSUPPLIED`], a symbol named `UNSUPPLIED MARKER` that lives in
+//! the static area after `nil` and `t` and is in no package and not in the
+//! obarray. No name reaches it, so no program can pass it as an argument
+//! and make a supplied argument look unsupplied.
 //!
-//! ```text
-//! UNSUPPLIED MARKER
-//! ```
-//!
-//! The reader has no `|bar quoting|`, so a space ends a token and no input can
-//! name this symbol. It is the same trick the backquote markers use
-//! (chapter 15), for the same reason: a value the user cannot forge, obtained
-//! by making it unwriteable rather than by hiding it.
+//! It used to be an interned symbol whose name has a space in it, on the
+//! reasoning that a space ends a token so no input can name it, the trick
+//! the bootstrap reader's backquote markers use (chapter 15). The Lisp
+//! reader has `|...|`, though, and `quokka::|UNSUPPLIED MARKER|` named it
+//! (#248).
 //!
 //! # Macros
 //!
@@ -83,9 +83,9 @@ use crate::error::EvalError;
 use crate::heap::Mutation;
 use crate::value::Value;
 
-/// The name of the symbol that means "no argument was supplied".
-///
-/// Contains a space, so no input can produce it. See the module docs.
+/// The name of [`Value::UNSUPPLIED`], the symbol that means "no argument was
+/// supplied". Only a name to print: nothing finds the marker by it. See the
+/// module docs.
 pub const UNSUPPLIED: &str = "UNSUPPLIED MARKER";
 
 /// Which kind of lambda list this is.
@@ -258,7 +258,7 @@ pub fn rewrite<'h>(
         return Ok((params, body));
     }
 
-    let marker = mc.intern(UNSUPPLIED);
+    let marker = Value::UNSUPPLIED;
     let quoted_marker = quote(mc, marker);
 
     // ---- the simple lambda list -----------------------------------------
@@ -652,8 +652,7 @@ fn destructure_keys<'h>(
     let quote_ = mc.intern("QUOTE");
     let eq = mc.intern("EQ");
     let if_ = mc.intern("IF");
-    let marker = mc.intern(UNSUPPLIED);
-    let marker = list2(mc, quote_, marker);
+    let marker = list2(mc, quote_, Value::UNSUPPLIED);
     let mut keywords = Vec::new();
     for e in keys {
         let keyword = keyword_of(mc, e);
@@ -947,10 +946,7 @@ pub fn bind<'h>(
     let mut saw_key = false;
     let mut keys: Vec<(Value<'h>, Value<'h>)> = Vec::new();
     let mut allow_other_keys = false;
-    let marker = mc.cached_symbol(
-        crate::heap::symbol_cache::UNSUPPLIED,
-        crate::lambda_list::UNSUPPLIED,
-    );
+    let marker = Value::UNSUPPLIED;
 
     while param.is_cons() {
         let name = mc.car(param);
