@@ -2370,6 +2370,32 @@ fn tab_completes_a_name_from_what_the_package_sees() {
     );
 }
 
+/// A name that thousands of names begin with opens a list at once: the
+/// shortest are ranked and the rest counted, and the count is of every name
+/// that matched (#238). `%handler-case`, the compiler's own special
+/// operator, is one of them, and asking what it is no longer signals.
+#[test]
+fn a_long_list_of_names_is_counted() {
+    let (mut q, first) = listener();
+    let id = focused(&first);
+    edit(&mut q, id, "(quokka::%");
+    let list = press(&mut q, id, "Tab", "Tab", "", 10);
+    assert!(list.contains("(:COMPLETIONS "), "{list}");
+    let more: usize = list
+        .split("\"… ")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("a count of the rest: {list}"));
+    assert!(more > 1000, "every name that matched is counted: {more}");
+    press(&mut q, id, "Escape", "Escape", "", 10);
+    edit(&mut q, id, "(quokka::%handler-c");
+    let near = press(&mut q, id, "Tab", "Tab", "", 19);
+    assert!(near.contains("\"%handler-case\""), "{near}");
+    assert!(near.contains("special operator"), "{near}");
+    assert!(!near.contains("undefined"), "{near}");
+}
+
 /// Alt-. or a Cmd-click on a name opens its definition in the inspector,
 /// its source text under the table; a name with two definitions offers a
 /// choice under the name (#203).

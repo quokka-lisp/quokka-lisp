@@ -237,7 +237,8 @@ The listener's editors help while you type (phase 5 step H):
   **Alt-p** and **Alt-n** (Option on a Mac) do the same wherever the caret is.
 - **Tab** completes the name before the caret. It matches hyphenated parts
   too: `m-v-b` finds `multiple-value-bind`. When several names match, a list
-  opens: Up and Down choose, Enter or Tab take one, Escape closes it.
+  opens: Up and Down choose, Enter or Tab take one, Escape closes it. Past
+  200 matches, the list shows the shortest names first and counts the rest.
 - A parenthesis with no partner is drawn bold red. The partner of the one
   at the caret is drawn green.
 - **Cmd-click** a name (Ctrl-click elsewhere), or press **Alt-.** with the
@@ -410,7 +411,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3352 :REPLACED 2378)`, and the numbers
+- Every rebuild reports `(:FORMS 3357 :REPLACED 2381)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its
@@ -551,7 +552,7 @@ live*):
 cargo test -p quokka-bootstrap --test steps
 ```
 
-This counts what 40 common forms cost in steps of the machine (a function
+This counts what 60 common forms cost in steps of the machine (a function
 call, a generic function call, `slot-value`, `make-instance`, a caught error
 and so on) and fails if one costs more than `tests/steps/baseline.txt` allows.
 The forms are in `tests/steps/forms.txt` and what they refer to in

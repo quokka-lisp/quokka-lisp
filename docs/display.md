@@ -261,7 +261,10 @@ built 1 Dec 2026) adds four things to this decision and keeps it otherwise.
 2. A Lisp editor (`make-lisp-editor`) announces its syntax, worked out from
    its readtable: `:syntax (:pairs "()" :quotes "\"" :escapes "\\" :bars
    "|" :comments ";" :block ("#|" "|#") :character "#\\" :terminators
-   ...)`. The page's scanner (`delimiters.js`) follows it to mark a
+   ...)`. `:pairs` gives each opening the closing the page matches it
+   with: its conventional partner (`()`, `[]`, `{}`, `<>`) when that one
+   closes, else the first closing, which for the reader also ends the list
+   (#238). The page's scanner (`delimiters.js`) follows it to mark a
    delimiter with no partner and the pair at the caret, on a layer behind
    the text area, without a round trip for every move of the caret (#202).
    The text area's own text is transparent, and the layer draws it; the two

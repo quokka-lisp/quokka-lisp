@@ -110,14 +110,24 @@
           :character character
           :terminators (%chars-string (reverse terminators) (length terminators)))))
 
-;;; Openings and closings paired in code order: `(` with `)`, and a second
-;;; opening a program added with a second closing.
+;;; Each opening with the closing the page should match it with: the one
+;;; that conventionally belongs to it, `(` with `)`, `[` with `]`, `{` with
+;;; `}`, `<` with `>`, when that one closes; otherwise the first closing,
+;;; since for the reader any closing ends any list. A closing left over is
+;;; only a terminator. They were paired in code order until #238, which
+;;; paired `{` with `]` in a readtable where `]` closed and `[` did not open.
 (defun %syntax-pairs (opens closes)
   (let ((out (make-string-output-stream)))
-    (do ((o opens (cdr o)) (c closes (cdr c)))
-        ((or (null o) (null c)) (get-output-stream-string out))
-      (write-char (car o) out)
-      (write-char (car c) out))))
+    (when closes
+      (dolist (open opens)
+        (let ((partner (%closing-partner open)))
+          (write-char open out)
+          (write-char (if (and partner (member partner closes)) partner (car closes)) out))))
+    (get-output-stream-string out)))
+
+(defun %closing-partner (open)
+  (let ((at (%position-of-char open "([{<" 0 4)))
+    (and at (char ")]}>" at))))
 
 ;;; ------------------------------------------------------------------------
 ;;; Names in an editor's text
@@ -365,7 +375,7 @@
 
 ;;; The list that is open, if one is: there is at most one.
 (defstruct (completion-state (:constructor %make-completion-state))
-  editor record candidates (selected 0) name-start token-start keys)
+  editor record candidates (total 0) (selected 0) name-start token-start keys)
 
 (defvar %open-completion nil)
 
@@ -461,11 +471,19 @@
         (cond ((eq c #\|) (setq in-bars (not in-bars)))
               ((and (eq c #\:) (not in-bars)) (setq found i)))))))
 
+;;; How many of the names that match are ranked. Past this many, the
+;;; shortest are kept and the rest only counted: asking what every one of
+;;; the 2,277 `%` names QUOKKA sees is, and sorting them, cost 28 million
+;;; steps for a list that shows forty (#238). The exact name is always among
+;;; the shortest, and one more character typed narrows the list.
+(defvar %completion-rank-limit 200)
+
 ;;; The candidates for the token from TOKEN-START to CARET in TEXT, best
-;;; first, each `(symbol text kinds)`, and where the name part of the token
-;;; starts, after any package prefix. Nil when the token is not a name that
-;;; can be completed: one with an escape in it, or a package that is not
-;;; there.
+;;; first, each `(symbol text kinds)`, as four values: the candidates, where
+;;; the name part of the token starts, after any package prefix, the longest
+;;; beginning the texts of every name that matched share, and how many
+;;; matched. Nil when the token is not a name that can be completed: one
+;;; with an escape in it, or a package that is not there.
 (defun %completions (text token-start caret package)
   (let ((token (subseq text token-start caret)))
     (when (and (> (length token) 0)
@@ -476,15 +494,57 @@
           (let* ((pattern (%case-fold (subseq token offset)))
                  (operator (and (> token-start 0)
                                 (eq (get-macro-character (char text (- token-start 1))) #'%read-list)))
+                 (matches (%matching-symbols scope where pattern))
+                 (total (length matches))
+                 (kept (if (> total %completion-rank-limit)
+                           (%shortest-names matches %completion-rank-limit)
+                           matches))
                  (candidates nil))
-            (dolist (symbol (%matching-symbols scope where pattern))
+            (dolist (symbol kept)
               (let ((kinds (%symbol-kinds symbol)))
                 (push (list symbol (%completion-text symbol where) kinds
                             (%completion-rank symbol kinds pattern operator))
                       candidates)))
-            (values (mapcar (lambda (c) (subseq c 0 3))
-                            (sort candidates #'%completion-before-p))
-                    (+ token-start offset))))))))
+            (setq candidates (sort candidates #'%completion-before-p))
+            (values (mapcar (lambda (c) (subseq c 0 3)) candidates)
+                    (+ token-start offset)
+                    (%prefix-of-all (%common-prefix (mapcar #'second candidates))
+                                    (if (eq kept matches) nil matches)
+                                    (length pattern))
+                    total)))))))
+
+;;; The LIMIT names of SYMBOLS that are shortest, in one pass: each goes in
+;;; a list by the length of its name, and the lists are taken shortest
+;;; first. Sorting them all would cost what the cap saves.
+(defun %shortest-names (symbols limit)
+  (let ((by-length (make-array 64 :initial-element nil)) (longer nil) (kept nil) (count 0))
+    (dolist (symbol symbols)
+      (let ((n (length (symbol-name symbol))))
+        (if (< n 64)
+            (setf (svref by-length n) (cons symbol (aref by-length n)))
+            (push symbol longer))))
+    (dotimes (n 64)
+      (dolist (symbol (aref by-length n))
+        (when (>= count limit) (return-from %shortest-names kept))
+        (push symbol kept)
+        (setq count (+ count 1))))
+    (dolist (symbol longer kept)
+      (when (>= count limit) (return kept))
+      (push symbol kept)
+      (setq count (+ count 1)))))
+
+;;; PREFIX, the beginning the ranked candidates' texts share, cut to what
+;;; every one of OTHERS, the names that matched and were not ranked, shares
+;;; too: the part of it that reads as the beginning of each name. Typing it
+;;; must leave every name that matched still matching. Once it is no longer
+;;; than what was typed, TYPED, it can insert nothing, and the rest need not
+;;; be asked.
+(defun %prefix-of-all (prefix others typed)
+  (let ((read (%case-fold prefix)) (end (length prefix)))
+    (dolist (symbol others (subseq prefix 0 end))
+      (when (<= end typed) (return (subseq prefix 0 end)))
+      (let ((name (symbol-name symbol)))
+        (setq end (min end (or (mismatch read name :end1 end) end)))))))
 
 ;;; Where to look for TOKEN's name, as three values: `:accessible`,
 ;;; `:external` or `:present`, the package, and where the name starts.
@@ -556,27 +616,25 @@
          (span (and (eql (editor-start editor) (editor-end editor))
                     (%editor-token-before text caret))))
     (when span
-      (multiple-value-bind (candidates name-start)
+      (multiple-value-bind (candidates name-start prefix total)
           (%completions text (car span) caret (editor-package editor))
         (when candidates
-          (let* ((typed (subseq text name-start caret))
-                 (texts (mapcar #'second candidates))
-                 (prefix (%common-prefix texts)))
-            (cond ((null (cdr candidates))
-                   (%insert-completion editor name-start caret (car texts)))
+          (let ((typed (subseq text name-start caret)))
+            (cond ((eql total 1)
+                   (%insert-completion editor name-start caret (second (car candidates))))
                   ((and (> (length prefix) (length typed))
                         (string-equal typed prefix :end2 (length typed)))
                    (%insert-completion editor name-start caret prefix))
-                  (t (%show-completions editor candidates name-start (car span) 0)))))
+                  (t (%show-completions editor candidates name-start (car span) 0 total)))))
         t))))
 
 (defun %insert-completion (editor name-start caret text)
   (replace-editor-text editor name-start caret text))
 
-;;; Show CANDIDATES under the name in EDITOR, SELECTED chosen. The list is
-;;; made again on every change: it is a few dozen rows, and one way of
-;;; drawing it is simpler than two.
-(defun %show-completions (editor candidates name-start token-start selected)
+;;; Show CANDIDATES under the name in EDITOR, SELECTED chosen, of TOTAL
+;;; names that matched. The list is made again on every change: it is a few
+;;; dozen rows, and one way of drawing it is simpler than two.
+(defun %show-completions (editor candidates name-start token-start selected total)
   (let ((viewer (record-viewer-of editor))
         (state %open-completion))
     (when viewer
@@ -592,21 +650,22 @@
             (setf (record-property editor :keys)
                   (append '("ArrowUp" "ArrowDown" "Escape" "Enter") (completion-state-keys state)))))
       (setf (completion-state-candidates state) candidates
+            (completion-state-total state) total
             (completion-state-selected state) selected
             (completion-state-name-start state) name-start
             (completion-state-token-start state) token-start)
-      (let ((record (%completion-list editor candidates name-start selected)))
+      (let ((record (%completion-list editor candidates name-start selected total)))
         (setf (completion-state-record state) record)
         (add-record (viewer-tile viewer) record)))))
 
-(defun %completion-list (editor candidates name-start selected)
+(defun %completion-list (editor candidates name-start selected total)
   (let ((%record-drawer nil)
         (record (make-instance 'completion-record
                                :properties (list :anchor (list (record-id editor) name-start))))
         (i 0))
     (dolist (candidate candidates)
       (when (>= i %completion-limit)
-        (add-record record (%dim-line (format nil "… ~D more" (- (length candidates) i))))
+        (add-record record (%dim-line (format nil "… ~D more" (- total i))))
         (return))
       (let ((row (make-instance 'presentation-record
                                 :object (first candidate) :type 'symbol
@@ -686,7 +745,7 @@
          (selected (mod (+ (completion-state-selected state) step) count)))
     (%show-completions (completion-state-editor state) (completion-state-candidates state)
                        (completion-state-name-start state) (completion-state-token-start state)
-                       selected)))
+                       selected (completion-state-total state))))
 
 ;;; Put the chosen candidate in place of what was typed, and close the list.
 (defun %accept-completion (state &optional (index (completion-state-selected state)))
@@ -716,10 +775,11 @@
              (caret (min (editor-start editor) (length text)))
              (span (%editor-token-before text caret)))
         (if (and span (eql (car span) (completion-state-token-start state)))
-            (multiple-value-bind (candidates name-start)
+            (multiple-value-bind (candidates name-start prefix total)
                 (%completions text (car span) caret (editor-package editor))
+              (declare (ignore prefix))
               (if candidates
-                  (%show-completions editor candidates name-start (car span) 0)
+                  (%show-completions editor candidates name-start (car span) 0 total)
                   (%close-completion)))
             (%close-completion))))))
 

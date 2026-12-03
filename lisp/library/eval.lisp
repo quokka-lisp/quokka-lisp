@@ -403,9 +403,20 @@
     locally macrolet multiple-value-call multiple-value-prog1 progn progv quote
     return-from setq symbol-macrolet tagbody the throw unwind-protect))
 
+;;; The compiler's own special operator, `%handler-case` (the prelude's
+;;; `handler-case` expands into it), is one too. `fboundp` is true of it, as
+;;; of every operator the machine knows by its `SPECIAL` code, and SBCL's
+;;; `special-operator-p` is true of its internal special forms, such as
+;;; `sb-c::%within-cleanup`; asking any other way left a name that `fboundp`
+;;; admitted and `fdefinition` refused (#238). `lambda` has a code too, but
+;;; Common Lisp makes it a macro, and so it stays.
+(defvar %system-special-operators '(%handler-case))
+
 (defun special-operator-p (symbol)
   (if (symbolp symbol)
-      (if (member symbol %special-operators :test #'eq) t nil)
+      (if (or (member symbol %special-operators :test #'eq)
+              (member symbol %system-special-operators :test #'eq))
+          t nil)
       (error 'type-error "special-operator-p takes a symbol" symbol)))
 
 ;;; CLHS makes `fboundp` true of a special operator, and leaves what
@@ -419,7 +430,7 @@
     arguments
     (error 'undefined-function :name name)))
 
-(dolist (name %special-operators)
+(dolist (name (append %special-operators %system-special-operators))
   (unless (or (macro-function name) (ignore-errors (symbol-function name)))
     (%set-symbol-function name (%special-operator-function name))))
 

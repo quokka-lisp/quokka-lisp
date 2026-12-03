@@ -58,3 +58,5 @@ get-universal-time 94
 parse-edit-1000 14908
 parse-edit-escaped-1000 39228
 token-at-end-1000 65916
+complete-mapc 552072
+complete-quokka-percent 3499324

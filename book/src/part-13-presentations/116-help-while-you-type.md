@@ -133,6 +133,38 @@ caret is. Common Lisp is a *Lisp-2*, in which one symbol can name a
 function and a variable at once (`list` is a function, a class and a common
 variable name), so a position only says which is likelier.
 
+To show a candidate's kind, the world asks what the symbol names: a class,
+a variable, a special operator, a macro, a function. The first version
+asked `fdefinition` of any symbol that `fboundp` admitted, and the review
+after phase 5 found a name for which the two disagreed. `%handler-case` is
+the compiler's own special operator, the one `handler-case` expands into
+(chapter 20). The machine counts a symbol with a special operator's code as
+defined, so `fboundp` was true of it, but `special-operator-p` knew only
+the standard's 25 names, so `fdefinition` looked for a function and
+signalled. Typing `(quokka::%handler-c` and Tab showed no list and printed
+an undefined-function error under the listener, which is the one thing
+help while you type must never do. SBCL answers this the other way round:
+its `special-operator-p` is true of its own internal special forms, such as
+`sb-c::%within-cleanup`, and `fdefinition` of one gives a function that
+refuses to be called. Quokka now does the same (chapter 53), and a test asks
+what every symbol of every system package names.
+
+The same review found the cost of a long list. `(quokka::%` and Tab matches
+every one of the 2,277 `%` names `QUOKKA` can see, and the world
+worked out each one's kind and text and sorted them all, 28.5 million steps
+for a list that shows forty rows. (Before the fault above was fixed, it
+stopped at `%handler-case`, a third of the way in, and showed nothing.)
+Most of the time went into the text, which decides by looking at each
+character whether a name can be written plainly, then the sort and the
+kinds. Now a list of more than 200 names keeps the shortest 200, found in
+one pass that drops each name into a list by its length, and ranks only
+those; the rest are counted, and the list ends with how many more there
+are. The exact name is always among the shortest, and one more character
+narrows the list. The beginning that Tab inserts is still checked against
+every name that matched, so that inserting it never loses one. The same Tab
+costs 3.5 million steps now, and the step benchmark holds both it and an
+ordinary `(mapc` completion.
+
 ## Delimiters
 
 A parenthesis with no partner is drawn bold and red until it gets one, and
@@ -161,6 +193,18 @@ whose reader macro is the standard `(`'s opens a list, one whose macro is
 the standard `"`'s begins a string, and so on, so a readtable in which `[`
 reads a list as `(` does gets `[` marked as an opening. A reader macro the
 page cannot know the meaning of, one a program wrote, only ends a name.
+
+Each opening is announced with the closing the page should match it with.
+For the reader any closing ends any list, but a person expects `[` to be
+closed by `]`, so an opening is paired with the closing that conventionally
+belongs to it, `(` with `)`, `[` with `]`, `{` with `}` and `<` with `>`,
+when that one closes, and otherwise with the first closing. A closing left
+over only ends a name. At first the two lists were paired in the order of
+their character codes, and the review after phase 5 found the case that
+breaks: with `]` made to close and `[` given a reader macro of the
+program's own, then `{` and `}` copied from `(` and `)`, the editor
+announced `:pairs "(){]"`, and the page marked `{...}` as unmatched and
+`{...]` as a pair.
 
 The page runs a small scanner of its own with these rules after every
 change and every move of the caret (`delimiters.js`). It is a second
@@ -285,7 +329,9 @@ with 130 candidates, took 72 milliseconds natively at first; most of that
 was the printer writing each candidate's name, and a name made only of
 letters, digits and the usual punctuation is now lowered to lower case
 directly. Listing the symbols a package can see still takes 18
-milliseconds a time, which the next round of speed work looks at.
+milliseconds a time, which the next round of speed work looks at. Matching
+the 2,277 `%` names is now most of the 3.5 million steps that
+`(quokka::%` and Tab costs.
 
 ## What is still missing
 

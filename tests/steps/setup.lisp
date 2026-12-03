@@ -113,3 +113,4 @@
 (defvar *edit-1000* (bench-edit *edit-text*))
 (defvar *edit-escaped-1000*
   (bench-edit (bench-text "(defun next-state (state) \"Answer the \\\"next\\\" state.\" state)" 1000)))
+(defvar *edit-package* (find-package "COMMON-LISP-USER"))

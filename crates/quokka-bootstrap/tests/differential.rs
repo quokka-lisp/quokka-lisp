@@ -427,7 +427,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3352 :REPLACED 2378)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3357 :REPLACED 2381)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -4164,5 +4164,66 @@ fn use_theme_checks_its_colours() {
          => T\n\
          => \"ok\"\n\
          => T\n"
+    );
+}
+
+/// Help while you type asks about every name it lists, and must never be
+/// the thing that signals (#238). `%handler-case` is the compiler's own
+/// special operator: `fboundp` of it is true, and `special-operator-p` says
+/// so, as SBCL's does of its internal special forms, so `fdefinition` gives
+/// the function that refuses to be called. Every symbol of every system
+/// package is asked. An editor's bracket pairs come from the readtable: an
+/// opening is paired with the closing that conventionally belongs to it when
+/// that one closes, and otherwise with the first closing, since any closing
+/// ends a list for the reader.
+#[test]
+fn help_while_you_type_asks_every_name_safely() {
+    // QUOKKA's names a thousand to a form, each well inside a form's budget.
+    let chunks: String = (0..12)
+        .map(|i| format!("(refusals *quokka* {} {})\n", i * 1000, (i + 1) * 1000))
+        .collect();
+    let out = run_compiled(&format!(
+        r##"(list (special-operator-p 'quokka::%handler-case)
+                 (functionp (fdefinition 'quokka::%handler-case))
+                 (quokka::%symbol-kinds 'quokka::%handler-case))
+           (defun home-symbols (name)
+             (let ((package (find-package name)) (found nil))
+               (do-symbols (symbol package (coerce found 'vector))
+                 (when (eq (symbol-package symbol) package) (push symbol found)))))
+           (defun refusals (symbols &optional (start 0) (end (length symbols)))
+             (let ((bad nil))
+               (do ((i start (+ i 1))) ((>= i (min end (length symbols))) bad)
+                 (handler-case (quokka::%symbol-kinds (aref symbols i))
+                   (error () (push (aref symbols i) bad))))))
+           (refusals (home-symbols "COMMON-LISP"))
+           (defvar *quokka* (home-symbols "QUOKKA"))
+           (< (length *quokka*) 12000)
+           {chunks}
+           (mapcan (lambda (name) (refusals (home-symbols name)))
+                   '("QUOKKA-MOP" "QUOKKA-DEBUG" "QUOKKA-THREAD" "QUOKKA-GRAY"
+                     "QUOKKA-UI" "QUOKKA-ENV" "QUOKKA-STORES"))
+           (second (first (quokka::%completions "(quokka::%handler-c" 1 19
+                                                (find-package "COMMON-LISP-USER"))))
+           (defun pairs (&rest changes)
+             (let ((*readtable* (copy-readtable)))
+               (dolist (change changes) (funcall change))
+               (getf (quokka::%editor-syntax *readtable*) :pairs)))
+           (pairs)
+           (pairs (lambda () (set-macro-character #\[ (lambda (stream char) (declare (ignore stream char)) :bracket)))
+                  (lambda () (set-macro-character #\] (get-macro-character #\) )))
+                  (lambda () (set-syntax-from-char #\{{ #\( ))
+                  (lambda () (set-syntax-from-char #\}} #\) )))
+           (pairs (lambda () (set-syntax-from-char #\] #\) ))
+                  (lambda () (set-syntax-from-char #\{{ #\( )))
+           (pairs (lambda () (set-syntax-from-char #\[ #\( ))
+                  (lambda () (set-syntax-from-char #\] #\) ))
+                  (lambda () (set-syntax-from-char #\< #\( )))"##
+    ));
+    assert_eq!(
+        out,
+        "=> (T T (:SPECIAL-OPERATOR))\n=> HOME-SYMBOLS\n=> REFUSALS\n=> NIL\n=> *QUOKKA*\n=> T\n\
+         => NIL\n=> NIL\n=> NIL\n=> NIL\n=> NIL\n=> NIL\n=> NIL\n=> NIL\n=> NIL\n=> NIL\n=> NIL\n=> NIL\n\
+         => NIL\n=> \"%handler-case\"\n=> PAIRS\n=> \"()\"\n=> \"(){}\"\n=> \"(){)\"\n\
+         => \"()<)[]\"\n"
     );
 }

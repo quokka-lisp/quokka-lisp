@@ -342,6 +342,14 @@ name through one function: a theme could write any rule into the page's
 style sheet, also from a `#form` link
 ([#237](https://github.com/quokka-lisp/quokka-lisp/issues/237)).
 
+`special-operator-p` is true of `%handler-case`, the compiler's own special
+operator, as SBCL's is of its internal ones, so `fdefinition` of it no
+longer signals and Tab beside it lists it. A list of more than 200 names
+ranks the shortest and counts the rest: `(quokka::%` and Tab cost 28.5
+million steps and now 3.5 million. An editor pairs each opening with its
+conventional closing, `{` with `}`, never by character order
+([#238](https://github.com/quokka-lisp/quokka-lisp/issues/238)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

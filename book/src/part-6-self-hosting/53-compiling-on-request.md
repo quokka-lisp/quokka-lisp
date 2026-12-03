@@ -57,6 +57,34 @@ Quokka `lambda` and `%handler-case` are compiled directly, and `progv` and
 by name, whatever the implementation does underneath, so the two stay
 separate.
 
+They are not quite as separate as they were, though. The list was the
+standard's 25 names alone until the review after phase 5, which found
+that `%handler-case` fell between the two answers. The machine's `fboundp`
+is true of any symbol that carries a special operator's code, so it was
+true of `%handler-case`; `special-operator-p` said no, so `fdefinition`
+looked for a function there and signalled, and help while you type, which
+asks what every name it lists is, signalled with it (chapter 116). SBCL's
+`special-operator-p` is true of its own internal special forms, such as
+`sb-c::%within-cleanup`, and the standard allows an implementation special
+operators of its own outside the `COMMON-LISP` package. So `%handler-case`
+joined a second list, `%system-special-operators`, which
+`special-operator-p` reads after the first:
+
+```lisp
+(defvar %system-special-operators '(%handler-case))
+
+(defun special-operator-p (symbol)
+  (if (symbolp symbol)
+      (if (or (member symbol %special-operators :test #'eq)
+              (member symbol %system-special-operators :test #'eq))
+          t nil)
+      (error 'type-error "special-operator-p takes a symbol" symbol)))
+```
+
+`fdefinition` of it now gives the function that refuses to be called, as
+for the other 25. `lambda` carries a code as well, but Common Lisp makes it
+a macro, so neither list names it.
+
 ## What is a compiler macro?
 
 A **compiler macro** is an optional rewrite of calls to a global function.
