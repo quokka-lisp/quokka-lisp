@@ -2097,9 +2097,9 @@ impl Vm<'_, '_> {
             Op::Prim => {
                 let args = self.pop_n(decoded.b as usize);
                 let index = decoded.a as u32;
-                // `error` and `values` have to be done by the machine, and
-                // the compiler reaches them through PRIM like any other
-                // primitive, so the interception lives on both paths.
+                // `error` and `values` have to be done by the machine. The
+                // compiler reaches them through CALL, but a PRIM can name
+                // them too, so the interception lives on both paths.
                 if let Some(transition) = self.intercept(index, &args, false) {
                     return transition;
                 }

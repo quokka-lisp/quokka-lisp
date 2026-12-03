@@ -5,7 +5,7 @@ and `code.rs`, emitted by `lisp/compiler/compile.lisp`, and exercised by every
 differential file in a compiled world (#38). It was written before the VM and
 the compiler, deliberately, so that it could be argued with (#25 is the record
 of one such argument changing two answers), and where the implementation
-contradicted it, it was corrected and says so: the opcode count three times,
+contradicted it, it was corrected and says so: the opcode count five times,
 `UNHANDLER`, `HANDLER`'s clause dispatch, `unwind-protect`'s cleanup, and the
 `tagbody` plan of §5, which did not survive contact.
 
@@ -196,21 +196,29 @@ per scope and make every backtrace anonymous.
 | `PRIM p:u8 n:u8` | 3 | call primitive `p` with *n* arguments, with no lookup |
 | `RET` | 1 | pop the frame, leave the value on the caller's stack |
 
-`PRIM` is where most of the speed is. The compiler may emit it for a
-`COMMON-LISP` symbol because CLHS 11.1.2.1.2 makes redefining one undefined
-behaviour — so `(+ a b)` becomes three instructions with no function-cell read
-at all. A **user's** function keeps its `GFREF`, because redefining it is
-ordinary and must take effect.
+`PRIM` calls a primitive with no function-cell read. A compiler may emit it
+for a function named by a `COMMON-LISP` symbol, because CLHS 11.1.2.1.2 makes
+redefining one undefined behaviour, so `(+ a b)` could be three instructions.
+A user's function keeps its `GFREF`, because redefining it is ordinary and
+must take effect.
 
-That distinction is worth noticing: the standard's package locks, which look
-like bureaucracy, are what makes inlining arithmetic legal.
+**The compiler does not emit `PRIM` yet** (`%compile-call`'s comment
+says "Not yet"). Every call, `+` included, is `GFREF` and `CALL`, and `CALL`
+on a primitive value goes straight to `primitives::call_slice`, so the cost
+is the `GFREF` and the test on the callee. Two things stand before the
+change. The `PRIM` arm has no arithmetic fallback: `CALL` hands an
+arithmetic primitive whose fixnum fast path fails to the library's generic
+function (`primitives::fallback`, `%generic-+` and its kin), and `PRIM` would
+report the error instead. And it changes how the compiler compiles itself,
+so the fixpoint (`the_compiler_reproduces_itself`) has to be reached again,
+on a measurement that it is worth it. The machine, the verifier and the
+tests use `PRIM` already.
 
-The `%` names (chapter 22) are inlinable too, for a different reason — they
-are Quokka's own and a program is told not to call them at all. When packages
-arrive in phase 2 and they become `quokka-internal::` symbols, the reason
-becomes the same one.
+The `%` names (chapter 22) would be candidates too, for a different reason:
+they are Quokka's own, in package `QUOKKA`, and a program is not meant to
+call them.
 
-The table holds **156** primitives today, against `PRIM`'s ceiling of 256.
+The table holds **187** primitives today, against `PRIM`'s ceiling of 256.
 
 `TCALL` is an instruction rather than an optimisation. The compiler knows at
 compile time which calls are in tail position, so it is a property of the
@@ -408,10 +416,11 @@ from the one that set it. It belongs in a test, not only in a sentence.
 | `eval-when` | **nothing** — it decides, at compile time, whether the body is compiled at all |
 | `macrolet` | **nothing whatsoever** — the expander runs in the compiler and never reaches the output |
 
-The last three are the quiet proof that a compiler is a *different kind of
-thing* from an interpreter rather than a faster one. `macrolet` is an
-operator the interpreter needed a frame kind and a dispatch arm for (chapter
-23), and which a compiler implements by having already finished with it.
+The last three show that a compiler is a different kind of thing from an
+interpreter, not a faster one. In the interpreter `macrolet` is a scope that
+lives while its body runs, a macro object bound in the function namespace by
+`eval_flet` (chapter 23); a compiler implements it by having already finished
+with it.
 
 ## 7 · Worked: `fact`
 
@@ -419,44 +428,55 @@ operator the interpreter needed a frame kind and a dispatch arm for (chapter
 (defun fact (n) (if (= n 0) 1 (* n (fact (- n 1)))))
 ```
 
-The `defun` is a macro over `%set-symbol-function`, so the top-level form is
-three instructions, one of which builds the function:
+The `defun` is a macro, and expands to `(progn (%set-symbol-function 'fact
+(lambda (n) ...)) 'fact)`. This is what `disassemble` prints for that form,
+compiled:
 
 ```
-  CONST 0            ; the symbol FACT
-  CLOSURE 1          ; the Function below
-  PRIM 17,2          ; %set-symbol-function
+LAMBDA NIL  ; stack 3
+     0  GFREF 0  ; %SET-SYMBOL-FUNCTION
+     3  CONST 1  ; FACT
+     6  CLOSURE 2  ; #<compiled FACT>
+     9  CALL 2
+    11  POP
+    12  CONST 1  ; FACT
+    15  RET
 ```
 
-and the function itself, `max-stack` 4:
+and the function itself, with a `max-stack` of 6:
 
 ```
-       LREF 0 0        ; n
-       FIX 0
-       PRIM 3,2        ; =
-       JMP-NIL else
-       FIX 1
-       RET
-else:  LREF 0 0        ; n, the left argument of *
-       GFREF 2         ; FACT's function cell — read now, because a user
-                       ;   function may have been redefined since
-       LREF 0 0        ; n
-       FIX 1
-       PRIM 1,2        ; -
-       CALL 1
-       PRIM 2,2        ; *
-       RET
+FACT (N)  ; stack 6
+     0  GFREF 0  ; =
+     3  LREF 0 0
+     6  FIX 0
+     9  CALL 2
+    11  JMP-NIL +6  ; -> 20
+    14  FIX 1
+    17  JMP +24  ; -> 44
+    20  GFREF 1  ; *
+    23  LREF 0 0
+    26  GFREF 2  ; FACT
+    29  GFREF 3  ; -
+    32  LREF 0 0
+    35  FIX 1
+    38  CALL 2
+    40  CALL 1
+    42  TCALL 2
+    44  RET
 ```
 
-Fourteen instructions, **thirty-seven bytes**.
+Seventeen instructions, **forty-five bytes**. `the_verifier_computes_what_fact_needs`
+(`unit/code.rs`) holds the verifier to the depth of six, which the `FIX 1` at offset 35
+reaches: `*`, `n`, `fact`, `-`, `n` and `1` on the stack at once.
 
 Two things are visible that were invisible in the interpreter. The recursive
 call is a `CALL` and not a `TCALL`, because `(fact ...)` is an argument to `*`
-and therefore not in tail position — the compiler decided that by looking,
-where chapter 10's interpreter would discover it by the frame still being
-there. And `=`, `-` and `*` are `PRIM`, while `fact` is a `GFREF`: the
-standard's own rule about redefining `COMMON-LISP` symbols is what licenses
-the difference.
+and therefore not in tail position, while the call to `*` is the function's
+last act and is a `TCALL`. The compiler decided both by looking, where
+chapter 10's interpreter discovers a tail call by the frame having gone. And
+every function here, `=`, `-` and `*` as much as `fact`, is reached by `GFREF`
+and `CALL`: *Calls* in section 5 says why `PRIM` is not used yet.
 
 For contrast, the loop from the README:
 
@@ -464,12 +484,15 @@ For contrast, the loop from the README:
 (defun down (n) (if (= n 0) 'done (down (- n 1))))
 ```
 
-ends `... PRIM 1,2 / TCALL 1`, and runs in constant stack because the
+ends `... CALL 2 / TCALL 1 / RET`, and runs in constant stack because the
 instruction says so.
 
 ## 8 · How big is this, really
 
-Thirty-seven bytes for fourteen instructions is **2.6 bytes each**.
+Forty-five bytes for seventeen instructions is **2.6 bytes each**. (When
+this section was written, the specimen was a hand-compiled `fact` using
+`PRIM`, at thirty-seven bytes for fourteen instructions; the compiler's own
+output averages the same.)
 
 That corrects a number given earlier in #25 and in book chapter 24, which
 estimated "a little under two". Two bytes would be right for an instruction

@@ -555,7 +555,8 @@ a character, `nil`, `t`. Contrast a *reference*, which points into the heap.
 <a id="instruction-selection"></a>
 **Instruction selection.** Choosing *which* instructions express a form, when
 several would work. `(+ 1 2)` can be a function-cell read and a call, or a
-single `PRIM`; both are correct and one is faster. Where most of a compiler's
+single `PRIM`; both are correct and one is faster, and Quokka's compiler so far
+chooses the first ([25](part-3-compiling/25-a-machine-made-of-instructions.md)). Where most of a compiler's
 judgement lives, and most of what changes as one improves. ([28](part-4-the-compiler/28-a-compiler-in-the-language-it-compiles.md))
 
 <a id="interning"></a>
@@ -777,7 +778,7 @@ and how wide — is fixed by the opcode, which is what spares the assembler a
 
 <a id="operand-stack"></a>
 **Operand stack.** The pile of values that instructions push to and pop from.
-`FIX 2`, `FIX 3`, `PRIM *` leaves `6` where the two numbers were. Expressions
+`GFREF *`, `FIX 2`, `FIX 3`, `CALL 2` leaves `6` where the function and the two numbers were. Expressions
 nest and a stack nests, which is why compiling to a stack machine is simpler
 than compiling to anything else. In Quokka it is a vector in the heap, not a
 Rust local, because of rule 4. ([25](part-3-compiling/25-a-machine-made-of-instructions.md))

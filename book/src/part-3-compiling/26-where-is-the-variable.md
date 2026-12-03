@@ -28,7 +28,7 @@ Quokka's instructions use five.
 
 | mode | example | how the value is found |
 | --- | --- | --- |
-| implicit | `PRIM +, 2` | it is on the stack |
+| implicit | `CALL 2` | it is on the stack |
 | literal | `FIX 7` | the operand **is** the value |
 | constant table | `CONST 3` | look it up in this function's constants vector |
 | lexical | `LREF 1 0` | count scopes outward, then index |
@@ -82,9 +82,10 @@ So it writes down coordinates:
 and the body of the lambda compiles to:
 
 ```
+  GFREF 0  ; +
   LREF 0 0        ; x
   LREF 1 0        ; n
-  PRIM +, 2
+  TCALL 2
   RET
 ```
 
@@ -137,7 +138,7 @@ T                              ; CHECK noticed, without being recompiled
 not here yet. A global is a symbol's value cell, which is all those macros
 set up anyway.)
 
-The same reasoning as chapter 25's `GFREF` versus `PRIM`. A lexical variable's
+It is the same reasoning as chapter 25's on `GFREF` and `PRIM`. A lexical variable's
 binding is created and destroyed by code the compiler can see in full, so its
 position is a fact. A global's value is reachable by anything at any time, so
 only the symbol itself is a fact and the value must be fetched. Local
@@ -219,13 +220,16 @@ variables in scope, and count what each evaluator does. The interpreter:
 The compiled version:
 
 ```
+  GFREF 0  ; +
   LREF 0 0
   LREF 0 1
-  PRIM 0, 2
+  CALL 2
 ```
 
-Three instructions, nine bytes. Two array reads and a primitive call, with no
-allocation at all.
+Four instructions, eleven bytes. A read of `+`'s function cell, two array
+reads and a call that finds a primitive there and goes straight to it, with no
+allocation at all. (Chapter 25 tells why the compiler does not yet make that
+three instructions with `PRIM`, which would skip the function cell.)
 
 That last point is worth more than it looks. Every allocation in the list
 above is also a step towards the next garbage collection, so the interpreter

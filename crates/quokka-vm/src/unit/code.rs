@@ -27,9 +27,10 @@ fn the_table_is_in_opcode_order() {
 /// The count `docs/bytecode.md` quotes. Not a law, but a number in prose
 /// that drifts the moment nobody is checking — it has already been wrong
 /// once, when the specification said thirty-four and the enum said thirty-six.
-/// Thirty-eight since `JMP-TAG` (#37), thirty-nine since `DBIND` (#40).
+/// Thirty-eight since `JMP-TAG` (#37), thirty-nine since `DBIND` (#40),
+/// forty since `DBIND-SYMBOL` (#53).
 #[test]
-fn there_are_thirty_nine_opcodes() {
+fn there_are_forty_opcodes() {
     assert_eq!(OPCODE_COUNT, 40);
 }
 
@@ -142,31 +143,36 @@ fn check(body: &[(Op, i32, i32)], constants: usize) -> Result<usize, verify::Err
     })
 }
 
-/// `fact`'s body, which chapter 25 prints and says needs a depth of four.
+/// `fact` as the compiler compiles it, which chapter 25 prints from
+/// `disassemble`: the disassembler says it needs a depth of six, and the
+/// verifier works the same number out.
 #[test]
 fn the_verifier_computes_what_fact_needs() {
     assert_eq!(
         check(
             &[
-                (Op::Lref, 0, 0),
-                (Op::Fix, 0, 0),
-                (Op::Prim, 3, 2),
-                (Op::JmpNil, 4, 0),
-                (Op::Fix, 1, 0),
-                (Op::Ret, 0, 0),
-                (Op::Lref, 0, 0),
                 (Op::Gfref, 0, 0),
                 (Op::Lref, 0, 0),
+                (Op::Fix, 0, 0),
+                (Op::Call, 2, 0),
+                (Op::JmpNil, 6, 0),
                 (Op::Fix, 1, 0),
-                (Op::Prim, 1, 2),
+                (Op::Jmp, 24, 0),
+                (Op::Gfref, 1, 0),
+                (Op::Lref, 0, 0),
+                (Op::Gfref, 2, 0),
+                (Op::Gfref, 3, 0),
+                (Op::Lref, 0, 0),
+                (Op::Fix, 1, 0),
+                (Op::Call, 2, 0),
                 (Op::Call, 1, 0),
-                (Op::Prim, 2, 2),
+                (Op::Tcall, 2, 0),
                 (Op::Ret, 0, 0),
             ],
-            1
+            4
         ),
-        Ok(4),
-        "chapter 25 says four, and a book that quotes a number should have \
+        Ok(6),
+        "chapter 25 says six, and a book that quotes a number should have \
          something checking it"
     );
 }
