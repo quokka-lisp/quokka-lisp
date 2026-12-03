@@ -93,8 +93,10 @@ the combiner on a cache miss, exactly where it used to call standard
 combination directly. We put the name in the generic function and look it
 up again on every miss, instead of storing the combiner itself, so that a
 combination defined again changes every generic function that uses it;
-`define-method-combination` empties every cache, as `defmethod` does
-(chapter 74).
+`define-method-combination` moves the global epoch of chapter 74, which
+empties every cache. A `defmethod` empties only its own function's cache,
+unless the function is one of the few whose methods other caches are
+worked out from (`%epoch-functions`).
 
 Each operator combination is registered by one function:
 

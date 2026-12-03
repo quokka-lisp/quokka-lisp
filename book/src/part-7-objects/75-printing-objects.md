@@ -76,7 +76,9 @@ into the call itself, which finds the class of the structure and of the
 stream and searches the generic function's cache. So the printer keeps,
 for each structure type, whether any method but the library's two
 defaults could apply to it, together with the dispatch epoch of chapter 74
-(the token that changes whenever a class or a method is defined):
+(the token that changes whenever a class is defined, and whenever a
+method is defined on one of a dozen functions, `print-object` among
+them):
 
 ```lisp
 (defun %printed-plainly-p (object)

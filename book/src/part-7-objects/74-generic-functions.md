@@ -108,17 +108,41 @@ the whole effective method is a handful of closures, made once.
 
 We could have built it as a Lisp form and compiled it, as SBCL does. The
 compiled form would run faster. But it would mean calling the compiler
-from inside a function call, and the compiler's state is shared by the
-whole world until phase 3 makes it per-process. Closures needed none of
-that, and the compiler is called only when `defmethod` itself is compiled.
+from inside a function call, and when we wrote this the compiler's
+globals were shared by the whole world, so a compilation started by a call
+in one thread could have mixed its code with a compilation under way in
+another. Closures needed none of that, and the compiler is called only
+when `defmethod` itself is compiled. The obstacle went soon afterwards:
+each thread now binds the compiler's globals at its base (chapter 91), and
+chapter 77 calls the compiler from dispatch, once per cache miss, for a
+method combination defined in the long form. The standard combination
+still builds closures, which a miss can make without compiling anything.
 
-`call-next-method` and `next-method-p` are local functions that
-`defmethod` wraps around the method's body, closing over the arguments
-and the next effective method. A closure that outlives the method, such as
-one the method returns, can still call `call-next-method` afterwards, and
-the standard allows it. `defmethod` makes the two functions only for a
-body that mentions them, since a closure costs an allocation on every
-call.
+`call-next-method` and `next-method-p` are local macros that `defmethod`
+wraps around the method's body. A call of `call-next-method` expands into
+a call of `%call-next-method` with the method's arguments, or the ones it
+was given, and the next effective method:
+
+```lisp
+(macrolet ((call-next-method (&rest more)
+             (list '%call-next-method
+                   (if more (cons 'list more) ',args)
+                   ',next ',method))
+           (next-method-p () '(if ,next t nil)))
+  ,call)
+```
+
+A macro costs a method that does not use it nothing, since it is gone once
+the body is compiled. Only a body that takes one of them as a function,
+`#'call-next-method`, gets local functions made with `flet` instead,
+because a function needs a closure, and a closure is an allocation on
+every call. Either way a closure that outlives the method, such as one the
+method returns, can still call the next method afterwards, as the
+standard allows. They began as local functions, made only for a body
+whose text mentioned them, to save that allocation; a macro that expanded
+into `(call-next-method)` then met an undefined function, because the
+text it came from did not mention the name, and the local macros replaced
+them (#187).
 
 ## The discriminating function and its cache
 
@@ -126,11 +150,14 @@ A generic function is the funcallable instance of chapter 73. Its function
 is a *discriminating function*, the same small closure for every generic
 function, which hands the arguments to `%dispatch`. Finding the applicable
 methods and sorting them is the slow part of a call, and it depends only
-on the classes of the required arguments. So `%dispatch` makes a list of
+on the classes of the required arguments. So dispatch makes a list of
 those classes and looks it up in the generic function's cache. On a miss
 it computes the effective method and keeps it under that key. This is the
 idea of AMOP §1.8 and of PCL's caches, in its plainest form: a list of
-entries searched in order.
+entries searched in order. It is still how a function whose methods
+dispatch on two or more arguments finds its effective method, but most
+calls never reach it, because two faster paths now stand in front of it,
+which the next section tells.
 
 An argument with an `eql` specializer needs more care, because two objects
 of the same class may need different methods: 7 and 8 are both fixnums,
@@ -159,6 +186,31 @@ have been worse, since a generic function whose cache dated from an old
 epoch could then meet a new epoch with the same number. Now each epoch is
 a fresh cons compared with `eq`, which no stale cache can ever match, and
 which a rebuild allocates at the same place every generation.
+
+## What the plain cache cost
+
+The list of entries was easy to get right, and it was slow. When we first
+measured the system for speed, after phase 4 (chapter 101), a call of a
+generic function with one argument cost 1,446 steps where an ordinary call
+cost 4. Of the 1,006 steps it spent in dispatch, 882 went into comparing
+two lists of classes with `every`, which parses its keyword arguments
+each time it is called, for every entry the search passed.
+
+Two chapters replaced the plain search for the commonest calls, and left
+it behind them for the rest. Chapter 101 put an *inline cache* in front of
+it, the idea of Deutsch and Schiffman's Smalltalk-80: `%dispatch` compares
+the class of the one argument a function dispatches on with the first two
+entries of the cache, and calls the effective method it finds there with
+nothing built and nothing searched. Chapter 114 keyed the cache of such a
+function on the class itself, compared with `eq`, so that a call that
+misses those two entries, as calls on a dozen record classes in turn did,
+builds no list either. Everything else goes to `%dispatch-in-full`, which
+checks the arguments, renews the cache for a new epoch, and searches or
+fills it. Chapter 114 also gave a reader that is the only applicable
+method an effective method that reads the slot by its place, after one
+look at the instance's wrapper; this is PCL's optimised accessor. On the
+step benchmark of 4 December 2026 a generic call with one argument costs
+132 steps and a reader accessor 145.
 
 ## Two threads and one cache
 
@@ -315,19 +367,23 @@ keyword, which CLHS 7.6.5 says it does not. An `:argument-precedence-order`
 that left out a parameter was accepted and then dispatched on the wrong
 argument. Redefining a class left the reader methods of its old definition
 in place, so a reader the class no longer had still worked. And
-`make-instance` cost about twenty thousand steps, a third of them spent
-working out again, on every call, which keywords the class's
-initialization methods accept; that answer now waits in a cache until the
-next class or method changes, and the cost is about half. Each of these
+`make-instance` cost about twenty thousand steps on 26 November 2026, a
+third of them spent working out again, on every call, which keywords the
+class's initialization methods accept; that answer waits in a cache now,
+kept with the epoch, and the cost came down to about half. The speed work
+of chapters 101 and 114 took it much further, with plain classes and a
+constructor made once per class: on the step benchmark of 4 December 2026
+`make-instance` of a class with one slot costs 641 steps. Each of these
 has a test beside the others.
 
 ## What did it cost?
 
-No Rust: `generic-functions.lisp` is about 700 lines of Lisp. The file
+No Rust: all of it is Lisp, in `generic-functions.lisp`. The file
 runs while the library is still loading, before `eval.lisp`, and that
 showed in three places where it reached for something not yet defined
 (`lambda-list-keywords`, `special-operator-p`, and `fdefinition`, which
 asks `special-operator-p`). ansi-test's count rose only a little, to
 10,034, because most of its CLOS tests also print instances, use
-`with-slots`, or signal conditions, which come in the next sub-steps.
-Method combinations other than the standard one wait for sub-step 6.
+`with-slots`, or signal conditions, which came in the next sub-steps.
+Method combinations other than the standard one came in sub-step 6
+(chapter 77).
