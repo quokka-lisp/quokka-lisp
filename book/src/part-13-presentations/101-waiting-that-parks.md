@@ -89,6 +89,52 @@ wake-up with it, and the rest would wait for ever. With a broadcast each
 waiter tests again and all but one park again, which costs a few steps
 when the mutex is let go and nothing at all while it is held.
 
+## A waiter that leaves
+
+A wait on a queue with a time limit, or one ended by `terminate-thread`,
+leaves without being told, and its token must not then take a notification
+meant for a thread still waiting. Our first version had the leaving waiter
+take its token out of the queue with `remove`. It did that after letting
+the mutex go, so nothing stopped a notifier, or a waiter arriving, from
+changing the queue at the same moment. `remove` takes many steps, a slice
+could end in the middle of it, and the list it wrote back was the queue as
+it had been before the other change. The review after phase 5 (#252) wrote
+a program that SBCL runs correctly every time: three consumers waiting for
+items, six pollers that wait with a short time limit and pass on any
+notification they get, and a producer that notifies once for each of 300
+items. Quokka consumed all 300 in about half of the runs. In the rest,
+tokens of waiters that had left came back into the queue and took later
+notifications, or a poller whose token had just been set answered that its
+time was up, and the consumers fell asleep with items still in the list.
+
+Our tests had never seen it, because the test host has no clock. A timer
+goes off only once nothing else can run, so a time limit never ran out
+while a notifier was busy. The test for #252 gives its host a clock that
+moves on a millisecond each time it is asked, and with the old code its
+consumers stall.
+
+The review suggested that the leaving waiter take the mutex again before it
+removes its token. That closes the race, but a thread ended while it waits
+for the mutex would leave its token behind, so we took another route, in
+which a leaving waiter never touches the queue. A token is a vector of one
+slot that holds nil while its waiter waits, and a single
+**compare-and-swap** decides what happens to it. A notifier changes it from
+nil to t, and a waiter leaving untold changes it from nil to `:gone`.
+Exactly one of them can succeed:
+
+```lisp
+(unwind-protect
+     (%wait-until (lambda () (eq (svref token 0) t)) :on token :timeout timeout)
+  (%compare-and-swap-svref token 0 nil :gone))
+```
+
+A notifier that finds a token gone passes over it to the next, so its
+notification is not spent on nobody. A waiter whose time ran out just after
+it was told finds its token t and answers t, so the notification it took is
+not lost either. The gone tokens are dropped from the queue by the next
+waiter to arrive, which holds the mutex, as everything that changes the
+queue does.
+
 ## Deadlocks for nothing
 
 When the running process parks and no other process can run, there are two

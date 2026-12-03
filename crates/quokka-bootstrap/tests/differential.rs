@@ -426,7 +426,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 3292 :REPLACED 2326)".into())],
+        [Outcome::Value("(:FORMS 3294 :REPLACED 2328)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -1065,7 +1065,8 @@ fn threads_share_a_world() {
            (terminate-thread a) \
            (join-thread a :default nil) \
            (let ((b (make-thread (lambda () (with-mutex (m) (condition-wait q m)) :b)))) \
-             (do () ((quokka::waitqueue-waiters q)) (thread-yield)) \
+             (do () ((find nil (quokka::waitqueue-waiters q) :key (lambda (token) (svref token 0)))) \
+               (thread-yield)) \
              (with-mutex (m) (condition-notify q)) \
              (list (join-thread b) (mutex-owner m) (length (quokka::waitqueue-waiters q)))))",
     );
@@ -1116,6 +1117,58 @@ fn waiting_parks_in_the_scheduler() {
         "=> T\n=> *CH*\n=> *WAITERS*\n=> :FINISHED\n=> 100\n=> 4950\n=> :DEADLOCK\n=> :DEADLOCK\n\
          => NIL\n=> (NIL :GAVE-UP)\n=> (NIL T)\n=> (:NOT-YET :SLEPT)\n=> (:EARLY :EARLY)\n"
     );
+}
+
+/// No notification is lost (#252). Three consumers wait for items, six
+/// pollers wait with a short timeout and hand on any notification they get,
+/// and a producer pushes 300 items with one `condition-notify` each. A
+/// poller that timed out used to take its token out of the queue without
+/// the mutex, and a slice ending inside that `remove` wrote a stale queue
+/// back: tokens of waiters that had left came back and later notifications
+/// were spent on them, and a poller whose token a notifier had already set
+/// answered nil, so the notification it took was handed on to nobody. The
+/// consumers then slept with items left in the list. SBCL consumes all 300.
+/// The main thread waits until every item is consumed or a long time has
+/// passed, then lets the consumers go.
+#[test]
+fn a_condition_notification_is_never_lost() {
+    let out = run_compiled_ticking(
+        "(use-package :quokka-thread) \
+         (let* ((m (make-mutex)) (q (make-waitqueue)) (items nil) (consumed 0) (done nil) \
+                (consumers \
+                  (mapcar (lambda (k) k \
+                            (make-thread \
+                              (lambda () \
+                                (with-mutex (m) \
+                                  (do () (done) \
+                                    (if items \
+                                        (progn (pop items) (setq consumed (+ consumed 1))) \
+                                        (condition-wait q m))))))) \
+                          '(1 2 3))) \
+                (pollers \
+                  (mapcar (lambda (k) k \
+                            (make-thread \
+                              (lambda () \
+                                (dotimes (i 60) \
+                                  (with-mutex (m) \
+                                    (when (condition-wait q m :timeout 0.001) \
+                                      (condition-notify q))))))) \
+                          '(1 2 3 4 5 6))) \
+                (producer \
+                  (make-thread \
+                    (lambda () \
+                      (dotimes (i 300) \
+                        (with-mutex (m) (push i items) (condition-notify q)) \
+                        (thread-yield)))))) \
+           (join-thread producer) \
+           (mapc #'join-thread pollers) \
+           (do ((i 0 (+ i 1))) ((or (= consumed 300) (> i 500))) (sleep 0.001)) \
+           (let ((left (length items)) (got consumed)) \
+             (with-mutex (m) (setq done t) (condition-broadcast q)) \
+             (mapc #'join-thread consumers) \
+             (list got left)))",
+    );
+    assert_eq!(out, "=> T\n=> (300 0)\n");
 }
 
 /// A special variable has a value cell in each process that binds it (#175):
@@ -2826,7 +2879,32 @@ thread_local! {
         const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
 }
 
+thread_local! {
+    /// The time a ticking host gives, for `run_compiled_ticking`: `None`
+    /// for every other test, whose host has no clock.
+    static TICKS: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// `run_compiled` with a host whose clock moves on a millisecond every time
+/// it is asked, so a timer can go off while other threads still run. With
+/// no clock, a timer goes off only once nothing else can run.
+fn run_compiled_ticking(source: &str) -> String {
+    TICKS.with(|t| t.set(Some(0)));
+    let out = run_compiled(source);
+    TICKS.with(|t| t.set(None));
+    out
+}
+
 impl quokka_vm::host::Host for SharedHost {
+    fn now(&mut self) -> u64 {
+        TICKS.with(|t| match t.get() {
+            Some(now) => {
+                t.set(Some(now + 1));
+                now
+            }
+            None => 0,
+        })
+    }
     fn write_stdout(&mut self, s: &str) {
         self.0.borrow_mut().push_str(s);
     }

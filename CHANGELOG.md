@@ -195,6 +195,12 @@ request register is not a request a host can read
 was reachable only by a host that carries a saved computation on with
 `vm::one_slice`, as the browser's does.
 
+A notification given to a wait queue is no longer lost when a waiter that
+times out, or is ended, leaves at the same moment: a waiter leaving untold
+marks its token instead of taking it out of the queue without the mutex,
+and a waiter whose time ran out just after it was told answers t
+([#252](https://github.com/quokka-lisp/quokka-lisp/issues/252)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

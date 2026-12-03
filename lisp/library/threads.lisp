@@ -420,33 +420,62 @@
   (waiters nil))
 
 ;;; Release MUTEX, wait until notified, and take MUTEX again; answer t, or
-;;; nil if TIMEOUT seconds passed first, as SBCL's does. A thread ended
-;;; while it waits, or that stopped waiting at its timeout, takes its token
-;;; out of the queue, or the next notification would go to it and be lost.
+;;; nil if TIMEOUT seconds passed first, as SBCL's does.
+;;;
+;;; Each waiter puts a token in the queue, a one-slot vector that holds nil
+;;; while it waits. Exactly one of two things then happens to it, decided by
+;;; one compare-and-swap, so they cannot both: a notifier sets it from nil
+;;; to t, or the waiter, leaving without having been told (its timeout came,
+;;; or the thread was ended), sets it from nil to :gone. Whichever loses the
+;;; swap sees what the other did. A waiter that finds its token t was told,
+;;; and says so even if its timeout came first; a notifier that finds a
+;;; token gone passes over it to the next, and the notification is not
+;;; spent.
+;;;
+;;; So a leaving waiter never edits the queue, which it could do only
+;;; without the mutex (#252): it used to `remove` its token there, a slice
+;;; could end inside the `remove`, and the stale queue it wrote back gave
+;;; later notifications to waiters long gone, or took a token a notifier had
+;;; just set and answered nil, so the notification went to nobody. Gone
+;;; tokens are dropped from the queue by the next waiter to arrive, which
+;;; holds the mutex, as everyone who changes the queue does.
+;;;
+;;; If it unwinds, it does so without the mutex, as SBCL's may.
 (defun condition-wait (queue mutex &key timeout)
-  (let ((token (vector nil))
-        (notified nil))
+  (let ((token (vector nil)))
     (%without-interrupts
-      (setf (waitqueue-waiters queue) (append (waitqueue-waiters queue) (list token)))
+      (setf (waitqueue-waiters queue)
+            (append (%waiting-tokens (waitqueue-waiters queue)) (list token)))
       (release-mutex mutex)
       (unwind-protect
-           (setq notified (%wait-until (lambda () (svref token 0)) :on token :timeout timeout))
-        (unless (svref token 0)
-          (setf (waitqueue-waiters queue) (remove token (waitqueue-waiters queue)))))
+           (%wait-until (lambda () (eq (svref token 0) t)) :on token :timeout timeout)
+        (%compare-and-swap-svref token 0 nil :gone))
       (grab-mutex mutex))
-    (and notified t)))
+    (eq (svref token 0) t)))
+
+;;; TOKENS without those whose waiters have left.
+(defun %waiting-tokens (tokens)
+  (cond ((null tokens) nil)
+        ((eq (svref (car tokens) 0) :gone) (%waiting-tokens (cdr tokens)))
+        (t (cons (car tokens) (%waiting-tokens (cdr tokens))))))
 
 ;;; Wake N of the threads waiting on QUEUE, the longest-waiting first.
 (defun condition-notify (queue &optional (n 1))
   ;; A notifier ended between taking a token and setting it would lose the
   ;; wake-up for good.
   (%without-interrupts
-    (dotimes (i n)
-      (let ((token (pop (waitqueue-waiters queue))))
-        (when token
-          (setf (svref token 0) t)
-          (%process-wake token)))))
+    (%notify-waiters queue n))
   nil)
+
+;;; Tell the first N waiters in QUEUE that are still waiting, passing over
+;;; the tokens of those that left.
+(defun %notify-waiters (queue n)
+  (when (and (> n 0) (waitqueue-waiters queue))
+    (let ((token (pop (waitqueue-waiters queue))))
+      (cond ((null (%compare-and-swap-svref token 0 nil t))
+             (%process-wake token)
+             (%notify-waiters queue (- n 1)))
+            (t (%notify-waiters queue n))))))
 
 (defun condition-broadcast (queue)
   (condition-notify queue (length (waitqueue-waiters queue))))

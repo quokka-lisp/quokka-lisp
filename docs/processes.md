@@ -459,7 +459,16 @@ The review of #34 reproduced three faults, each fixed with a test:
 2. **The console**, above (`a_thread_waits_for_the_console`).
 3. **A waiter terminated inside `condition-wait`** left its token in the
    queue, and the next notification woke the dead token. `condition-wait`
-   now takes its token out as it unwinds.
+   then took its token out as it unwound, with `remove` and without the
+   mutex, which the review after phase 5 found was a race of its own
+   (#252): a slice ending inside the `remove` wrote a stale queue back,
+   and notifications were lost. Now a leaving waiter never edits the
+   queue. One compare-and-swap on its token decides between a notifier
+   (nil to t) and the waiter leaving untold (nil to `:gone`); a notifier
+   passes over a gone token without spending the notification, a waiter
+   whose token is t answers t even if its timeout came first, and the
+   next waiter to arrive, holding the mutex, drops the gone tokens
+   (`a_condition_notification_is_never_lost`, on a host whose clock moves).
 
 It also found some minor faults, fixed:
 

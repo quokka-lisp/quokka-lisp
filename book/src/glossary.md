@@ -173,6 +173,8 @@ turns out to be. ([28](part-4-the-compiler/28-a-compiler-in-the-language-it-comp
 **Command loop.** The environment's top level: wait for an event, give it to the viewer it is for, redraw what changed, and wait again. A form that wants input runs one inside itself until its line arrives. ([96](part-12-display/96-output-records.md))
 
 <a id="compiler-macro"></a>
+**Compare-and-swap.** One indivisible step that changes a place to a new value only if the place still holds an expected old value, and answers what it held. When two threads try at once, exactly one succeeds and the other sees what the first wrote, so it settles a race without a lock. Quokka's `%compare-and-swap-svref` is one primitive, which no process switch can interrupt; the [mutex](#mutex) and the wait queue are built on it. ([91](part-11-processes/91-threads.md), [101](part-13-presentations/101-waiting-that-parks.md))
+
 **Compiler macro.** An optional rewrite of calls to a global function, applied by the compiler before it compiles the call: `(define-compiler-macro square (&whole form x) (if (numberp x) (* x x) form))` turns `(square 5)` into `25` and leaves `(square y)` alone by returning its own form. The function itself is unchanged and still callable. Quokka's compiler applies them, except where a local function of the same name is in scope. ([53](part-6-self-hosting/53-compiling-on-request.md))
 
 <a id="completion-of-names"></a>
