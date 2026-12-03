@@ -9,7 +9,12 @@
 > that a world can wait for a person without costing anything.
 
 *Status: the plan is issue #134 and `docs/display.md`, steps A and C
-(#135, #137), done. The rest of the phase is chapters 95 onwards.*
+(#135, #137), done. The rest of the phase is chapters 95 onwards. Later
+chapters changed three things this one describes, and it tells both: chapter
+104 made waiting in Lisp park, chapter 110 moved a listener form into a
+thread of its own, and chapter 114 gave the protocol a writer and a reader
+of its own. Stop was changed again after phase 5 (#249) and in phase 6
+(#298).*
 
 ## What the gate asks
 
@@ -56,12 +61,25 @@ records in Lisp, and a backend that draws them on whatever screen there is.
 everything after them, and are worth stating here.
 
 The first is what a message is. We chose **S-expressions**, the same
-notation as the language, in both directions: the world prints a message
-with its own printer and the page reads it with a reader of forty lines,
-and an event is the reverse. JSON would be faster for the browser to read,
-but the world would need a second notation, written and read by code of
-its own. SLIME, the Emacs environment for Common Lisp, has talked to Lisp
-in S-expressions over a socket since 2003, for the same reason.
+notation as the language, in both directions: the world writes a message
+as its printer would, and the page reads it with a small reader of its own
+in `sexp.js`; an event is the reverse. JSON would be faster for the browser
+to read, but the world would need a second notation, and a person reading
+the protocol in a debugger would have to read that one too. SLIME, the
+Emacs environment for Common Lisp, has talked to Lisp in S-expressions over
+a socket since 2003, for the same reason.
+
+When this chapter was written, the world wrote each message with its own
+printer, under `with-standard-io-syntax`, and read each event with its own
+reader, with `#.` turned off. The printer and the reader handle every kind
+of object Lisp has, and the protocol carries only integers, doubles,
+strings, keywords and lists of them. Chapter 114 measured what the
+difference cost: three small messages took three milliseconds to write,
+and reading a key's event took 3.3 of the 28 milliseconds the key cost
+natively. So each now has a small writer or reader of its own in the
+library, `%wire-text` and `%read-event-text`, which handle just those kinds.
+An event with anything else in it is no event at all, and nothing in one is
+ever evaluated. The notation is the same as before.
 
 The second is that the **browser edits text and the world keeps it**. A
 text area in the page is edited by the browser itself; every change is
@@ -72,11 +90,17 @@ act on a key and cannot wait for the world's answer.
 
 The third is where the person's input is waited for. The environment's
 top level is a **command loop**: wait for an event, do what it asks, send
-what changed, and wait again. A form that reads input, `(read-line)` or the
-debugger's prompt, runs the same loop inside itself until its line arrives.
-That is how Genera's listener read, and it means that waiting for the
-person is always the same thing: one process asking the host for the next
-event.
+what changed, and wait again. Waiting for the person is always the same
+thing, the main process asking the host for the next event. As phase 4
+built it, a form the listener evaluated ran inside that loop, in the
+command that handled Enter, and a form that read input, `(read-line)` or
+the debugger's prompt, ran the same loop inside itself until its line
+arrived, which is how Genera's listener read. Phase 5 revised the decision
+(`docs/display.md`, decision 6). Since chapter 110 each listener form runs
+in a thread of its own, and a read in it asks the command loop to show an
+editor for the line and then waits until Enter wakes it. The end of the
+next section says why the first design was chosen, and what removed the
+reason for it.
 
 ## Waiting without spinning
 
@@ -87,7 +111,7 @@ host a message and is answered at once. `%await-event` asks for the next
 event, and is answered when there is one:
 
 ```rust
-            let wanted = usize::from(kind != "%AWAIT-EVENT");
+            let wanted = usize::from(kind != "%AWAIT-EVENT" && kind != "%CURRENT-TIME");
             if args.len() != wanted {
                 return Some(self.fail(EvalError::WrongArgumentCount {
                     name: kind,
@@ -96,6 +120,11 @@ event, and is answered when there is one:
                 }));
             }
 ```
+
+Every other request primitive takes one string, such as a file's name or
+the text to write. `%current-time`, which asks the host for the time, also
+takes nothing; it came with chapter 104, since the machine has no clock of
+its own.
 
 Until now every host answered every request it saw, at once, and saw them
 one at a time: `host::pending` shows the running process's request first,
@@ -112,7 +141,9 @@ The browser host goes through the list and answers what it can:
 ```rust
     fn reply(&mut self, request: Request) -> Option<Result<Option<String>, HostError>> {
         Some(match request {
-            Request::WriteConsole(text) => {
+            // Both go to the page's console strip; in the environment the
+            // listener binds `*error-output*` to itself and shows it there.
+            Request::WriteConsole(text) | Request::WriteError(text) => {
                 self.output.push_str(&text);
                 Ok(Some(String::new()))
             }
@@ -125,6 +156,15 @@ The browser host goes through the list and answers what it can:
             // host with nobody at one (#131). The environment's listener
             // is the console in the page, through its own stream (#141).
             Request::ReadConsole(_) => Ok(None),
+            Request::CurrentTime => Ok(Some(now().to_string())),
+            // A sleeping process waits until its time; the page asks when
+            // that is (`next_timer`) and runs the world again then.
+            Request::Timer(deadline) if now() < deadline => return None,
+            Request::Timer(_) => Ok(Some(String::new())),
+            // ... the two journal requests ...
+            // A computation being stopped is given no event: an event is
+            // the person's, and is for what runs after the Stop (#249).
+            Request::AwaitEvent if self.stopping.is_some() => return None,
             Request::AwaitEvent => match self.events.pop_front() {
                 Some(event) => Ok(Some(event)),
                 // The environment waits for the person; the read-eval-print
@@ -136,21 +176,36 @@ The browser host goes through the list and answers what it can:
     }
 ```
 
+Phase 4's host answered the console, the display, a source file and the
+event. The clock and the timers came with chapter 104 and the journals
+with chapter 117. The line that gives no event to a computation being
+stopped came with the change to Stop told below.
+
 `None` leaves a request waiting. When every process is waiting on the host
 and nothing on the list can be answered, the world is **idle**: there is
 nothing a slice could do. `run`, which the page calls from a timer, then
 returns false at once, and the page stops calling it until the person does
-something; posting the event and calling `run` again wakes the world. An
-idle world costs the computer nothing, which matters on a laptop's battery
-and in a background tab.
+something, or until a sleeping process's timer is due; posting the event
+and calling `run` again wakes the world. An idle world costs the computer
+nothing, which matters on a laptop's battery and in a background tab.
 
-This is the reason the command loop waits in one process. Waiting in Lisp,
-as the threads of chapter 91 wait for a lock or a channel, is a loop that
-yields: a waiting thread is still runnable, so the machine is never idle.
-That was a fine price in a terminal, where a person waiting at a prompt
-has the whole computer anyway. In a page it would mean a tab using a whole
-core while nobody touches it. Waiting on the host is the one kind of
-waiting the machine can see, so the environment waits only that way.
+This was the reason phase 4 kept the listener's forms in the command
+loop's own process. Waiting in Lisp, as the threads of chapter 91 waited
+for a lock or a channel, was then a loop that yielded: a waiting thread was
+still runnable, so a world with one in it was never idle. That was a fine
+price in a terminal, where a person waiting at a prompt has the whole
+computer anyway. In a page it would have meant a tab using a whole core
+while nobody touched it. Waiting on the host was the one kind of waiting
+the machine could see, so the environment waited only that way, and a
+form that read a line ran the command loop inside itself instead of
+waiting in a thread of its own.
+
+Chapter 104 changed what waiting in Lisp is. A process that waits for
+another now parks: the scheduler passes it over until whoever makes the
+thing happen wakes it, so a world whose threads are all waiting is idle
+too. With the reason gone, chapter 110 moved each listener form into a
+thread of its own, which is why `docs/display.md` records decision 6 as
+revised. The command loop still waits for the person only on the host.
 
 ## Starting a program, and stopping one
 

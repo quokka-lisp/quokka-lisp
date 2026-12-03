@@ -1522,9 +1522,11 @@
                   (%condition-text condition) (%condition-text failure)))))))
 
 ;;; Run events until DONE returns true or the host has no more; whether DONE
-;;; did. The command loop runs one with a DONE that never does; a stream
-;;; waiting for a line runs one inside a form (decision 6), so that editing,
-;;; and the other viewers, go on while the form waits.
+;;; did. The command loop runs one with a DONE that never does; a read the
+;;; command loop's own process makes runs one inside it, so that editing,
+;;; and the other viewers, go on while it waits. A listener form runs in a
+;;; thread of its own and parks instead (`%await-line`); in phase 4 every
+;;; form's read ran this loop (decision 6, since revised).
 (defun read-event-loop (done)
   (do ()
       ((funcall done) t)

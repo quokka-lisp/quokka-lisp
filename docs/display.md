@@ -440,21 +440,26 @@ other press, click or key closes it. The page reports each tile's size,
 
 The environment's top level is a **command loop** running in the main
 process: wait for an event, give it to the viewer it is for, run what it asks,
-send what changed, and wait again. Evaluating a form in the listener happens
-in that loop, inside the command that handles Enter. A form that reads, such
-as `(read-line)` or the debugger's prompt after an error, reads from the
-listener's stream, and that stream's reader runs a **nested** command loop
-until the person enters a line: editing, and other viewers, go on working
-while the form waits. This is how Genera's listener and CLIM's input editor
+send what changed, and wait again. In phase 4, evaluating a form in the
+listener happened in that loop, inside the command that handles Enter. A form
+that read, such as `(read-line)` or the debugger's prompt after an error, read
+from the listener's stream, and that stream's reader ran a **nested** command
+loop until the person entered a line: editing, and other viewers, went on
+working while the form waited. Since step D each form runs in a thread of its
+own and its read parks (`%await-line`); the nested loop, `read-event-loop`,
+is left only for a read the command loop's own process makes. This is how Genera's listener and CLIM's input editor
 read, and how a modal dialog in a desktop toolkit runs its own event loop.
 
 We considered the listener evaluating in a process of its own, Genera's
 arrangement for some activities, with the command loop handing it forms over
-a channel. Two processes would have to share the listener's records, and a
-process waiting on a channel today busy-waits, which keeps the machine from
-ever being idle (decision 2). One process, with nested loops, has neither
-problem. A program that wants to run beside the listener still starts a
+a channel. Two processes would have had to share the listener's records, and
+a process waiting on a channel then busy-waited, which kept the machine from
+ever being idle (decision 2). One process, with nested loops, had neither
+problem. Parking (#147) removed the second reason and posting to the command
+loop the first, which is the revision above. A program that wants to run beside the listener still starts a
 process of its own (`docs/processes.md`), and redisplays from it.
+
+#### Stopping a form, and errors
 
 A form that never ends is stopped from the page: its Stop button, or
 Cmd-period, asks the host to end the computation. The host's next slices
@@ -476,7 +481,8 @@ Errors find their way as follows (#141). The listener runs each form under a
 handler that calls the debugger when it is on, and the environment turns it
 on, since the listener is a console that can answer it: the debugger's
 banner, restarts and backtrace are written into the form's entry, and its
-`0]` prompt reads from an editor there, through the nested loop. The
+`0]` prompt reads from an editor there, the form's thread parked until the
+person enters a line, as any read of a listener form is. The
 command loop's own handler catches what a viewer's methods signal outside a
 form, writes the message into the focused viewer and returns to the loop;
 it leaves alone an error inside a form the listener runs

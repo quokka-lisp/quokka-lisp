@@ -162,7 +162,7 @@ A fraction goes as JavaScript writes it, `0.0167` or `1e-7`, which is what
 the world's event reader and the host's merging of frames both read. At
 first the page wrote it as Common Lisp writes a double, `0.0167d0`, so
 that the full reader would read it as one. But the world reads events with
-a small reader of its own since the speed work of chapter 120, and that
+a small reader of its own since the speed work of chapter 114, and that
 reader did not take the `d`, so every event with a fraction was dropped
 without a word: no frame ever ticked, and a click on a presentation worked
 only where both coordinates happened to be whole. Every test passed,

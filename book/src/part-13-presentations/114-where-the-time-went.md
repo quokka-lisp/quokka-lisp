@@ -68,7 +68,12 @@ once per class that fills the slot vector from a plan, which is PCL's
 And some were our own protocol. Each event was read by the full Lisp
 reader, under `with-standard-io-syntax`, and each batch of messages written
 by the full printer, though both carry only numbers, strings, keywords and
-lists. Each now has a small reader or writer of its own. A frame worked
+lists. The printer took three milliseconds to write three small
+messages, as much as everything else a key at the Hanoi viewer did but
+the redrawing, and the reader took 3.3 of a key's 28 milliseconds
+natively. Each now has a small reader or writer of its own,
+`%read-event-text` and `%wire-text`, which handle just those kinds; the
+reader evaluates nothing and makes no symbol but a keyword. A frame worked
 out its commands on every event; the list is now kept per class until a
 command is defined.
 

@@ -1,7 +1,8 @@
 // S-expressions, as the display protocol carries them (docs/display.md,
 // decision 1): lists, strings, integers, floats, keywords, nil and t. The
-// world prints messages with its own printer under the standard syntax, and
-// reads events with its own reader; this is the page's half of both.
+// world writes messages with `%wire-text` and reads events with
+// `%read-event-text`, a small writer and reader of its own for just these
+// kinds; this is the page's half of both.
 //
 // A list is a JavaScript array, a string a string, a number a number, nil
 // null and t true. A keyword or other symbol is a `Sym`, whose name is kept

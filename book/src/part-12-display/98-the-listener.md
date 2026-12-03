@@ -8,7 +8,9 @@
 > and run again. With it, the terminal debugger of chapter 89 also comes to
 > the browser.
 
-*Status: done, issue #141, step G of phase 4.*
+*Status: done, issue #141, step G of phase 4. Chapter 110 moved each form
+into a thread of its own, whose reads park instead of running the command
+loop; this chapter tells both.*
 
 ## A transcript you can edit
 
@@ -104,26 +106,70 @@ the listener's command bar runs those forms in order.
 
 ## Running a form
 
-A form runs with the standard streams bound to the listener's own stream.
-As this chapter built it, the form ran in the command loop's process, inside
-the command that handles Enter; chapter 110 moved it into a thread of its
-own, so that the page keeps turning while it runs. The stream is a Gray
-stream (chapter 95) that goes both ways. What a form
-writes goes into its entry's output block. What it reads comes from lines
-typed into the entry: when a read finds nothing, the stream shows the
-prompt the reader asked for, adds an editor for the line, and runs the
-command loop until Enter is pressed in it.
+A form runs in a thread of its own, with the standard streams bound to the
+listener's own stream, so that the page keeps turning while it runs
+(chapter 110). The stream is a Gray stream (chapter 95) that goes both
+ways. What a form writes goes into its entry's output block. What it reads
+comes from lines typed into the entry: when a read finds nothing, the
+form's thread asks the command loop to show the prompt the reader asked for
+and an editor for the line, and then parks, which means it takes no turns
+at all until something wakes it (chapter 104).
 
 ```lisp
-    (unwind-protect (read-event-loop (lambda () (%line-entered stream)))
-      (setf (%listener-reading-editor stream) nil)
-      ;; What follows the line is written after it.
-      (setf (%listener-current-output stream) (make-record-stream (stream-container out))))
+(defun %await-line (stream)
+  (if (%process-main-p (%current-process))
+      (%show-reading-line stream t)
+      ;; The line is one of the host's answers to the form (#219), kept
+      ;; with it for replay.
+      (let ((line (%host-answer
+                   :line
+                   (lambda ()
+                     (%flush-output stream)
+                     (setf (%line-entered stream) nil)
+                     (let ((prompt %console-prompt))
+                       (setq %console-prompt "")
+                       (call-in-command-loop (lambda () (%show-reading-line stream nil prompt))))
+                     (%wait-until (lambda () (%line-entered stream)) :on stream)
+                     (%line-buffer stream)))))
+        (setf (%line-buffer stream) line
+              (%line-at stream) 0))))
 ```
 
-So `(list (read-line) :after)` shows an editor under the form, waits, and
-returns `("hello there" :AFTER)` when you type the line. The listener also
-sets the REPL's variables that CLHS describes, `*`, `**` and `***` for the
+Enter in that editor is handled in the command loop by `%enter-line`,
+which puts the line into the stream's buffer and wakes whatever waits on
+the stream, `(%process-wake stream)`. The line is also kept in the world's
+journal with the form, as one of the host's answers to it, so that a form
+replayed after a reload reads the same line again (chapter 117). So
+`(list (read-line) :after)` shows an editor under the form, waits, and
+returns `("hello there" :AFTER)` when you type the line.
+
+As this chapter first built it, the form ran in the command loop's own
+process, inside the command that handles Enter, and a read could not park.
+Waiting in Lisp was then a loop that yielded, so a thread waiting for a
+line would have kept the browser's world from ever going idle. That was
+the reason for decision 6 of `docs/display.md`, to run the form in the
+command loop, and chapter 110 tells how the decision was revised. So the
+stream ran the command loop itself, nested inside the read, until Enter
+was pressed in the line's editor. That nested loop is still there, at the
+end of `%show-reading-line`, for a read made in the command loop's own
+process, which cannot park while it waits for an Enter that only it can
+handle:
+
+```lisp
+    (if nested
+        (unwind-protect (read-event-loop (lambda () (%line-entered stream)))
+          (%after-reading-line stream out))
+        (setf (%reading-out stream) out))))
+```
+
+`read-event-loop` handles events until its function returns true or the
+host has no more, and at the end of the host's events the buffer stays
+empty, which the reader sees as end of file. Running every form in the
+command loop's process had a price: a form computing for ten seconds froze
+every viewer for ten seconds. Once chapter 104 made waiting cheap, chapter
+110 moved the form into a thread.
+
+The listener also sets the REPL's variables that CLHS describes, `*`, `**` and `***` for the
 last values, `+`, `++` and `+++` for the last forms, and `/`, `//` and `///`
 for the last lists of values, as SBCL's does. Each is pushed down one place
 after every form:
@@ -185,11 +231,12 @@ in a real browser found that the prompt sat on a line above its form, which
 the tests could not see; a row in the record tree fixed it, and the way a
 row is drawn is the renderer's business.
 
-The review found a worse fault. Stopping a form from the page abandons the
-computation without running its `unwind-protect` cleanups (chapter 94), and
-one of those cleanups was what told the listener that no form was running
-any more. After a Stop, or a form that ran out of heap, the listener
-believed a form was still running and ignored every Enter. Now the command
+The review found a worse fault. Stopping a form from the page then
+abandoned the computation without running its `unwind-protect` cleanups
+(chapter 94 tells how Stop came to run them), and one of those cleanups was
+what told the listener that no form was running any more. After a Stop, or
+a form that ran out of heap, the listener believed a form was still
+running and ignored every Enter. Now the command
 loop, when it starts again, asks each viewer to put right what a cleanup
 would have (`viewer-restarted`), and the listener's method clears its state
 and opens a new prompt; the tests stop a form, run one out of heap, and

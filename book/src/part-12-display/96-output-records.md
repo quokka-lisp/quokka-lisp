@@ -8,7 +8,12 @@
 > the command loop that waits for the person. The next chapter draws all of
 > it in a browser.
 
-*Status: done, issues #138 and #139, steps D and E of phase 4.*
+*Status: done, issues #138 and #139, steps D and E of phase 4. Later
+chapters changed parts of it: chapter 101 how grown text is sent, chapter
+110 where a form runs and waits for its input, chapter 111 which record survives a
+redraw, chapter 114 how messages are written and events read, and chapter
+121 how a record moves. This chapter tells what is there now, and what was
+built first.*
 
 ## Records
 
@@ -16,16 +21,19 @@ When a program writes `(format t "~D cards" 3)` to a viewer, what it writes
 becomes an object in the world: a **text record**, holding the string
 `"3 cards"`, inside a **block record** that holds the viewer's contents,
 inside the viewer's own record. Each record has a number, its identity,
-which no other record in the world will ever have, and that number is all
-the page knows it by. CLIM, the Common Lisp Interface Manager, called these
+which no other record on the page has at the same time, and that number is
+all the page knows it by. CLIM, the Common Lisp Interface Manager, called these
 *output records*, and our records are CLIM's in spirit: the record tree is
 the truth about what is on the screen, and the screen is drawn from it.
 
-There are four kinds so far. A text record is a run of text in one style. A
+Phase 4 built four kinds. A text record is a run of text in one style. A
 block holds other records stacked downwards. An editor holds text the person
 edits, and a viewer record is the root of a viewer's tree. They are CLOS
-classes in `QUOKKA-UI`, because phase 5 will subclass them: a presentation
-is a record that also knows the object it shows.
+classes in `QUOKKA-UI`, so that later kinds could be their subclasses, and
+they were: the shapes and drawings of chapter 100, the presentations of
+chapter 112, a record that also knows the object it shows, the tiles,
+frames, buttons and menus of the same chapter, and the tables of chapter
+123.
 
 Writing makes records through a Gray stream, `record-stream`, which appends
 text records to a block. It extends the last text record when the style has
@@ -70,18 +78,31 @@ inserted after it were counted with it in place. So an insertion now says
 which sibling it goes in front of, worked out at the flush from the tree as
 it is then, and the renderer cannot be told a position that is out of date.
 
-The messages are printed with the world's own printer, under the standard
-syntax so that nothing a program binds can change them:
+The messages are written as text by a small writer of their own,
+`%wire-text`, which knows only what the protocol carries: integers,
+doubles, strings, plain keywords, `t` and `nil`, and lists of them. It
+reads no printer variable, so nothing a program binds, `*print-base*` or
+`*package*`, can change what the renderer reads:
 
 ```lisp
 (defun flush-display ()
+  (when %display-queue (%check-command-loop "Sending what changed"))
   (let ((messages (%take-messages)))
     (when messages
-      (%display (with-standard-io-syntax
-                  (let ((*print-readably* nil))
-                    (prin1-to-string messages)))))
+      (%display (%wire-text messages)))
     messages))
 ```
+
+The check on the first line refuses a flush from any process but the
+command loop's, which chapter 110 made the only owner of the screen. When
+this chapter was written, the messages were printed by the world's own
+printer, `prin1-to-string` under `with-standard-io-syntax`, which kept a
+program's bindings out just as well. The speed work of phase 5 measured
+what that cost: three small messages took three milliseconds, as much as
+everything else a key at the Tower of Hanoi did apart from drawing it again.
+Chapter 114 replaced the printer with `%wire-text`, which writes those few
+kinds of value the way the printer did and hands anything else to the
+printer.
 
 A test shows the result. A block is added to a viewer, three cards are
 counted in the default style and some dim text after them, and the flush
@@ -93,8 +114,13 @@ sends one message, describing the block and both runs:
 
 (The test renames record numbers `R1`, `R2` in the order they appear, since
 the real numbers depend on how many records the world made before.) Writing
-more dim text afterwards sends only `(:SET R4 :TEXT " (dim) more")`, and a
-flush with nothing changed sends nothing at all.
+more dim text afterwards sends only what the page lacks,
+`(:APPEND-TEXT R4 " more")`, and a flush with nothing changed sends nothing
+at all. When this chapter was written, the second flush sent the record's
+whole text again, `(:SET R4 :TEXT " (dim) more")`, and a listener flushed
+after every line sent its whole transcript each time. Chapter 101 gave a
+text record a note of how much of its text the page has, and the message
+that sends only the rest.
 
 ## The code that drew it
 
@@ -185,38 +211,71 @@ visible viewer of this second kind redraws, which is CLIM's
 Redrawing everything would make every record new, and a new record is a new
 element in the page: an editor that is redrawn loses its caret, and every
 redraw sends the whole viewer. So the fresh drawing is compared with the old
-one. Child by child, a fresh record of the same class in the same place as
-an old one, or with the same `:key` when the program gave one, keeps the old
-record's identity, and only its differences are sent. This is the technique
-React made familiar in 2013 for its "virtual DOM", there over a tree of
-page elements and here over output records, which is what the design asked
-for when it said that redisplay compares records and not what is on the
-screen. A record that moves to another place, matched by its key, is taken
-away and added again, so its element in the page is made anew; only a
-record that keeps its place keeps its element.
+one, child by child, and a fresh record that can stand for an old one is
+paired with it: one of the same class with the same `:key`, when the
+program gave one; a presentation (chapter 112) of the same type showing
+the same object; and otherwise the next old record of the same class, in
+order. Only the differences between the two are sent. This is the
+technique React made familiar in 2013 for its "virtual DOM", there over a
+tree of page elements and here over output records, which is what the
+design asked for when it said that redisplay compares records and not what
+is on the screen.
+
+Of each pair, the fresh record is kept and takes the old one's number,
+along with everything the page knows by it: that it is shown, how much of
+its text the page has, an editor's caret, the focus. This is the one way a
+number passes from one record to another, and the page never sees the
+change. When this chapter was written it went the other way round: the old
+record stayed and was given the fresh one's properties, text and children.
+That copied what the page shows and nothing else, so a slot of a record
+class kept its value from the first drawing, and a program that had kept a
+pointer to the record it drew held one that had been thrown away. Chapter
+111 tells how that was found, and why we keep the fresh record.
+
+A record that is matched but now stands in another place among its
+siblings keeps its number, and the page is told to take it away and insert
+it again, so its element in the page is made anew. As few records move as
+must: those outside the longest run of records whose old places still
+rise from left to right, which chapter 121 finds by patience sorting. When
+the smallest disk of the Tower of Hanoi moves to the middle peg, one record
+is taken away and inserted again and the disk's new place is sent;
+nothing else of the picture is.
+When this chapter was written, records were matched only by their place or
+their key, so a record with no key that had shifted by one place matched
+nothing, and in the puzzle everything after the disk that moved was taken
+away and drawn anew.
 
 The test is a counter viewer whose `display-viewer` writes `count 0`, and
 below it, once the count reaches 2, a line in the accent ink. After the
-first key the page is sent one change, `(:SET R2 :TEXT "count 1")`; after
-the second, the changed text and the new line, and nothing else.
+first key the page is sent one change, `(:SET R8 :TEXT "count 1")` (R8,
+since the tile, its frame, title and buttons come first); after the second,
+the changed text and the new line, and nothing else.
 
 ## The command loop
 
 The environment's top level is a loop in the main process. It waits for an
 event, gives it to the viewer it is for, and then redraws and flushes. An
-event arrives as text, an S-expression, and is read with the world's
-reader under the standard syntax and with `*read-eval*` off, since the text
-comes from outside; anything it cannot read is skipped, and a test sends it
-`#.(error "no")`, an unfinished list and a number to make sure.
+event arrives as text, an S-expression, and is read by a small reader of
+its own, `%read-event-text`, which takes only keywords, integers, doubles,
+strings, `t`, `nil` and lists of those. The text comes from outside, so
+nothing in it is ever evaluated and no symbol but a keyword is made;
+anything else in it makes it no event at all, and the loop skips it. A test
+sends it `#.(error "no")`, an unfinished list, a number, an empty text and
+a key for a record that does not exist, to make sure. When this chapter was
+written, events were read by the world's own reader, under the standard
+syntax and with `*read-eval*` off, which was as safe; chapter 114 replaced
+it because it took 3.3 ms of the 28 a key cost natively.
 
 ```lisp
 (defun %handle-event (event)
-  (if (typep event '%frame-event)
-      (%tick-viewers (event-seconds event))
-      (multiple-value-bind (used failed) (%run-command (lambda () (%dispatch-event event)))
-        (if (or used failed (not (typep event '(or edit resize pointer-move key-up))))
-            (%after-event)
-            (flush-display)))))
+  ...
+  (cond
+    ((typep event '%frame-event) (%tick-viewers (event-seconds event)))
+    ((typep event '%resend-event) (%send-surface nil) (flush-display))
+    (t (multiple-value-bind (used failed) (%run-command (lambda () (%dispatch-event event)))
+         (if (or used failed (not (typep event '(or edit resize pointer-move key-up))))
+             (%after-event)
+             (flush-display))))))
 
 (defun %run-command (thunk &optional viewer)
   (let ((%erring-viewer viewer))
@@ -230,6 +289,11 @@ comes from outside; anything it cannot read is skipped, and a test sends it
         :report "Return to the command loop."
         (values nil t)))))
 ```
+
+Two kinds of event are not commands. A frame event, which the page sends
+for every frame while a viewer that animates is on it (chapter 110), moves
+those viewers on and draws them. And `(:resend)`, which the page sends when
+it could not read what it was sent, asks for the whole surface again.
 
 `%run-command` runs one piece of work as a *command*: an error that nothing
 handles is given to the viewer it happened in, the work is abandoned through
@@ -259,14 +323,27 @@ viewer that failed added a line every frame. A typo in `display-viewer` is
 the first mistake of anyone following a tutorial, so this was the first
 thing such a person would have met.
 
-The same loop runs *inside* a form that wants input. When `read-line`, or
-the debugger's prompt, finds nothing typed yet, the stream it reads from
-runs `read-event-loop` until its line has been entered. Editing and the
-other viewers go on working meanwhile, because the events are handled as
-they always are. Genera's listener read this way, and so does every
-desktop toolkit's modal dialog, which runs an event loop of its own until
-it is answered. And because the only waiting the loop does is a host
-request, a world waiting for the person is idle (chapter 94).
+A form the listener runs does not run in this loop. Each one runs in a
+thread of its own, and when `read-line`, or the debugger's prompt, finds
+nothing typed yet, the thread asks the command loop to show an editor for
+the line and parks, taking no turns, until Enter in that editor wakes it
+(chapters 104 and 110). The command loop goes on handling events
+meanwhile, so editing and the other viewers go on working. And because the
+only waiting the loop does is a host request, and a parked thread asks for
+no turns, a world waiting for the person is idle (chapter 94).
+
+When this chapter was written, a form ran in the command loop's own
+process, inside the command that handled Enter, and the same loop ran
+*inside* a form that wanted input: the stream it read from ran
+`read-event-loop` until its line had been entered. Genera's listener read
+this way, and so does every desktop toolkit's modal dialog, which runs an
+event loop of its own until it is answered. We chose it because a thread
+waiting for a line would have had to wait by yielding in a loop, which kept
+the world from ever going idle. Its cost was that a form computing for ten
+seconds froze every viewer for ten seconds. Chapter 104 made waiting park,
+and chapter 110 then moved each form into its own thread. The nested loop
+is still there for the one case left, a read made by the command loop
+itself.
 
 ## What did it cost?
 
