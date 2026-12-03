@@ -658,8 +658,10 @@
          (entry (gethash layout %plain-structures)))
     (if (and entry (eq (car entry) %dispatch-epoch))
         (cdr entry)
-        (let ((plain (%only-default-print-methods-p object)))
-          (setf (gethash layout %plain-structures) (cons %dispatch-epoch plain))
+        ;; The epoch is read before the answer is worked out (#254).
+        (let* ((epoch %dispatch-epoch)
+               (plain (%only-default-print-methods-p object)))
+          (setf (gethash layout %plain-structures) (cons epoch plain))
           plain))))
 
 ;;; No `eql` method and no method on a particular kind of stream, which a

@@ -142,9 +142,14 @@ A cache is right only as long as the methods and the classes stay as they
 were. Adding or removing a method changes which methods apply, and
 redefining a class can change a precedence list. So each generic function
 remembers the *epoch* its cache was filled in, and a single global epoch
-changes whenever a class is defined or a method added or removed; a call
-that finds its generic function's epoch out of date empties the cache
-first.
+changes whenever a class is defined; a call that finds its generic
+function's epoch out of date empties the cache first. A method added or
+removed empties only its own function's cache. At first it moved the
+global epoch too, and loading a file of methods then made every call in
+the world a miss until the file was done (#164). A dozen functions are
+the exception, `make-instance`, `print-object` and the slot functions
+among them, because other caches are worked out from their methods, and a
+method on one of those still moves the epoch (`%epoch-functions`).
 
 Our first epoch was a number, incremented each time. It broke the test
 that a world rebuilt twice is the same world word for word (chapter 42):
@@ -154,6 +159,107 @@ have been worse, since a generic function whose cache dated from an old
 epoch could then meet a new epoch with the same number. Now each epoch is
 a fresh cons compared with `eq`, which no stale cache can ever match, and
 which a rebuild allocates at the same place every generation.
+
+## Two threads and one cache
+
+The cache was written for one thread, and phase 3 brought several. The
+review after phase 5 (#211) found what that did to it (#254). Computing an
+effective method takes thousands of steps, and the scheduler may end a
+thread's slice anywhere in them. Suppose a listener form running in its own
+thread calls `probe` on an integer for the first time, and while it is
+computing, the command loop's thread evaluates a `defmethod` of `probe` for
+integers. `add-method` empties `probe`'s cache. Then the first thread
+resumes, and puts the effective method it computed, from the methods as
+they were before the `defmethod`, into the cache that was just emptied.
+Every later call on an integer finds it there and never runs the new
+method, with no error, until something empties the cache again.
+
+The review could not make it happen with three thousand method changes
+under ordinary preemption, but made it happen at once with a pause in the
+right place. The test does the same: it wraps
+`%compute-effective-method` so that the computing thread waits, once,
+after computing, until the main thread has defined the new method.
+
+The issue suggested the obvious repair: note something before computing,
+and store only if it is unchanged afterwards. Two questions came up in
+building it. The first was what to note. The cache itself will not do,
+because an emptied cache is `nil`, and it may well have been `nil` before
+the computation began, so a cache emptied in between looks untouched. This
+is the *ABA problem* of lock-free programming: a value that went from A to
+B and back to A looks as if it never changed. The list of methods nearly
+does, but `remove-method` may hand back a tail of the old list, which is
+`eq` to a list the function had before. So each generic function got a
+slot of its own, its *generation*, which `add-method` and `remove-method`
+replace with a fresh cons, as the epoch is a fresh cons (a counter would
+again make two rebuilds differ).
+
+The second question was what "store only if unchanged" means when the
+check and the store are two steps and a slice can end between them. If the
+`defmethod` falls in that gap, the stale entry goes in anyway. We tried
+storing first and checking afterwards, emptying the cache again if the
+generation had moved; that leaves the stale entry in the cache for a few
+steps, and a call made in another thread after the `defmethod` had
+returned could still run the old method once. A check followed by a change
+cannot be made safe by ordering alone. So the check and the store happen
+under a small lock,
+`%dispatch-lock`, and so does emptying the cache, whether for a new method
+or for a new epoch:
+
+```lisp
+(let* ((generation (aref slots 14))
+       (emf (%compute-effective-method gf args)))
+  (%with-dispatch-lock
+    (when (and (eq (aref slots 14) generation)
+               (eq (aref slots 6) epoch)
+               (eq %dispatch-epoch epoch))
+      (%set-gf-cache gf (cons (cons key emf) (%gf-cache gf)))))
+  emf)
+```
+
+The lock is taken as a mutex is (chapter 91): one compare-and-swap that
+no process switch can interrupt, and a yield while another thread holds
+it. It is held for a handful of instructions and never
+while anything is computed, so a thread almost never finds it taken. The
+computation itself stays outside the lock, which is what makes it cheap: a
+thread that loses the race has merely computed an effective method that it
+uses once and does not keep.
+
+The other caches kept with the epoch, a class's constructor and the
+initargs it accepts among them, had the same fault in a smaller form: they
+read the epoch *after* computing what they kept, so an answer from before a
+change was stamped with the epoch that the change began. Each now reads the
+epoch before it computes, on the branch that computes, so an answer from
+before a change is stamped with the old epoch and never taken again. These
+need no lock, because a stamp is written once with what it was computed
+from.
+
+Reading the epoch first is only right if the epoch moves *after* the
+change it stands for, and the review of this fix found one place where it
+moved before. `defclass` made the new epoch as soon as it had set the
+class's name and slots, and only then set its superclasses and worked out
+its precedence list. A call in between, in another thread, worked out an
+effective method from the old precedence list and kept it with the new
+epoch. The test redefines a class `pup` to have `dog` as a superclass in
+one thread, pauses it inside `%refinalize`, and calls a generic function
+on a `pup` from the main thread; with the old code `dog`'s method never
+applied afterwards. `defclass` now makes a new epoch again once the class
+is whole, and once more if it fails and restores the old class.
+
+One cache was left with the gap. The slot functions keep the wrapper of
+the last class they found plain, one with no method of a program's on
+`slot-value-using-class` and the rest, and compare it with `eq` before
+anything else, on every slot access. A lock around keeping it would cost
+more than the wrapper saves, so a thread keeps the wrapper and then looks
+at the epoch again, and `add-method` moves the epoch before it forgets the
+wrapper. A wrapper kept from before a new slot method is then always
+forgotten, by one side or the other, but in the few steps between keeping
+it and looking again, a slot access in another thread may still go past
+the new method once.
+
+The cost is two steps on a call that misses the first two entries of the
+cache, where the epoch is now bound before it is looked at, and nothing on
+a call that hits them; that path came out one step cheaper, because it now
+reads the stamp before the cache instead of after.
 
 ## The rest of CLOS becomes generic
 

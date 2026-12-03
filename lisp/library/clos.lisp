@@ -77,6 +77,43 @@
 
 (defun %invalidate-dispatch () (setq %dispatch-epoch (list :epoch)))
 
+;;; Every cache kept with the epoch reads the epoch *before* it works out
+;;; what it keeps, and keeps it with that epoch (#254). Working it out takes
+;;; many steps, a slice can end anywhere in them, and another thread may
+;;; define a class or a method meanwhile: an answer stamped with the epoch
+;;; read afterwards would be an old answer under the new epoch, kept for
+;;; good. Stamped with the one read before, it is never taken again.
+
+;;; Defined here rather than in `threads.lisp`, where it is explained,
+;;; because `%with-dispatch-lock` below binds it and a special variable
+;;; must be proclaimed before anything binds it.
+(defvar %interrupts-deferred nil)
+
+;;; The process changing a generic function's cache, or nil (#254). A
+;;; generic function's cache is filled by whichever thread missed in it,
+;;; after a long computation, and emptied by `add-method` in another, and
+;;; the check that nothing was emptied since the computation began and the
+;;; store must not have an emptying fall between them. Checking afterwards
+;;; and emptying again would leave a few steps in which a call made after
+;;; the `defmethod` had returned could still find the old effective method.
+;;; So both happen under this lock, taken as `%intern-new` takes its own,
+;;; with the one atomic operation the machine has. It is held for a few
+;;; instructions, never across a call that could dispatch: a process that
+;;; finds itself the owner can only have left it behind in a form abandoned
+;;; at its step budget, which runs no cleanup, and takes it again.
+(defvar %dispatch-lock (vector nil))
+
+(defmacro %with-dispatch-lock (&body body)
+  (let ((me (gensym "ME")))
+    `(let ((,me (%current-process))
+           (%interrupts-deferred t))
+       (do ()
+           ((let ((owner (%compare-and-swap-svref %dispatch-lock 0 nil ,me)))
+              (or (null owner) (eq owner ,me))))
+         (%process-yield))
+       (unwind-protect (progn ,@body)
+         (setf (svref %dispatch-lock 0) nil)))))
+
 ;;; ------------------------------------------------------------------------
 ;;; Class metaobjects
 ;;;
@@ -776,6 +813,10 @@
                      (%set-superclasses class nil))
                  (error condition))))
            (%define-accessors class)
+           ;; Again once the class is whole (#254): a thread that read the
+           ;; epoch above, between the two, may have worked something out
+           ;; from the old precedence list and kept it with that epoch.
+           (%invalidate-dispatch)
            (setq done t))
       (unless done
         (if existing
@@ -785,7 +826,8 @@
                    (%set-class-documentation class old-documentation))
             (if replaced
                 (setf (gethash name %class-table) replaced)
-                (remhash name %class-table)))))
+                (remhash name %class-table)))
+        (%invalidate-dispatch)))
     class))
 
 ;;; The metaclass `defclass` was given, as a class it can make an instance
@@ -1073,8 +1115,12 @@
         (wrapper (%class-wrapper class)))
     (if (and entry (eq (car entry) %dispatch-epoch) (eq (cadr entry) wrapper))
         (cddr entry)
-        (let ((constructor (%make-constructor class)))
-          (setf (gethash class %constructors) (list* %dispatch-epoch wrapper constructor))
+        ;; The epoch is read before the constructor is made, and kept
+        ;; with it: one read afterwards could be a newer epoch than the
+        ;; methods the constructor was made from (#254).
+        (let* ((epoch %dispatch-epoch)
+               (constructor (%make-constructor class)))
+          (setf (gethash class %constructors) (list* epoch wrapper constructor))
           constructor))))
 
 (defun %make-constructor (class)
@@ -1401,13 +1447,19 @@
 ;;; `slot-makunbound-using-class`, the order of `%slot-protocol-functions`.
 ;;; 0 is a plain class; 5 asks about reading.
 
+;;; Is CLASS plain? A wrapper is kept and then the epoch looked at again: one kept while
+;;; `%note-slot-protocol` was changing its answers is forgotten here, or
+;;; there (#254). Between the two a call in another thread could take the
+;;; old answer once; the alternative, a lock around every keeping, would
+;;; cost more than the wrapper saves.
 (defun %plain-slot-class-p (class)
   (cond ((null %slot-dispatch-anywhere) t)
         ((eq (%class-wrapper class) %plain-wrapper) t)
-        ((eq (%slot-dispatch-of class (class-of class)) 0)
-         (setq %plain-wrapper (%class-wrapper class))
-         t)
-        (t nil)))
+        (t (let ((epoch %dispatch-epoch))
+             (when (eq (%slot-dispatch-of class (class-of class)) 0)
+               (setq %plain-wrapper (%class-wrapper class))
+               (unless (eq %dispatch-epoch epoch) (setq %plain-wrapper nil))
+               t)))))
 
 ;;; Is CLASS plain for the functions in the mask BITS? For the paths built
 ;;; once per class (an accessor's effective method, a constructor), which
@@ -1434,8 +1486,9 @@
            (let ((entry (gethash class %plain-slot-classes)))
              (if (and entry (eq (car entry) %dispatch-epoch))
                  (cdr entry)
-                 (let ((mask (%compute-slot-dispatch class)))
-                   (setf (gethash class %plain-slot-classes) (cons %dispatch-epoch mask))
+                 (let* ((epoch %dispatch-epoch)
+                        (mask (%compute-slot-dispatch class)))
+                   (setf (gethash class %plain-slot-classes) (cons epoch mask))
                    mask)))))))
 
 ;;; Does OBJECT's slot access by one of the functions in the mask BITS go
@@ -1445,15 +1498,22 @@
 ;;; wrapper names its metaclass. The answer for the class is kept in the
 ;;; two wrapper caches as it is found.
 (defun %slot-dispatching-p (object bits)
-  (let ((wrapper (%instance-wrapper object)))
+  (let ((wrapper (%instance-wrapper object))
+        (epoch %dispatch-epoch))
     (and wrapper
          (let* ((class (%wrapper-class wrapper))
                 (class-wrapper (%instance-wrapper class))
                 (mask (%slot-dispatch-of class (if class-wrapper
                                                    (%wrapper-class class-wrapper)
                                                    (class-of class)))))
-           (cond ((eq mask 0) (setq %plain-wrapper wrapper) nil)
-                 (t (when (eq (%fixnum-logand mask 5) 0) (setq %plain-reader-wrapper wrapper))
+           (cond ((eq mask 0)
+                  (setq %plain-wrapper wrapper)
+                  (unless (eq %dispatch-epoch epoch) (setq %plain-wrapper nil))
+                  nil)
+                 (t (when (and (eq (%fixnum-logand mask 5) 0)
+                               (not (eq %plain-reader-wrapper wrapper)))
+                      (setq %plain-reader-wrapper wrapper)
+                      (unless (eq %dispatch-epoch epoch) (setq %plain-reader-wrapper nil)))
                     (not (eq (%fixnum-logand mask bits) 0))))))))
 
 ;;; The four through the protocol, for an object whose class is not plain.

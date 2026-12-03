@@ -5,6 +5,9 @@ with the chapter that explains it properly.
 
 ---
 
+<a id="aba-problem"></a>
+**ABA problem.** A check that a shared value is unchanged, fooled because it changed and then changed back: a value that went from A to B and back to A looks as if it never moved. Quokka met it in a generic function's cache, which is `nil` when empty and may be emptied while a thread computes something to put in it; each generic function now carries a *generation*, a fresh cons for each change of its methods, which can never come back. ([74](part-7-objects/74-generic-functions.md))
+
 <a id="addressing-mode"></a>
 **Addressing mode.** How an instruction says *where* its operand is, rather
 than what it is. Quokka's are: on the stack, written into the instruction, an
@@ -911,7 +914,7 @@ Quokka has no equivalent and will eventually need one. ([Further reading](furthe
 **Quote.** `'x` reads as the list `(quote x)` — ordinary structure, not syntax. The evaluator later treats `quote` as "give me this rather than running it", which is how a program says *data* rather than *code*. ([8](part-2-reading-and-running/08-text-becomes-structure.md))
 
 <a id="race"></a>
-**Race.** Two things happening at once whose result depends on which finishes first. Quokka's page met one when the world's answer to a key replaced an editor's whole text and wiped out what had been typed in the meantime; the world now sends a change to a range instead. ([116](part-13-presentations/116-help-while-you-type.md))
+**Race.** Two things happening at once whose result depends on which finishes first. Quokka's page met one when the world's answer to a key replaced an editor's whole text and wiped out what had been typed in the meantime; the world now sends a change to a range instead. A generic function's cache met another, between a thread computing an effective method and a `defmethod` in another thread. ([74](part-7-objects/74-generic-functions.md), [116](part-13-presentations/116-help-while-you-type.md))
 
 <a id="random-state"></a>
 **Random state.** The state of a pseudorandom number generator: `random` draws from one and advances it, so two copies of a state give the same numbers. Quokka's generator is xoshiro128**, four 32-bit words; a world starts with the same `*random-state*` each time, and `(make-random-state t)` seeds a fresh one from the host's clock. ([105](part-13-presentations/105-a-beginners-first-pages.md))

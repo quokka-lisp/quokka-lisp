@@ -40,7 +40,7 @@ winding down), #265 (a background debugger says one line before it waits),
   told inside it.
 
 Two numbers that are asserted in tests and change with the library: a warm
-rebuild reports `(:FORMS 3294 :REPLACED 2328)` (`differential.rs`), and the
+rebuild reports `(:FORMS 3298 :REPLACED 2331)` (`differential.rs`), and the
 image format is 14.
 
 **Where the history is.** This file holds what is standing. How each step
@@ -261,7 +261,14 @@ find out why** (dumps in `target/fixpoint/`).
 - **Never add an `initialize-instance` method to `output-record`**: records
   are plain for `make-instance`.
 - A method on one of `%epoch-functions` moves the global epoch; any other
-  `add-method` empties only its own function's cache.
+  `add-method` empties only its own function's cache and gives it a new
+  generation (slot 14).
+- **A cache kept with an epoch reads the epoch before it works out what it
+  keeps**, on the branch that works it out, and keeps it with that epoch.
+  A generic function's cache is emptied, and an effective method stored,
+  only under `%dispatch-lock`, after checking the generation and the epoch
+  read before computing (#254). Nothing that can dispatch runs under the
+  lock.
 - The slot functions compare the instance's wrapper with `%plain-wrapper`
   (and the readers with `%plain-reader-wrapper`) before asking the slot
   protocol; `%note-slot-protocol` forgets both. Plainness is a mask of the

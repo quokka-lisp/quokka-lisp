@@ -165,8 +165,9 @@
 ;;; and every `unwind-protect` cleanup around them, which an end falling in
 ;;; the middle of would cut short. SBCL calls these `without-interrupts`
 ;;; and `with-interrupts`. Waiting is always interruptible (`%wait-until`),
-;;; so a thread blocked in a deferred region can still be ended.
-(defvar %interrupts-deferred nil)
+;;; so a thread blocked in a deferred region can still be ended. The
+;;; variable itself, `%interrupts-deferred`, is defined in `clos.lisp`,
+;;; whose dispatch lock binds it before this file loads.
 
 (defmacro %without-interrupts (&body body)
   `(let ((%interrupts-deferred t)) ,@body))

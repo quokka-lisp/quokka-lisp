@@ -426,7 +426,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 3294 :REPLACED 2328)".into())],
+        [Outcome::Value("(:FORMS 3298 :REPLACED 2331)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -1169,6 +1169,107 @@ fn a_condition_notification_is_never_lost() {
              (list got left)))",
     );
     assert_eq!(out, "=> T\n=> (300 0)\n");
+}
+
+/// A cache keeps nothing worked out before a concurrent `defmethod` (#254).
+/// A generic function's effective method takes thousands of steps to
+/// compute, and a slice can end anywhere in them; a `defmethod` in another
+/// thread then empties the cache, and the old code put the effective
+/// method it had computed for the old methods into the emptied cache, where
+/// it stayed. The pause after the computation stands in for a preemption:
+/// the computing thread waits there until the main thread has defined the
+/// new method. The second call must see it.
+#[test]
+fn a_generic_function_cache_keeps_nothing_from_before_a_defmethod() {
+    let out = run_compiled(
+        "(use-package :quokka-thread) \
+         (defgeneric probe (x)) \
+         (defmethod probe ((x t)) :base) \
+         (defvar *armed* t) (defvar *paused* nil) (defvar *go* nil) \
+         (let ((old (symbol-function 'quokka::%compute-effective-method))) \
+           (setf (symbol-function 'quokka::%compute-effective-method) \
+                 (lambda (gf args) \
+                   (let ((emf (funcall old gf args))) \
+                     (when (and *armed* (eq gf #'probe)) \
+                       (setq *armed* nil *paused* t) \
+                       (do () (*go*) (thread-yield))) \
+                     emf))) \
+           (let ((thread (make-thread (lambda () (probe 1))))) \
+             (do () (*paused*) (thread-yield)) \
+             (defmethod probe ((x integer)) (list :integer (call-next-method))) \
+             (setq *go* t) \
+             (join-thread thread) \
+             (setf (symbol-function 'quokka::%compute-effective-method) old) \
+             (list (probe 1) (probe 1))))",
+    );
+    assert!(
+        out.ends_with("=> ((:INTEGER :BASE) (:INTEGER :BASE))\n"),
+        "{out}"
+    );
+}
+
+/// The same for a cache kept with the dispatch epoch (#254): a class's
+/// constructor, made before an `:after` method on `initialize-instance`
+/// was defined, must not be stamped with the epoch that method began.
+#[test]
+fn a_constructor_made_before_a_defmethod_is_not_kept() {
+    let out = run_compiled(
+        "(use-package :quokka-thread) \
+         (defclass spot () ((tag :initform nil))) \
+         (defvar *armed* t) (defvar *paused* nil) (defvar *go* nil) \
+         (let ((old (symbol-function 'quokka::%make-constructor))) \
+           (setf (symbol-function 'quokka::%make-constructor) \
+                 (lambda (class) \
+                   (let ((constructor (funcall old class))) \
+                     (when (and *armed* (eq class (find-class 'spot))) \
+                       (setq *armed* nil *paused* t) \
+                       (do () (*go*) (thread-yield))) \
+                     constructor))) \
+           (let ((thread (make-thread (lambda () (make-instance 'spot))))) \
+             (do () (*paused*) (thread-yield)) \
+             (defmethod initialize-instance :after ((s spot) &key) \
+               (setf (slot-value s 'tag) :after)) \
+             (setq *go* t) \
+             (join-thread thread) \
+             (setf (symbol-function 'quokka::%make-constructor) old) \
+             (slot-value (make-instance 'spot) 'tag)))",
+    );
+    assert!(out.ends_with("=> :AFTER\n"), "{out}");
+}
+
+/// The same for a class changed in another thread (#254). `defclass` moved
+/// the epoch before it had set the new superclasses and precedence list, so
+/// a call in between worked its effective method out from the old ones and
+/// kept it with the new epoch. Here the main thread calls `sound` while a
+/// thread redefining `pup` to have `dog` as a superclass waits inside
+/// `%refinalize`; once the `defclass` has returned, `dog`'s method must
+/// apply.
+#[test]
+fn a_class_changed_in_another_thread_is_seen() {
+    let out = run_compiled(
+        "(use-package :quokka-thread) \
+         (defclass dog () ()) \
+         (defclass pup () ()) \
+         (defgeneric sound (x)) \
+         (defmethod sound ((x t)) :none) \
+         (defmethod sound ((x dog)) :woof) \
+         (defvar *armed* t) (defvar *paused* nil) (defvar *go* nil) \
+         (let ((old (symbol-function 'quokka::%refinalize)) (pup (make-instance 'pup))) \
+           (setf (symbol-function 'quokka::%refinalize) \
+                 (lambda (class) \
+                   (when (and *armed* (eq class (find-class 'pup))) \
+                     (setq *armed* nil *paused* t) \
+                     (do () (*go*) (thread-yield))) \
+                   (funcall old class))) \
+           (let ((thread (make-thread (lambda () (defclass pup (dog) ()))))) \
+             (do () (*paused*) (thread-yield)) \
+             (sound pup) \
+             (setq *go* t) \
+             (join-thread thread) \
+             (setf (symbol-function 'quokka::%refinalize) old) \
+             (list (sound pup) (sound (make-instance 'pup)))))",
+    );
+    assert!(out.ends_with("=> (:WOOF :WOOF)\n"), "{out}");
 }
 
 /// No name reaches the unsupplied marker (#248). It was a symbol interned

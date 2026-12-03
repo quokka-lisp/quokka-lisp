@@ -1353,7 +1353,9 @@
          (kept (gethash class %wanted-events)))
     (if (and kept (eq (car kept) methods) (eq (cadr kept) %dispatch-epoch))
         (cddr kept)
-        (let ((wanted nil))
+        ;; The epoch is read before the events are worked out (#254).
+        (let ((wanted nil)
+              (epoch %dispatch-epoch))
           (unless %event-prototypes
             (setq %event-prototypes (list (cons :pointer-move (make-instance 'pointer-move))
                                           (cons :key-up (make-instance 'key-up))
@@ -1362,7 +1364,7 @@
             (when (some (lambda (method) (not (member method %default-input-methods)))
                         (compute-applicable-methods #'viewer-input (list viewer (cdr entry))))
               (push (car entry) wanted)))
-          (setf (gethash class %wanted-events) (list* methods %dispatch-epoch wanted))
+          (setf (gethash class %wanted-events) (list* methods epoch wanted))
           wanted))))
 
 ;;; Its tile's size on the page, in logical pixels, as two values, or nil

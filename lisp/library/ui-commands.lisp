@@ -144,9 +144,12 @@
          (kept (gethash class %class-commands)))
     (if (and kept (eq (car kept) %commands-epoch) (eq (cadr kept) %dispatch-epoch))
         (cddr kept)
-        (let ((commands (%compute-viewer-commands class)))
+        ;; Both epochs are read before the commands are found (#254).
+        (let* ((commands-epoch %commands-epoch)
+               (epoch %dispatch-epoch)
+               (commands (%compute-viewer-commands class)))
           (setf (gethash class %class-commands)
-                (list* %commands-epoch %dispatch-epoch commands))
+                (list* commands-epoch epoch commands))
           commands))))
 
 (defun %compute-viewer-commands (class)
@@ -334,10 +337,15 @@
 (defvar %default-frame-classes nil)  ; (epoch . ((class . answer) ...))
 
 (defun %default-frame-p (viewer)
-  (let ((class (class-of viewer)))
-    (unless (eq (car %default-frame-classes) %dispatch-epoch)
-      (setq %default-frame-classes (list %dispatch-epoch)))
-    (let ((entry (assoc class (cdr %default-frame-classes) :test #'eq)))
+  (let ((class (class-of viewer))
+        (kept %default-frame-classes)
+        (epoch %dispatch-epoch))
+    (unless (eq (car kept) epoch)
+      (setq kept (list epoch))
+      (setq %default-frame-classes kept))
+    ;; The answer goes into the list of the epoch read before it was worked
+    ;; out (#254), which is dropped if the epoch has moved since.
+    (let ((entry (assoc class (cdr kept) :test #'eq)))
       (if entry
           (cdr entry)
           (let ((answer (and (every (lambda (m) (%member-eq m %default-frame-methods))
@@ -346,7 +354,7 @@
                              (every (lambda (m) (%member-eq m %default-frame-methods))
                                     (compute-applicable-methods #'viewer-frame-cache-value
                                                                 (list viewer))))))
-            (push (cons class answer) (cdr %default-frame-classes))
+            (push (cons class answer) (cdr kept))
             answer)))))
 
 ;;; Bring a frame the default methods drew (`%default-frame-p`) from the
@@ -449,13 +457,14 @@
   (let ((kept (gethash (class-of viewer) %key-names)))
     (if (and kept (eq (car kept) %commands-epoch))
         (cdr kept)
-        (let ((names nil))
+        (let ((names nil)
+              (commands-epoch %commands-epoch))
           (dolist (command (viewer-commands viewer))
             (when (%single-argument-p command)
               (dolist (key (command-page-keys command))
                 (pushnew key names :test #'string=))))
           (setq names (nreverse names))
-          (setf (gethash (class-of viewer) %key-names) (cons %commands-epoch names))
+          (setf (gethash (class-of viewer) %key-names) (cons commands-epoch names))
           names))))
 
 ;;; An event's key in the page's names: the key itself when no modifier is

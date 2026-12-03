@@ -64,10 +64,12 @@
     ;; Every new listener entry asks; the answer changes only with the
     ;; readtable (#169: working it out was a twentieth of a listener round
     ;; trip). The list returned is shared: it is not to be changed.
+    ;; The changes are read before the syntax is worked out (#254).
     (if (and (eq (first kept) readtable) (eq (second kept) %readtable-changes))
         (third kept)
-        (let ((syntax (%editor-syntax readtable)))
-          (setq %editor-syntax-kept (list readtable %readtable-changes syntax))
+        (let* ((changes %readtable-changes)
+               (syntax (%editor-syntax readtable)))
+          (setq %editor-syntax-kept (list readtable changes syntax))
           syntax))))
 
 (defun %editor-syntax (readtable)

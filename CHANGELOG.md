@@ -209,6 +209,21 @@ holds, where `quokka::|UNSUPPLIED MARKER|` used to name it and make a
 supplied argument look unsupplied. Image format 14
 ([#248](https://github.com/quokka-lisp/quokka-lisp/issues/248)).
 
+A `defmethod` evaluated in one thread while another computes an effective
+method of the same generic function is no longer lost: the other thread
+used to put what it had computed, from the old methods, into the cache
+the `defmethod` had just emptied, and later calls never saw the new
+method. Each generic function now has a generation, a fresh cons for each
+change of its methods, and an effective method is kept only if the
+generation and the epoch are what they were before it was computed,
+checked and stored under a small lock, `%dispatch-lock`. The caches kept
+with the dispatch epoch (a class's constructor, the initargs it accepts,
+whether it is plain, and the display's) read the epoch before computing,
+where they read it after and stamped an old answer with the new epoch;
+`defclass` moves the epoch again once the class is whole, where it moved
+it only before setting the superclasses
+([#254](https://github.com/quokka-lisp/quokka-lisp/issues/254)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

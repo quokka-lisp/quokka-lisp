@@ -59,9 +59,16 @@
               (let ((specializer (nth at (%method-specializers method))))
                 (when (or (%eql-specializer-p specializer) (%member-eq specializer standard))
                   (setq on-standard t)))))))
+      ;; In this order (#254): the answers first, then a new epoch, then the
+      ;; wrappers forgotten. A thread that kept a wrapper reads the epoch
+      ;; before it asks about the class and again after keeping it, and
+      ;; forgets it if the epoch moved (`%plain-slot-class-p`): so either
+      ;; it asked after the new answers were in, or it sees the new epoch,
+      ;; or its wrapper is kept before this forgets it.
       (setq %slot-dispatch-anywhere anywhere
-            %slot-dispatch-on-standard on-standard
-            %plain-wrapper nil
+            %slot-dispatch-on-standard on-standard)
+      (%invalidate-dispatch)
+      (setq %plain-wrapper nil
             %plain-reader-wrapper nil))))
 
 ;;; ------------------------------------------------------------------------
@@ -72,7 +79,8 @@
 
 (defclass standard-generic-function (generic-function)
   (name lambda-list methods method-combination argument-precedence-order cache epoch
-   declarations documentation method-class initial-methods eql-positions plist arity)
+   declarations documentation method-class initial-methods eql-positions plist arity
+   generation)
   (:metaclass funcallable-standard-class))
 
 (defclass method (metaobject) ())
@@ -100,7 +108,7 @@
 (%check-slot-places 'standard-generic-function
                     '(name lambda-list methods method-combination argument-precedence-order
                       cache epoch declarations documentation method-class initial-methods
-                      eql-positions plist arity))
+                      eql-positions plist arity generation))
 (%check-slot-places 'standard-method
                     '(generic-function specializers qualifiers lambda-list function
                       documentation plist))
@@ -124,6 +132,13 @@
 (defun %gf-initial-methods (gf) (%slot-at gf 10))
 (defun %gf-eql-positions (gf) (%slot-at gf 11))
 (defun %gf-arity (gf) (%slot-at gf 13))
+;;; A fresh cons each time the function's methods change, or nil before
+;;; they first do: what `%dispatch-in-full` compares to know that nothing
+;;; was emptied from the cache while it worked out an effective method
+;;; (#254). The cache itself cannot say so, since an emptied cache is nil,
+;;; as it may have been before; and a counter would differ between two warm
+;;; rebuilds, as `%dispatch-epoch` explains.
+(defun %gf-generation (gf) (%slot-at gf 14))
 
 (defun %set-gf-name (gf value) (%set-slot-at gf 0 value))
 ;;; Setting the lambda list sets the arity too: (required most . single),
@@ -981,7 +996,9 @@
 (defun %invalidate-generic-function (gf)
   (if (member (%gf-name gf) %epoch-functions :test #'equal)
       (%invalidate-dispatch)
-      (%set-gf-cache gf nil)))
+      (%with-dispatch-lock
+        (%set-slot-at gf 14 (cons nil nil))
+        (%set-gf-cache gf nil))))
 
 ;;; A specializer as a program names it to `find-method`: a class, a class
 ;;; name, or `(eql object)`.
@@ -1244,23 +1261,29 @@
                    ((eq count 2) (and (cdr args)
                                       (or (null (car rest)) (null (cdr (cdr args))))))
                    (t (%arguments-fit-p args count (car rest)))))
-        (let* ((cache (aref slots 5))
-               (first (car cache)))
-          ;; The first two entries are looked at, not one: a function called
-          ;; now with one class and now with another, as `make-instance` is
-          ;; with a name and then with the class it names, would otherwise
-          ;; miss every time.
-          (if (and first (eq (aref slots 6) %dispatch-epoch))
-              (let ((class (class-of (cond ((eq single 0) (car args))
-                                           ((eq single 1) (car (cdr args)))
-                                           (t (nth single args))))))
-                (if (eq (car first) class)
-                    (funcall (cdr first) args)
-                    (let ((second (car (cdr cache))))
-                      (if (and second (eq (car second) class))
-                          (funcall (cdr second) args)
-                          (%dispatch-in-full gf slots args count (car rest) single)))))
-              (%dispatch-in-full gf slots args count (car rest) single)))
+        ;; The epoch the cache was filled in is read before the cache: a
+        ;; cache emptied for a new epoch is emptied before it is stamped
+        ;; with it, so a cache read after the new stamp holds nothing of
+        ;; the old epoch's (#254).
+        (if (eq (aref slots 6) %dispatch-epoch)
+            (let* ((cache (aref slots 5))
+                   (first (car cache)))
+              ;; The first two entries are looked at, not one: a function
+              ;; called now with one class and now with another, as
+              ;; `make-instance` is with a name and then with the class it
+              ;; names, would otherwise miss every time.
+              (if first
+                  (let ((class (class-of (cond ((eq single 0) (car args))
+                                               ((eq single 1) (car (cdr args)))
+                                               (t (nth single args))))))
+                    (if (eq (car first) class)
+                        (funcall (cdr first) args)
+                        (let ((second (car (cdr cache))))
+                          (if (and second (eq (car second) class))
+                              (funcall (cdr second) args)
+                              (%dispatch-in-full gf slots args count (car rest) single)))))
+                  (%dispatch-in-full gf slots args count (car rest) single)))
+            (%dispatch-in-full gf slots args count (car rest) single))
         (%dispatch-in-full gf slots args count (if (consp rest) (car rest) rest) single))))
 
 ;;; Are there at least COUNT arguments, and, if MOST is not nil, at most
@@ -1281,36 +1304,60 @@
 ;;; and the effective method found or built.
 (defun %dispatch-in-full (gf slots args count most single)
   (%check-arity gf args 0 count (or most count) most)
-  (unless (eq (aref slots 6) %dispatch-epoch)
-    (%set-gf-cache gf nil)
-    (%set-gf-epoch gf %dispatch-epoch))
-  ;; A function that dispatches on one argument keys its cache on that
-  ;; argument's class itself, found with `eq`; any other on a list of
-  ;; classes. A list built and compared for every call that missed the
-  ;; inline cache made a record's accessors, called on a dozen record
-  ;; classes in turn, the dearest thing in a redraw (#169).
-  (let* ((key (if single
-                  (class-of (cond ((eq single 0) (car args))
-                                  ((eq single 1) (car (cdr args)))
-                                  (t (nth single args))))
-                  (%key-from (aref slots 11) 0 count args)))
-         (cache (aref slots 5))
-         (cell (if single (%cached-class-cell key cache) (%cached-cell key cache))))
-    (funcall (if cell
-                 (let ((entry (car cell)))
-                   ;; An entry found below the first two changes places
-                   ;; with the first, for a function dispatching on one
-                   ;; argument: the class a caller is using now is then
-                   ;; among those `%dispatch` looks at first, though the
-                   ;; function has methods for many.
-                   (unless (or (not single) (eq cell cache) (eq cell (cdr cache)))
-                     (setf (car cell) (car cache))
-                     (setf (car cache) entry))
-                   (cdr entry))
-                 (let ((emf (%compute-effective-method gf args)))
-                   (%set-gf-cache gf (cons (cons key emf) (%gf-cache gf)))
-                   emf))
-             args)))
+  ;; The epoch the cache is for, read before anything is worked out:
+  ;; another thread may define a class or a method meanwhile, and then
+  ;; what is worked out here is not kept (#254).
+  (let ((epoch (aref slots 6)))
+    (unless (eq epoch %dispatch-epoch)
+      (setq epoch (%renew-gf-cache gf)))
+    ;; A function that dispatches on one argument keys its cache on that
+    ;; argument's class itself, found with `eq`; any other on a list of
+    ;; classes. A list built and compared for every call that missed the
+    ;; inline cache made a record's accessors, called on a dozen record
+    ;; classes in turn, the dearest thing in a redraw (#169).
+    (let* ((key (if single
+                    (class-of (cond ((eq single 0) (car args))
+                                    ((eq single 1) (car (cdr args)))
+                                    (t (nth single args))))
+                    (%key-from (aref slots 11) 0 count args)))
+           (cache (aref slots 5))
+           (cell (if single (%cached-class-cell key cache) (%cached-cell key cache))))
+      (funcall (if cell
+                   (let ((entry (car cell)))
+                     ;; An entry found below the first two changes places
+                     ;; with the first, for a function dispatching on one
+                     ;; argument: the class a caller is using now is then
+                     ;; among those `%dispatch` looks at first, though the
+                     ;; function has methods for many.
+                     (unless (or (not single) (eq cell cache) (eq cell (cdr cache)))
+                       (setf (car cell) (car cache))
+                       (setf (car cache) entry))
+                     (cdr entry))
+                   (let* ((generation (aref slots 14))
+                          (emf (%compute-effective-method gf args)))
+                     ;; Kept only if nothing it was worked out from has
+                     ;; changed: no method added or removed (the
+                     ;; generation), no class or epoch function changed (the
+                     ;; epoch), and the cache not emptied for a newer epoch.
+                     (%with-dispatch-lock
+                       (when (and (eq (aref slots 14) generation)
+                                  (eq (aref slots 6) epoch)
+                                  (eq %dispatch-epoch epoch))
+                         (%set-gf-cache gf (cons (cons key emf) (%gf-cache gf)))))
+                     emf))
+               args))))
+
+;;; GF's cache emptied for the world's present epoch, unless another thread
+;;; has just done so, under the lock a store takes; the epoch it is now for.
+;;; It is emptied before it is stamped, so a thread that reads the new
+;;; stamp and then the cache finds nothing of the old epoch's.
+(defun %renew-gf-cache (gf)
+  (let ((epoch %dispatch-epoch))
+    (%with-dispatch-lock
+      (unless (eq (%gf-epoch gf) epoch)
+        (%set-gf-cache gf nil)
+        (%set-gf-epoch gf epoch)))
+    epoch))
 
 
 ;;; ------------------------------------------------------------------------
@@ -1515,14 +1562,15 @@
   (let ((kept %standard-make-instance))
     (if (eq (car kept) %dispatch-epoch)
         (cdr kept)
-        (let* ((cpl (%class-precedence-list (find-class 'standard-class)))
+        (let* ((epoch %dispatch-epoch)
+               (cpl (%class-precedence-list (find-class 'standard-class)))
                (standard (every (lambda (m)
                                   (let ((first (car (%method-specializers m))))
                                     (or (%member-eq m %standard-make-instance-methods)
                                         (not (or (%eql-specializer-p first)
                                                  (%member-eq first cpl))))))
                                 (%gf-methods #'make-instance))))
-          (setq %standard-make-instance (cons %dispatch-epoch standard))
+          (setq %standard-make-instance (cons epoch standard))
           standard))))
 
 (defgeneric initialize-instance (instance &rest initargs &key &allow-other-keys))
@@ -1683,12 +1731,13 @@
         ;; An entry of an older epoch goes too: a rebuild recompiles the
         ;; caller, whose new list is not `eq` to the old, and kept, the old
         ;; entries made every generation larger than the last (#151).
-        (let ((valid (%compute-valid-initargs class functions nil)))
+        (let* ((epoch %dispatch-epoch)
+               (valid (%compute-valid-initargs class functions nil)))
           (setf (gethash class %method-initargs-cache)
-                (cons (list functions %dispatch-epoch valid)
+                (cons (list functions epoch valid)
                       (remove-if (lambda (entry)
                                    (or (eq (car entry) functions)
-                                       (not (eq (second entry) %dispatch-epoch))))
+                                       (not (eq (second entry) epoch))))
                                  entries)))
           valid))))
 
@@ -1714,13 +1763,14 @@
   (let ((entry (gethash class %plain-class-cache)))
     (if (and entry (eq (car entry) %dispatch-epoch))
         (cdr entry)
-        (let ((plain (and (%only-standard-methods-p
+        (let* ((epoch %dispatch-epoch)
+               (plain (and (%only-standard-methods-p
                            #'allocate-instance (%class-precedence-list (class-of class)))
                           (%only-standard-methods-p
                            #'initialize-instance (%class-precedence-list class))
                           (%only-standard-methods-p
                            #'shared-initialize (%class-precedence-list class)))))
-          (setf (gethash class %plain-class-cache) (cons %dispatch-epoch plain))
+          (setf (gethash class %plain-class-cache) (cons epoch plain))
           plain))))
 
 ;;; Is every method of GF that could apply to an argument whose class
