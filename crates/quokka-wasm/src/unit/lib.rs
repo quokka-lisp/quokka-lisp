@@ -1546,6 +1546,51 @@ fn the_listener_works_after_a_stop() {
     assert!(next.contains("NIL \"42\")"), "{next}");
 }
 
+/// A page that could not read what the world sent asks for everything
+/// again with `(:resend)` (#240): the world sends its theme and a `:reset`
+/// of the whole surface, and a form the listener is running goes on, since
+/// the viewers are not restarted for it.
+#[test]
+fn a_resend_sends_the_surface_and_stops_nothing() {
+    let (mut q, first) = listener();
+    q.post_event(&format!(
+        "(:edit :target {} :text \"(tagbody top (go top))\" :start 22 :end 22)",
+        focused(&first)
+    ));
+    q.post_event(&format!(
+        "(:key :target {} :key \"Enter\" :code \"Enter\" :modifiers ())",
+        focused(&first)
+    ));
+    for _ in 0..20 {
+        assert!(q.run(1_000), "spinning");
+    }
+    q.take_messages();
+    q.post_event("(:resend)");
+    // The command loop shares the machine with the spinning form, so it
+    // comes to the event after a while.
+    let mut sent = String::new();
+    for _ in 0..5_000 {
+        assert!(q.run(1_000), "the form still runs");
+        sent.push_str(&q.take_messages());
+        if sent.contains("(:RESET ") {
+            break;
+        }
+    }
+    for _ in 0..200 {
+        assert!(q.run(1_000), "the form still runs after the resend");
+    }
+    assert!(sent.contains("(:THEME "), "{sent}");
+    assert!(sent.contains("(:RESET (:SPLIT "), "{sent}");
+    assert!(
+        sent.contains("(tagbody top (go top))"),
+        "the form is shown: {sent}"
+    );
+    q.interrupt();
+    let after = settle(&mut q);
+    let next = type_in(&mut q, focused(&after), "(+ 40 2)", "Enter");
+    assert!(next.contains("NIL \"42\")"), "{next}");
+}
+
 /// What a form printed before Stop ended it stays with that form (#233):
 /// the dying thread hands its last lines to the command loop after the
 /// listener has opened a new entry, and they went to the bottom of the

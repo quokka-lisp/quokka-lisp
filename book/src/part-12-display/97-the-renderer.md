@@ -54,6 +54,20 @@ are their `flex`. A message the renderer does not understand is skipped and
 the rest of its batch still applies, so an older page can show a newer
 world without failing.
 
+A message is one thing; the text it arrives in is another. Each turn of
+the page's loop takes everything the world has sent since the last,
+any number of batches, and the page reads and applies them one at a time.
+Text the page cannot read at all, a batch cut off in the middle or one
+nested deeper than the browser's stack allows, leaves the batches before
+it applied, and the page then sends `(:resend)`, which makes the world
+send its theme and a `:reset` of the whole surface. The world does not
+restart its viewers for that, since only the page lost anything; the
+listener's form, if one is running, goes on. At first the page read every
+batch before it applied any, and the review after phase 5 found what that
+cost: a good `:reset` followed by a cut-off batch left an empty screen, out
+of step with the world's records, and nothing asked the world to send
+again.
+
 Because the model knows no browser, it runs in Node. `scripts/smoke-wasm.mjs`
 loads a real world into the WASM machine, starts the environment, types
 into the listener by posting events, and asks the model to print the

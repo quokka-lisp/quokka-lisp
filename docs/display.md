@@ -616,6 +616,10 @@ A layout is `(:split direction (weight layout)...)`, with direction
 `:horizontal` (side by side) or `:vertical` (one above the other), or a
 tile node `(:tile id properties frame viewer)`.
 
+The page reads and applies the batches of one `take_messages` one at a
+time, so a batch it cannot read loses only itself and what follows it; it
+then sends `(:resend)` (#240).
+
 Events go from the page to the world, one per `%await-event`.
 
 | Event | Meaning |
@@ -632,6 +636,7 @@ Events go from the page to the world, one per `%await-event`.
 | `(:frame :seconds s)` | an animation frame, while an `:every-frame` viewer is on the page |
 | `(:upload :name n :text t)` | the file the person chose after an `(:upload)`: its name, without its folder, and its text, which the world puts on the image host (#306) |
 | `(:interrupted)` | the page abandoned a computation and restarted the loop |
+| `(:resend)` | the page could not read what the world sent: send the theme and a `:reset` of the surface, restarting no viewer (#240) |
 
 `:key` is the character or name the key produces (the browser's `key`), and
 `:code` the key's place on the keyboard (the browser's `code`), which the

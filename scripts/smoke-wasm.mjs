@@ -116,6 +116,32 @@ const { className } = await import("../crates/quokka-wasm/www/renderer.js");
 }
 console.log("the page takes a colour only as #rrggbb, and a name in a class only through className");
 
+// What one `take_messages` returns is read and applied a batch at a time,
+// so a batch the page cannot read loses only itself and what follows, never
+// the good ones before it, and `applyText` says so, which makes the page
+// ask the world to send everything again (#240). A cut-off batch and one
+// nested deeper than JavaScript's stack are the two ways.
+{
+  // The two failures are meant; the page's report of each would only
+  // clutter this log.
+  const report = console.error;
+  console.error = () => {};
+  const good = '((:reset (:tile 1 nil (:viewer 2 nil (:text 3 nil "kept"))) :protocol 2))';
+  const cut = new Model();
+  const cutRead = cut.applyText(`${good} ((:append-text 3 "and cut off`);
+  const deep = new Model();
+  const deepRead = deep.applyText(`${good} ${"(".repeat(200000)}`);
+  const whole = new Model();
+  const wholeRead = whole.applyText(`${good} ((:append-text 3 " too"))`);
+  console.error = report;
+  if (cutRead !== false || cut.nodes.size !== 3 || deepRead !== false || deep.nodes.size !== 3
+      || wholeRead !== true || whole.nodes.get(3).text !== "kept too") {
+    console.error(`a batch the page cannot read lost the ones before it: ${cutRead} ${cut.nodes.size} ${deepRead} ${deep.nodes.size} ${wholeRead} ${whole.nodes.get(3)?.text}`);
+    process.exit(1);
+  }
+}
+console.log("a batch the page cannot read loses only itself, and the page says so");
+
 const env = new Quokka(new Uint8Array(readFileSync(new URL("world.qi", www))));
 const model = new Model();
 const settle = () => {

@@ -14,7 +14,7 @@
 // The **view** keeps the DOM in step with the model. The model tells it
 // about every change, and it changes the one element the change is about.
 
-import { readAll, print, isSym, kw, Sym } from "./sexp.js";
+import { readForms, print, isSym, kw, Sym } from "./sexp.js";
 import { prepare, marks, nameAround } from "./delimiters.js";
 
 // ---------------------------------------------------------------------------
@@ -49,29 +49,36 @@ export class Model {
   }
 
   // Apply the text of what `take_messages` returned: any number of
-  // `%display` batches, each a list of messages.
+  // `%display` batches, each a list of messages, each batch read and applied
+  // before the next is read. Whether all of it could be read: when a batch
+  // cannot be, the ones before it stand, and it and the rest are lost, since
+  // where the next one starts is not known; the page then asks the world to
+  // send everything again. All the batches were read first until #240, so
+  // one cut off at the end lost a good `:reset` before it, and the screen
+  // stayed out of step with the world's records.
   applyText(text) {
-    let batches;
     try {
-      batches = readAll(text);
+      for (const batch of readForms(text)) this.applyBatch(batch);
     } catch (error) {
-      // Text the page cannot read at all. It is the world's mistake, and
-      // what it said is lost; but a page that threw here stopped running
-      // the world for good (#191), which is worse than a stale screen.
+      // A page that threw here stopped running the world for good (#191),
+      // which is worse than a stale screen. A list nested deeper than the
+      // stack is a RangeError, caught here too.
       console.error("cannot read what the world sent", error);
-      return;
+      return false;
     }
-    for (const batch of batches) {
-      if (!Array.isArray(batch)) continue;
-      for (const message of batch) {
-        try {
-          this.apply(message);
-        } catch (error) {
-          // A message the page cannot apply is the world's mistake, or a
-          // newer world's message; it is reported and skipped, and the
-          // rest still apply.
-          console.error("cannot apply", print(message), error);
-        }
+    return true;
+  }
+
+  applyBatch(batch) {
+    if (!Array.isArray(batch)) return;
+    for (const message of batch) {
+      try {
+        this.apply(message);
+      } catch (error) {
+        // A message the page cannot apply is the world's mistake, or a
+        // newer world's message; it is reported and skipped, and the
+        // rest still apply.
+        console.error("cannot apply", print(message), error);
       }
     }
   }
@@ -1437,7 +1444,16 @@ export class View {
   }
 
   apply(text) {
-    this.model.applyText(text);
+    // What could not be read is asked for again, whole: `(:resend)` makes
+    // the world send every record (#240). Once, until something is read
+    // again, so that a world whose answer cannot be read either is not
+    // asked for ever.
+    if (this.model.applyText(text)) {
+      this.resending = false;
+    } else if (!this.resending) {
+      this.resending = true;
+      this.post(print([kw("resend")]));
+    }
     this.equalize();
     if (typeof requestAnimationFrame === "function") this.animate();
   }

@@ -462,6 +462,9 @@
       const TARGET_MS = 8;
       let steps = 20000;
       let pumping = false;
+      // Whether an event was posted while a slice's messages were applied:
+      // the view posts some itself, `(:resend)` among them (#240).
+      let posted = false;
       let failed = false;
       let view = null;
 
@@ -472,6 +475,7 @@
         view = new View(surface, (event) => {
           vm.post_event(event);
           dirty = true;
+          posted = true;
           pump();
         });
         window.quokka = { vm, view };
@@ -511,6 +515,7 @@
         const before = performance.now();
         const collected = vm.collections();
         let more;
+        posted = false;
         try {
           more = vm.run(steps);
         } catch (error) {
@@ -537,7 +542,11 @@
         if (output) consoleOut.textContent = (consoleOut.textContent + output).slice(-20000);
         keepJournals();
         stop.disabled = !more;
-        if (more) {
+        // An event the view posted while it applied this slice's messages
+        // found the pump running, and the slice that would take it is this
+        // one's next; without it, the world went idle with the event unread
+        // until the person did something (#240).
+        if (more || posted) {
           const scale = Math.min(2, Math.max(0.5, TARGET_MS / Math.max(took, 0.1)));
           steps = Math.min(5_000_000, Math.max(1000, Math.round(steps * scale)));
           setTimeout(step, 0);

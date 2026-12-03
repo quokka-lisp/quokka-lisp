@@ -343,6 +343,10 @@
 (defclass %frame-event (event)
   ((seconds :initarg :seconds :initform 0 :reader event-seconds)))
 
+;;; The page could not read what the world sent, and asks for everything
+;;; again (#240). It goes to no viewer: the command loop sends the surface.
+(defclass %resend-event (event) ())
+
 (defun event-position (event)
   (let ((code (event-code event)))
     (if (stringp code) (%code-keyword code) nil)))
@@ -365,7 +369,8 @@
 (defvar %event-classes
   '((:key . key-press) (:key-down . key-down) (:key-up . key-up)
     (:pointer-move . pointer-move) (:click . click) (:edit . edit) (:point . editor-point)
-    (:drop . drop) (:resize . resize) (:frame . %frame-event) (:upload . upload)))
+    (:drop . drop) (:resize . resize) (:frame . %frame-event) (:upload . upload)
+    (:resend . %resend-event)))
 
 ;;; The text of an event as an event. Read with the standard syntax and no
 ;;; `#.`, since the text comes from outside; anything malformed, or of a
@@ -755,11 +760,20 @@
 ;;; command loop that was abandoned may have lost anything.
 (defun show-surface (layout)
   (setq *surface* layout)
+  (%send-surface t)
+  layout)
+
+;;; Send the surface to the page whole, as if it had shown nothing, each
+;;; viewer told first that it was restarted when RESTART is true. The page's
+;;; `(:resend)` asks for this without RESTART (#240): the page lost only what
+;;; it was sent, and the listener's `viewer-restarted` ends the form it is
+;;; running.
+(defun %send-surface (restart)
   (unless (member %focused-viewer (visible-viewers))
     (setq %focused-viewer (car (%tile-viewers))))
   (clrhash %shown-records)
   (setq %display-queue nil)
-  (dolist (viewer (%layout-viewers layout))
+  (dolist (viewer (%layout-viewers *surface*))
     (%mark-shown (viewer-tile viewer) nil)
     (setf (%tile-frame-value (viewer-tile viewer)) nil))
   (dolist (viewer (visible-viewers))
@@ -767,7 +781,7 @@
     ;; is reported in the viewer and the surface is shown all the same.
     ;; Outside any handler, it ended the program, which was started again
     ;; and failed again, and was stopped after three tries (#157, #230).
-    (%run-command (lambda () (viewer-restarted viewer)))
+    (when restart (%run-command (lambda () (viewer-restarted viewer))))
     (%run-command (lambda () (%redisplay-frame viewer)))
     (when (viewer-display-time viewer)
       (%run-command (lambda () (%redisplay-contents viewer)))))
@@ -782,8 +796,7 @@
   (when (and (null %focused-record) %focused-viewer)
     (setq %focused-record (viewer-focus-record %focused-viewer)))
   (when %focused-record
-    (push (list :focus %focused-record) %display-queue))
-  layout)
+    (push (list :focus %focused-record) %display-queue)))
 
 ;;; Arrange the viewers again, keeping their contents. A viewer that leaves
 ;;; the page is marked as gone from it, so that it is sent whole when it
@@ -1473,12 +1486,13 @@
   ;; The event is a command of its own and the drawing after it others
   ;; (#232): a command that fails is still followed by a drawing, which
   ;; shows its complaint and what it changed before it failed.
-  (if (typep event '%frame-event)
-      (%tick-viewers (event-seconds event))
-      (multiple-value-bind (used failed) (%run-command (lambda () (%dispatch-event event)))
-        (if (or used failed (not (typep event '(or edit resize pointer-move key-up))))
-            (%after-event)
-            (flush-display)))))
+  (cond
+    ((typep event '%frame-event) (%tick-viewers (event-seconds event)))
+    ((typep event '%resend-event) (%send-surface nil) (flush-display))
+    (t (multiple-value-bind (used failed) (%run-command (lambda () (%dispatch-event event)))
+         (if (or used failed (not (typep event '(or edit resize pointer-move key-up))))
+             (%after-event)
+             (flush-display))))))
 
 ;;; Run THUNK as a command for VIEWER: an error it does not handle goes to
 ;;; `viewer-error` for the viewer it happened in (a command run on a viewer

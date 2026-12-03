@@ -356,6 +356,12 @@ package, and with any spacing; and a `:when` that signals gives what it
 signalled as the reason, on the line, a button and a menu, where it was
 dropped ([#239](https://github.com/quokka-lisp/quokka-lisp/issues/239)).
 
+The page reads and applies what the world sent a batch at a time, and a
+batch it cannot read, cut off or nested too deep, no longer throws away the
+good ones before it; the page sends `(:resend)`, and the world sends the
+whole surface again without restarting a viewer
+([#240](https://github.com/quokka-lisp/quokka-lisp/issues/240)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

@@ -16,8 +16,14 @@ export const isSym = (value, name) => value instanceof Sym && value.name === nam
 
 // Every form in TEXT, in order.
 export function readAll(text) {
+  return [...readForms(text)];
+}
+
+// The forms in TEXT one at a time, each read only when it is asked for, so
+// that a form that cannot be read throws after the ones before it have been
+// used (#240).
+export function* readForms(text) {
   let at = 0;
-  const forms = [];
 
   const skip = () => {
     for (;;) {
@@ -83,8 +89,8 @@ export function readAll(text) {
 
   for (;;) {
     skip();
-    if (at >= text.length) return forms;
-    forms.push(read());
+    if (at >= text.length) return;
+    yield read();
   }
 }
 
