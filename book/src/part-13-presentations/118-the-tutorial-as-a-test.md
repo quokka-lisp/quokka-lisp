@@ -196,7 +196,8 @@ browser drags HTML elements, and the picture is SVG.
 ## The listener as it was
 
 Chapter 114 made a world keep itself: a snapshot of the whole heap is taken
-once the world has been idle for a second and a half, and between
+once the world has been idle for a second and a half (or, since #221, at
+the latest half a minute after its first change), and between
 snapshots, as it was built in phase 5, two journals recorded every
 definition installed and every transaction of a journalled store. We tried the gate's second half in the
 browser. A reload after a snapshot showed the listener exactly as it had

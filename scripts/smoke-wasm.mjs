@@ -104,6 +104,23 @@ console.log(`the page's delimiter scanner agrees with the reader on ${samples.le
 // through `className` (#237). A world could otherwise write any rule into
 // the page's style sheet, from a `#form` link too.
 const { className } = await import("../crates/quokka-wasm/www/renderer.js");
+// A stored world's checkpoint is due a moment after the last change, but
+// no later than the ceiling after the first (#221): a tile that changes the
+// world every frame no longer puts it off for ever.
+{
+  const { checkpointDelay, IDLE_MS, CEILING_MS } = await import("../crates/quokka-wasm/www/checkpoint.js");
+  const cases = [
+    [checkpointDelay(1000, 1000), IDLE_MS, "just changed"],
+    [checkpointDelay(1000 + CEILING_MS - 500, 1000), 500, "near the ceiling"],
+    [checkpointDelay(1000 + CEILING_MS + 5000, 1000), 0, "past the ceiling"],
+  ];
+  for (const [got, wanted, what] of cases) {
+    if (got !== wanted) {
+      console.error(`checkpointDelay, ${what}: ${got}, not ${wanted}`);
+      process.exit(1);
+    }
+  }
+}
 {
   const themed = new Model();
   themed.applyText('((:theme (:name "x" :inks ((:ink "red; } body { background: url(https://example.invalid/leak) } :root { --z: 0" "#000000") (:teal "#105c55" "#a2d9c5") (:dim "#123456" "blue")) :roles ())))');

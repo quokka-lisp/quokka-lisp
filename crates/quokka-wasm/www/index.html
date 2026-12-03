@@ -188,6 +188,7 @@
       // The dev console that was here is console.html.
       import init, { Quokka } from "./pkg/quokka_wasm.js";
       import { View } from "./renderer.js";
+      import { checkpointDelay } from "./checkpoint.js";
 
       const surface = document.getElementById("surface");
       const consoleOut = document.getElementById("console");
@@ -235,6 +236,19 @@
         const handle = await dir.getFileHandle(name, { create: true });
         const writable = await handle.createWritable();
         await writable.write(data);
+        await writable.close();
+      };
+      // TEXT after what the file holds. The browser still copies the file
+      // into the writable's temporary file (`keepExistingData`) and moves it
+      // back on `close`, which is what makes a write all or nothing, but the
+      // page no longer joins, encodes and sends every entry of the session
+      // for each new one (#221).
+      const append = async (dir, name, text) => {
+        const handle = await dir.getFileHandle(name, { create: true });
+        const size = (await handle.getFile()).size;
+        const writable = await handle.createWritable({ keepExistingData: true });
+        await writable.seek(size);
+        await writable.write(text);
         await writable.close();
       };
 
@@ -323,7 +337,7 @@
           if (!file) return;
           const bytes = new Uint8Array(await file.arrayBuffer());
           try {
-            new Quokka(bytes);
+            new Quokka(bytes).free();
           } catch (error) {
             return startPage(`${file.name} is not a world this Quokka can open: ${error}`);
           }
@@ -352,7 +366,9 @@
       const JOURNALS = ["definitions", "data", "listener"];
       const noJournal = () => Object.fromEntries(JOURNALS.map((kind) => [kind, []]));
       let journal = noJournal();   // encoded entries since the snapshot, by kind
-      // Write the journals as they are now, after anything written before.
+      // Write each journal whole, as the entries kept here are now: the
+      // text is taken when the write is queued, not when it runs, so a
+      // write queued after it adds only what came later.
       const writeJournals = (dir) => {
         const kept = JOURNALS.map((kind) => [kind, journal[kind].join("")]);
         return async () => {
@@ -360,60 +376,159 @@
         };
       };
       let dirty = false;       // changed since the last snapshot?
+      let unsavedSince = 0;    // when it first changed since then
+      const changed = () => {
+        if (!dirty) {
+          dirty = true;
+          unsavedSince = performance.now();
+        }
+      };
+
+      // The stored journals' writes, one after another. One that fails (a
+      // full disk) is said, and the next write writes the files whole from
+      // the entries kept here, which are all of them since the snapshot.
+      let journalWrite = Promise.resolve();
+      let appendFailed = false;
+      const queueJournalWrite = (task) => {
+        journalWrite = journalWrite.then(task).catch((error) => {
+          console.error("a journal could not be written; the next write writes it whole", error);
+          appendFailed = true;
+        });
+      };
 
       // Take the entries the world wrote and append them to the stored
       // journals at once: a crash a second later loses nothing.
-      let journalWrite = Promise.resolve();
       function keepJournals() {
         if (!vm) return;
-        let changed = false;
+        const added = [];
         for (const kind of JOURNALS) {
           const text = vm.take_journal(kind);
           if (text) {
             journal[kind].push(text);
-            changed = true;
+            added.push([kind, text]);
           }
         }
-        if (changed) {
-          dirty = true;
-          if (world) journalWrite = journalWrite.then(writeJournals(world.dir));
+        if (added.length === 0) return;
+        changed();
+        if (!world) return;
+        const dir = world.dir;
+        if (appendFailed) {
+          appendFailed = false;
+          queueJournalWrite(writeJournals(dir));
+        } else {
+          queueJournalWrite(async () => {
+            for (const [kind, text] of added) await append(dir, `${kind}.journal`, text);
+          });
         }
       }
 
-      // A checkpoint, when the world has been idle a moment: snapshot,
-      // check it by loading it back, switch to it, and only then drop the
-      // journal entries it holds. A failure before the switch leaves the
-      // old snapshot and the whole journal; after it, the world skips the
-      // entries it already holds when it replays (#209).
+      // A snapshot is checked by loading it back, in a worker of its own
+      // when the browser gives one (`verify-worker.js`), else here. The
+      // worker is started at the first checkpoint, so a world kept nowhere
+      // never loads a second machine. One that cannot start, or does not
+      // answer within VERIFY_MS, is given up and the page checks instead,
+      // since a check that never ends would stop every later checkpoint.
+      const VERIFY_MS = 30000;
+      let verifier;            // undefined until wanted; null when none
+      let verifications = 0;
+      const verifying = new Map();
+      function giveUpVerifier(why) {
+        console.warn(`the snapshot checker ${why}; snapshots are checked here`);
+        if (verifier) verifier.terminate();
+        verifier = null;
+        for (const waiting of verifying.values()) waiting.here();
+        verifying.clear();
+      }
+      function startVerifier() {
+        try {
+          verifier = new Worker(new URL("./verify-worker.js", import.meta.url), { type: "module" });
+        } catch {
+          verifier = null;
+          return;
+        }
+        verifier.onmessage = ({ data }) => {
+          const waiting = verifying.get(data.id);
+          verifying.delete(data.id);
+          if (!waiting) return;
+          clearTimeout(waiting.timer);
+          if (data.ok) waiting.resolve();
+          else if (data.unavailable) waiting.here();
+          else waiting.reject(new Error(data.error));
+        };
+        verifier.onerror = (event) => giveUpVerifier(`could not start (${event.message})`);
+      }
+      // Loads and verifies the heap, or throws.
+      const verifyHere = (bytes) => new Quokka(bytes).free();
+      function verifySnapshot(bytes, { here = false } = {}) {
+        if (verifier === undefined && !here) startVerifier();
+        if (here || !verifier) return Promise.resolve().then(() => verifyHere(bytes));
+        return new Promise((resolve, reject) => {
+          const id = ++verifications;
+          const waiting = {
+            resolve,
+            reject,
+            here: () => {
+              clearTimeout(waiting.timer);
+              try {
+                verifyHere(bytes);
+                resolve();
+              } catch (error) {
+                reject(error);
+              }
+            },
+            timer: setTimeout(() => giveUpVerifier(`did not answer in ${VERIFY_MS / 1000} s`), VERIFY_MS),
+          };
+          verifying.set(id, waiting);
+          // Copied, not transferred: the page writes these bytes next.
+          verifier.postMessage({ id, bytes });
+        });
+      }
+
+      // A checkpoint, when the world has been idle a moment, and at the
+      // latest half a minute after its first unsaved change (`checkpoint.js`,
+      // #221): snapshot, check it by loading it back, switch to it, and only
+      // then drop the journal entries it holds. A failure before the switch
+      // leaves the old snapshot and the whole journal; after it, the world
+      // skips the entries it already holds when it replays (#209). The pump
+      // asks for one each time it goes idle; one due while the world runs
+      // waits for that.
       let checkpointTimer = null;
       let checkpointing = false;
       function scheduleCheckpoint() {
         if (!world || !dirty || failed) return;
         clearTimeout(checkpointTimer);
-        checkpointTimer = setTimeout(checkpoint, 1500);
+        checkpointTimer = setTimeout(checkpoint, checkpointDelay(performance.now(), unsavedSince));
       }
-      async function checkpoint() {
-        if (!world || !dirty || failed || checkpointing) return;
-        if (pumping) return scheduleCheckpoint();
+      // HERE checks the snapshot on the page: a page being hidden or left
+      // may be frozen before a worker answers, and its writes should begin
+      // at once.
+      async function checkpoint({ here = false } = {}) {
+        if (!world || !dirty || failed || checkpointing || pumping) return;
         checkpointing = true;
         try {
           keepJournals();
           const cut = Object.fromEntries(JOURNALS.map((kind) => [kind, journal[kind].length]));
           const bytes = vm.save();
           dirty = false;
-          new Quokka(bytes);   // loads and verifies the heap, or throws
+          await verifySnapshot(bytes, { here });
           const next = world.meta.current === "a" ? "b" : "a";
           await journalWrite;
           await write(world.dir, `snapshot-${next}.qi`, bytes);
           world.meta = { ...world.meta, current: next, size: bytes.length };
           await write(world.dir, "meta.json", JSON.stringify(world.meta));
           for (const kind of JOURNALS) journal[kind] = journal[kind].slice(cut[kind]);
-          await writeJournals(world.dir)();
+          queueJournalWrite(writeJournals(world.dir));
+          await journalWrite;
         } catch (error) {
           console.error("the checkpoint failed; the last one stands", error);
+          // Tried again when the world is next idle a moment, or within the
+          // ceiling, never at once: a game's world is idle between frames.
           dirty = true;
+          unsavedSince = performance.now();
         } finally {
           checkpointing = false;
+          // A checkpoint asked for while this one ran found it running.
+          if (dirty) scheduleCheckpoint();
         }
       }
 
@@ -424,7 +539,7 @@
       // checkpoint waits for it, as it always does.
       const checkpointNow = () => {
         clearTimeout(checkpointTimer);
-        checkpoint();
+        checkpoint({ here: true });
       };
       addEventListener("pagehide", checkpointNow);
       document.addEventListener("visibilitychange", () => {
@@ -474,7 +589,9 @@
         status.textContent = `${vm.banner()}${name ? ` · ${name}` : ""}`;
         view = new View(surface, (event) => {
           vm.post_event(event);
-          dirty = true;
+          // Every event runs the world's code, and the world cannot say
+          // cheaply whether that changed anything worth keeping.
+          changed();
           posted = true;
           pump();
         });
@@ -592,8 +709,12 @@
         download(bytes, world ? world.meta.name : "world");
       });
 
+      // Leaving for the start page: a checkpoint if the world is idle, and in
+      // any case every journal entry taken and written before the page goes.
       worldsButton.addEventListener("click", async () => {
-        if (world && dirty) await checkpoint();
+        if (world && dirty) await checkpoint({ here: true });
+        keepJournals();
+        await journalWrite;
         location.search = "?worlds";
       });
 

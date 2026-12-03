@@ -379,6 +379,13 @@ function builds the prefix of a key held with modifiers, one builds a menu,
 one makes a text record, and one asks whether a record is inside another
 ([#243](https://github.com/quokka-lisp/quokka-lisp/issues/243)).
 
+A stored world is checkpointed at the latest thirty seconds after its
+first unsaved change, where a tile that changed the world every frame put
+the checkpoint off for ever; the snapshot is checked in a worker, off the
+page's thread; and each journal entry is appended to its file, where every
+entry rewrote the whole journal
+([#221](https://github.com/quokka-lisp/quokka-lisp/issues/221)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

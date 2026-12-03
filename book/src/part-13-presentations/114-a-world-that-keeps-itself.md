@@ -237,18 +237,53 @@ change until worlds can move to a new format through their source (#145).
 
 ## The checkpoint
 
-A journal grows, so the page checkpoints. When the world has been idle for
-a second and a half and something has changed, the page asks the world for
-an image, loads it back into a second machine to check that it is whole,
-writes it beside the current snapshot, and makes it the current one by
-rewriting a small file that names it. Only then does it drop the journal
-entries it had taken before the image was made. If the tab dies before the
-switch, the old snapshot and the whole journal are as they were. If it dies
-between the switch and the trimming, the journal still holds entries the
-new snapshot has, and the sequence numbers tell replay to skip them. A
-snapshot of today's world takes a few milliseconds to make and some tens of
-milliseconds to check, so the page can afford one whenever the person
-pauses.
+A journal grows, so the page checkpoints. When something has changed, the
+page asks the world for an image, loads it back into a second machine to
+check that it is whole, writes it beside the current snapshot, and makes it
+the current one by rewriting a small file that names it. Only then does it
+drop the journal entries it had taken before the image was made. If the tab
+dies before the switch, the old snapshot and the whole journal are as they
+were. If it dies between the switch and the trimming, the journal still
+holds entries the new snapshot has, and the sequence numbers tell replay to
+skip them.
+
+A checkpoint is not free. For a fresh world of 5.3 megabytes, making the
+image takes 11 milliseconds and loading it back 32, about three frames of
+a page that wants to draw sixty a second, and both grow with the world. So
+the page waits until the world has been idle for a second and a half: each
+change pushes the moment back, which is the technique called a *debounce*,
+and the person's pauses pay for the checkpoints. A debounce alone has a
+flaw, which the review after phase 5 found (#221): it never fires while
+changes keep coming. A tile that is drawn every frame, as phase 7's game
+will be, posts an event every sixtieth of a second, and its world was never
+checkpointed while the game was on the screen. So a checkpoint is also due
+at the latest thirty seconds after the first change it would save, which
+is what lodash's `debounce` calls `maxWait` (`checkpoint.js`). The image is
+still made between two slices on the page's thread, but it is loaded back
+in a worker, a thread of the page's own with a machine of its own
+(`verify-worker.js`), so the frames do not wait for the larger part. The
+worker is started at the first checkpoint, so a world kept nowhere never
+loads a second machine, and one that cannot start, or does not answer
+within thirty seconds, is given up and the page checks the image itself,
+as it always did: a check that never ended would stop every checkpoint
+after it. A checkpoint as the tab is hidden or left, below, is checked on
+the page too, since a hidden page may be frozen before a worker answers. A
+checkpoint that fails is tried again after the next pause, or thirty
+seconds later, never at once, or a game would try one every frame.
+
+The journals are written as the world writes entries, so a tab that dies a
+second later loses nothing. They were first written whole each time, every
+entry since the snapshot for each new one, so an entry cost more the longer
+the session ran; now each entry is appended (`append` in `index.html`).
+The browser still copies the file into a temporary one and moves it back,
+which is what makes each write all or nothing, but the page no longer
+joins and sends the whole journal. The checkpoint writes the journals whole
+once, with only what the new snapshot does not hold, in the same queue as
+the appends, and its text is taken when it is queued: so an append queued
+before it lands first and is overwritten, and one queued after it adds
+only its own entry. A write that fails, as on a full disk, is said in the
+console, and the next one writes the files whole from the entries the page
+keeps.
 
 The page also checkpoints when its tab is hidden or closed (`pagehide`, and
 `visibilitychange` to hidden). The browser need not let that write finish,

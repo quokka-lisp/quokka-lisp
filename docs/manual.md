@@ -256,7 +256,8 @@ form that will not end, and **Save world** downloads the world as an image
 
 **A world in the browser keeps itself** (#209, #219): the page stores
 worlds in the browser's Origin Private File System. It takes a checked
-snapshot whenever the world has been idle a moment and when the tab is
+snapshot whenever the world has been idle a moment, at the latest half a
+minute after its first unsaved change (`checkpoint.js`), and when the tab is
 hidden or closed, and between snapshots the world journals every form the
 listener finishes, with what the host answered it (the lines it read, the
 clock), and each transaction a command makes in a journalled store.

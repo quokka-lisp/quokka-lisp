@@ -242,6 +242,9 @@ it was in. ([6](part-1-substrate/06-cheneys-algorithm.md))
 <a id="declaration"></a>
 **Declaration.** Information about a program written at the start of a body, `(declare ...)`: that a variable is unused, holds a fixnum, or should be fast. An implementation may ignore every kind except `special`, which makes a variable dynamic for one binding or one region of code. ([50](part-6-self-hosting/50-first-gaps.md))
 
+<a id="debounce"></a>
+**Debounce.** Doing something a moment after the last of a run of changes, each change pushing the moment back, so that a burst costs one action, not one each. Alone it never acts while changes keep coming, so the page's checkpoint also has a ceiling, a time after the first change by which it acts anyway. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))
+
 <a id="deadlock"></a>
 **Deadlock.** Every process waiting for another, so that none will ever go on. Quokka's scheduler finds one when the last process that could run parks and nobody waits on the host, and signals `thread-deadlock` in the main thread. ([101](part-13-presentations/101-waiting-that-parks.md), [126](part-14-tables/126-the-rolodex-as-a-test.md))
 
@@ -1269,6 +1272,9 @@ type refers to it; only whoever holds the object does. See [gensym](#gensym).
 **VM.** Virtual machine: a program that behaves like a computer for the language
 running on it, with its own memory and instructions. Quokka's is written in Rust
 and does what a Lisp machine's hardware once did.
+
+<a id="web-worker"></a>
+**Web worker.** A thread a web page starts, with its own memory and no access to the page's elements; the two exchange messages. The page checks each snapshot in one, in a machine of its own, so that the frames the page draws do not wait for it. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))
 
 <a id="webassembly-wasm"></a>
 **WebAssembly (WASM).** A compact instruction format that runs inside a web
