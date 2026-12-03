@@ -97,8 +97,8 @@ compared. No name is even *present*, since the instruction contains two small
 numbers where the interpreter had a symbol to search for.
 
 This is called **lexical addressing**, and it is the single largest difference
-between interpreted and compiled code in a Lisp. The glossary has had an entry
-for it since chapter 10, ending "which is why Quokka's interpreter cannot use
+between interpreted and compiled code in a Lisp. The glossary's entry for it,
+written with chapter 10, ended "which is why Quokka's interpreter cannot use
 it yet". This is the *yet*.
 
 ### One more, to make the counting concrete

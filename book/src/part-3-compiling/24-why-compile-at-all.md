@@ -126,7 +126,7 @@ The compiler knows, when it looks at `(lambda (y) (+ x y))` inside
 about the text, available before the program runs. So the instruction can carry
 a pair of small integers, and the run-time operation becomes an array index.
 
-The glossary has had an entry for this since chapter 10, ending "which is why
+The glossary's entry for this, written with chapter 10, ended "which is why
 Quokka's interpreter cannot use it yet". Phase 1 is the *yet*.
 
 Nothing at run time compares a symbol again, which also means the symbols
