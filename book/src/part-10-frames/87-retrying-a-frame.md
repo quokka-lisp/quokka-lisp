@@ -192,10 +192,19 @@ followed for ever.
 
 ## What is still missing?
 
-A retry of a method's frame runs the old method, because the frame's
-function is the method function and method functions have no global name;
-retrying the frame that called the generic function dispatches afresh and
-finds the new method. Naming method functions, as SBCL names them, would
-let a method's frame be retried by its generic function, and is step F's.
-So is everything a person sees: choosing a frame, choosing what to do with
-it, and doing it from a terminal while the program waits.
+Nothing that this step set out to build is missing now. Two things were
+missing when it was done, and the debugger of chapter 89 settled both.
+
+A retry of a method's frame ran the old method, because the frame's
+function is the method function, and method functions had no name at all;
+retrying the frame that called the generic function dispatched afresh and
+found the new method. We meant to name method functions, as SBCL names
+them, and have a method's frame retried by its generic function. Chapter
+89 named them, `(:METHOD AREA (INTEGER))`, and found that calling the
+generic function again in a method's place runs its other methods twice.
+So a method's frame still runs that method again, as in SBCL, and a
+redefined method is reached by retrying the frame that called the generic
+function.
+
+The other was everything a person sees: choosing a frame, choosing what to
+do with it, and doing it from a terminal while the program waits.

@@ -74,9 +74,12 @@ form from its place:
 A system definition keeps its text but not its form: keeping both would put
 the library in the image twice. `definition-form` reads the form back from
 the text, in the package it was read in, on the rare occasion someone asks
-for it, which is how `function-lambda-expression` and `documentation` now
-answer for `mapcar`. It reads with the standard readtable and base, the
-syntax the library is written in. At first it used whatever was in force,
+for it, which is how `function-lambda-expression` now answers for
+`mapcar`. `documentation` looks in the same form for a string, and for
+`mapcar` it finds none and answers nil, because the library explains
+itself in comments, and a comment is not a documentation string.
+`definition-form` reads with the standard readtable and base, the syntax
+the library is written in. At first it used whatever was in force,
 and the review after phase 5 found that under a readtable whose case is
 `:preserve` the definition of `1+` came back as `(|defun| 1+ ...)` (#267);
 replaying a journalled definition had the same fault and the same fix.
@@ -143,10 +146,19 @@ rule, that nothing a rebuild leaves behind may be ordered by address
 (chapter 78). These caches are memos, so the rebuild empties all three when
 it finishes, and they fill again the first time they are used.
 
+The same step changed the slot functions' fast path of chapter 115. That
+chapter's first shortcut let `slot-value` ask the slot protocol nothing
+while no program's method of it existed anywhere. The stores library of
+chapter 116 has such a method, and it is part of every world, so by the
+time this step made its thousands of `definition` instances the shortcut
+never ran in a built world. Since this step the slot functions compare an
+instance's wrapper with that of the last instance found plain before they
+ask anything. Chapter 115 tells that change, and what it cost.
+
 ## What did it cost?
 
 In Rust, the native second reading in `build_image` and the two-byte packed
-strings: about ninety lines. In Lisp, `%record-system-definitions`, the
+strings. In Lisp, `%record-system-definitions`, the
 lazy `definition-form`, the positions in the rebuild's reading loop, and
 the two fixes above. Every world carries 2 MB more, which a browser
 downloads once and keeps. A build takes about as long as before.

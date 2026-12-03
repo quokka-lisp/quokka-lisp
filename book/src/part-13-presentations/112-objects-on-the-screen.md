@@ -9,8 +9,9 @@
 > commands that are buttons, keys and menu entries at once. With it, most of
 > the Tower of Hanoi tutorial runs as it is written.
 
-*Status: done, issues #205 to #208, step E of phase 5. The inks of a theme
-and dragging a value into an editor are not built yet.*
+*Status: done, issues #205 to #208, step E of phase 5. The two things this
+step left for the tutorial are built: the inks of a theme in chapter 113,
+and dragging a value into an editor in chapter 121.*
 
 ## Output that remembers
 
@@ -243,6 +244,7 @@ buttons, menus and presentations, and one more version of the display
 protocol, since a viewer's node changed shape. The tutorial's code is now a
 file, `tests/tutorials/tower-of-hanoi.lisp`, which the tests type into the
 listener; a Node test steps the puzzle to move 8 and compares the screen as
-text. Still missing for the tutorial to run as written are the inks of a
-theme (`shade`, step F), dragging a value into an editor, and the systems
-and the browser of phase 8.
+text. At the end of this step the tutorial still needed the inks of a
+theme (`shade`, which chapter 113 built in step F) and dragging a value
+into an editor (chapter 121). What it still needs are the systems and the
+browser of phase 8.

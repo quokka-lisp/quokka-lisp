@@ -161,9 +161,15 @@ closure that keeps more than it uses is called not **safe for space**.
 The function is now made by a small function of its own, whose frame
 holds only the macro.
 
-The system's own definitions are recorded (#151), but the library writes
-its documentation in comments, not in strings, so `(documentation 'car
-'function)` answers nil, which CLHS permits.
+The system's own definitions are recorded, with their text, since chapter
+118 (#151), but the library writes its documentation in comments, not in
+strings, so `(documentation 'mapcar 'function)` finds a definition with no
+string in it and answers nil. `(documentation 'car 'function)` answers nil
+too, for another reason: `car` is a primitive of the machine, which no
+defining form made, so there is no definition to look in. CLHS permits nil
+for any documentation string. When this chapter was first written the
+system's definitions were not recorded at all, and that was the reason it
+gave.
 
 ## Yes or no
 

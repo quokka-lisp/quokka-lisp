@@ -65,10 +65,10 @@ binding around it supplies.
 
 `%references` is a global of the compiler, like the rest of its state,
 because the compiler is tier-0 Lisp, which has no special variables. `eval`
-sets it around a defining form to a fresh list of three, `(cons nil (cons
-nil nil))`, whose three places hold the macros, the functions and the
-variables, puts it back afterwards whatever happens, and gives the
-definition what was noted. The block above fills one of the three places
+sets it around a defining form to two fresh conses, `(cons nil (cons nil
+nil))`, whose three places, `(macros calls . variables)`, hold the macros,
+the functions and the variables. It puts the old value back afterwards
+whatever happens, and gives the definition what was noted. The block above fills one of the three places
 in each branch. A `progn` at
 top level is taken apart, each part a top-level form of its own, as
 `compile-file` treats it (CLHS 3.2.3.1), and each part that defines something is recorded as a definition of its
@@ -172,8 +172,8 @@ order the definitions were made in had also drifted with each recompile.
 
 ## What did it cost?
 
-No Rust. A dozen lines in the compiler, which note references and decide
-nothing, and about a hundred in `definitions.lisp`. A Rust test checks the
+No Rust. A few lines in the compiler, which note references and decide
+nothing, and the rest in `definitions.lisp`. A Rust test checks the
 cross-reference, the marking and the recompiling, since none of it is
 Common Lisp's and SBCL cannot be the oracle.
 
@@ -185,7 +185,9 @@ too, but only for the warning about undefined variables: a definition does
 not keep them, so nothing answers who reads a variable, and a variable set
 or bound is not noted at all. Nor are functions inlined, since the
 compiler inlines none. A function passed as a value, `(mapcar 'f ...)`, is
-not a call the compiler can see. And the index is a walk over every
-definition, which is quick for the hundreds a person types; the
-environment's who-calls index (#126) keeps it up to date as definitions are
-installed, when there are thousands.
+not a call the compiler can see. The system's own definitions, recorded
+since chapter 118, keep no references, so `who-calls` knows only what a
+person's definitions call. And the index is a walk over every definition,
+which is quick for the hundreds a person types; #126 plans a who-calls
+index kept up to date as definitions are installed, for when there are
+thousands, and it is not built.

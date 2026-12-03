@@ -130,7 +130,7 @@ test. The change made a record send only the text it had gained, the
 expected the whole text. The check was run, and its log was read, and the
 failure in the middle of a long log was missed; the commit after it put
 `main` right. A log is read by a person, who can miss a line, and an exit
-status is read by the shell, which cannot. So `CLAUDE.md` now says that a
+status is read by the shell, which cannot. So the project's notes now say that a
 commit goes in only on the check's exit status, written as an `if` around
 the check, never on a log that was read.
 

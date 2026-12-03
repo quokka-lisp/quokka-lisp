@@ -136,6 +136,16 @@ off the bottom. In a debugger opened by an error in something typed at
 another debugger, the frames stop where that form was evaluated: the stack
 underneath is the first debugger's, which it still shows.
 
+The debugger gathers at most 500 frames, counted from the innermost
+(`%debugger-frame-limit`), and as it opens it puts right `*package*`, the
+readtable, `*print-base*` and `*read-base*` if the program left them unusable
+(`%repair-syntax`), so that its own banner can be printed and its commands
+read. Neither was in the first version. The review after phase 4 found a
+runaway recursion whose error was never shown, because making a frame
+object for each of twelve thousand frames used up the budget (#177), and a
+`*package*` set to 5 that opened debuggers inside debuggers, 176 deep
+(#181). Chapter 102 tells both.
+
 ## Methods, variables and source
 
 A method's frame read `(LAMBDA 4)` at the end of chapter 87, because the
@@ -210,7 +220,14 @@ the end of the input; and methods, locals and source.
 
 A form typed at the debugger is evaluated in the dynamic environment of the
 error, but not its lexical one, so it cannot name the frame's local
-variables; `list-locals` shows them instead. Ctrl-C does not reach the
-debugger yet: it needs the host to interrupt a running world, which comes
-with processes in step E. And the browser page has no console to read, so
-its worlds keep the debugger off until phase 4's listener gives them one.
+variables; `list-locals` shows them instead. Ctrl-C at the terminal does
+not reach the debugger. We expected it to come with processes in step E,
+since it needs the host to interrupt a running world, and it did not: the
+terminal host still gives a form a step budget in its place (#160). In the
+browser, the Stop button tells a running computation to end, and it
+unwinds with its cleanups (chapter 94); it does not open the debugger
+either.
+
+When this chapter was written, the browser page had no console to read,
+so its worlds kept the debugger off. Chapter 98's listener is a console
+that can answer, and the page turns the debugger on.

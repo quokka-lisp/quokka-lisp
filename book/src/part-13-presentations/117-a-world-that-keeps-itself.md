@@ -33,7 +33,10 @@ what it printed and its values as text, how it ended, and every answer the
 host gave it while it ran. The **data journal** holds the transactions of
 journalled stores that commands made, chapter 116's commands. Opening a
 world loads its last snapshot and replays both: each form is evaluated
-again, and each transaction is made again.
+again, and each transaction is made again. It was not always two: phase 5
+wrote a journal of definitions beside the data journal, its gate (chapter
+121) added a third, which showed the listener's forms without running
+them, and *The first journals* below tells how phase 6 came to these two.
 
 Writing to a journal is a request to the host, as reading a file is, since
 the journal lives in the host's storage. `%journal` sends the kind and the

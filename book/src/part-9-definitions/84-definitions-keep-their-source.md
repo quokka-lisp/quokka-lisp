@@ -12,7 +12,9 @@
 > and the history on.
 
 *Status: done, issue #55. Phase 3, step C, sub-step 1. Cross-reference and
-recompilation are the next sub-steps.*
+recompilation, the next sub-steps, are chapter 85's; the system's own
+definitions are recorded since chapter 118; commits and the history viewer
+are phase 8's.*
 
 ## What a world forgot
 
@@ -51,9 +53,12 @@ replaced:
 (definition-text (find-definition 'sq))   ; "(defun sq (x) (* x x))"
 ```
 
-These names are Quokka's, not Common Lisp's, and live in package `QUOKKA`
-for now, so from `CL-USER` they are written `quokka::find-definition`; the
-environment will give them a package of its own.
+These names are Quokka's, not Common Lisp's, so they are exported from a
+package of Quokka's own, `QUOKKA-DEBUG`, which `CL-USER` does not use: from
+there they are written `quokka-debug:find-definition`. In this step they
+lived in the internal package `QUOKKA`, and were written with two colons.
+The frames of chapter 86 brought `QUOKKA-DEBUG`, and the review after
+phase 4 (chapters 101 to 103) moved the definitions there to join them.
 
 The world keeps them in one table, keyed by kind and name, since a symbol
 can name a function, a variable and a class at once. A method's name is
@@ -95,13 +100,22 @@ A program's own `def...` macro is not in it: there is no telling from a name
 what, if anything, a macro defines.
 
 The world's own definitions, the library and the compiler, are not
-recorded in this step. The cold build loads them with the Rust reader, not
-with `load`, and the warm rebuild turns recording off. Recording them would
-put the 850 KB of the library's and the compiler's source into every image,
-and as strings of a word per character, since a string cut from a file is a
-writable one, that is several times the image's own 1.9 MB, before anything
-uses it. The environment of phase 4 reads the system's own files in when it
-needs to browse them.
+recorded this way. The cold build loads them with the Rust reader, not
+with `load`, and the warm rebuild turns recording off. In this step we left
+them out altogether. Recording them would have put the 850 KB of the
+library's and the compiler's source into every image, and as strings of a
+word per character, since a string cut from a file was a writable one, that
+was several times the image's own 1.9 MB, before anything used it. We
+expected the environment to read the system's files in when it needed to
+browse them. Chapter 118 chose the opposite, and says why: a world in a
+browser has no files beside it. Both builds now note where each form of a
+system file begins and ends, and record each system definition's text in a
+table of its own.
+
+A top-level `progn` is taken apart, as `compile-file` takes it apart (CLHS
+3.2.3.1), and each defining form inside it is a definition of its own, with
+its form and no text, since its text is part of the `progn`'s. Chapter 85
+tells why that matters.
 
 ## Which comments belong to a definition
 
@@ -169,10 +183,20 @@ the old one as a version, newest first:
 (length (definition-versions (find-definition 'sq)))   ; 1
 ```
 
-#126 gives definitions a history with commits and a way back. This step
-keeps only the list; phase 4 adds the rest. Versions are kept for ever, as
-#126 decided: only pruning history, which asks first, drops them. A program
-that evaluates defining forms in a loop grows the table without bound.
+A form evaluated again exactly as it was, the same form with the same
+text, as when a file is loaded twice, is no new version: the definition is
+replaced and its versions stay as they were. A definition marked stale
+(chapter 85) is the exception, since its code no longer means what its
+form says, and what it was is worth keeping. The first version kept a
+version on every evaluation, and the review after phase 4 measured each
+reload of a small `defun` adding 5 KB to the world for good (#185).
+
+#126 gives definitions a history with commits and a way back. The world
+keeps only the list; commits, the history viewer and the way back are
+phase 8's. Versions are kept for ever, as #126 decided: only pruning
+history, which asks first, drops them, and pruning is not built either. A
+program that evaluates changing defining forms in a loop grows the table
+without bound.
 
 ## What did it cost?
 
@@ -185,9 +209,13 @@ oracle.
 
 ## What is still missing?
 
-The world knows its definitions, but not how they depend on each other. A
-macro is expanded when the functions that use it are compiled, so
-redefining it leaves them with the old expansion, and the world cannot yet
-tell which they are. The next sub-step has the compiler record what each
-definition calls and which macros it expands; the one after recompiles a
+The history #126 describes is missing: a commit that names a set of
+versions, a viewer that lists them, a way back to one, and pruning. The
+first three are phase 8's.
+
+At the end of this step the world also knew its definitions but not how
+they depend on each other. A macro is expanded when the functions that use
+it are compiled, so redefining it left them with the old expansion, and the
+world could not tell which they were. Chapter 85 has the compiler record
+what each definition calls and which macros it expands, and recompiles a
 definition from its kept form.

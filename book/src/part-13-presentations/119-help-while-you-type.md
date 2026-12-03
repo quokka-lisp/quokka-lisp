@@ -348,8 +348,8 @@ The second was a name. The completion command was first called
 `%complete`, of three arguments, which it calls when a channel operation
 finishes. Ours replaced it, and the first listener form that waited on a
 channel failed. Every `%` name in the library shares the package `QUOKKA`
-with every other, which is why `CLAUDE.md` says to search `lisp/` before
-naming a helper. We had searched for `%completion`, not for the shorter
+with every other, which is why the project's notes say to search `lisp/`
+before naming a helper. We had searched for `%completion`, not for the shorter
 name. Ours is `%complete-name` now, and since the review after phase 5 a
 script does that search for every name before each commit (chapter 45).
 

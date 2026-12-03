@@ -1,8 +1,9 @@
 # Threads
 
 > *Where this fits.* Chapter 90 gave the machine processes: saved sets of
-> registers, taken in turn, with their special bindings swapped as they
-> come and go. This chapter is what a Lisp program sees of them: threads
+> registers, taken in turn, each with its own special bindings (since
+> chapter 105, a value cell of its own for each variable it binds). This
+> chapter is what a Lisp program sees of them: threads
 > with names and results, locks, and a way to wait until something has
 > happened. It also settles a question #111 left open: what becomes of the
 > compiler's own working state when two processes compile at once.

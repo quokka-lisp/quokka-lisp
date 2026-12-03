@@ -89,7 +89,7 @@ anything. A function that calls itself in tail position makes no record at
 all, since a tail call reuses its caller's frame (chapter 10). Fifty steps
 are nothing in a loop that runs a thousand times and a third of the cost in
 one that runs twice, which is what a cache search usually does. So
-`CLAUDE.md` now has a rule for code on a path that runs on every call:
+the project's notes now have a rule for code on a path that runs on every call:
 write the loop as a function that calls itself, not as a `do`.
 
 The third round added an **inline cache**. In 1984 Peter Deutsch and Allan
@@ -250,7 +250,7 @@ the place it last added after and the record there, and a record added
 after that one starts from the memo. The memo is a list `(parent tail
 last)` bound in `%take-messages`, so it lives for one flush, and anything
 that changes a parent's children in some other way during the flush drops
-it. That last part is a rule in `CLAUDE.md`, because forgetting it gives
+it. That last part is a rule in the project's notes, because forgetting it gives
 records sent in the wrong order. The review had proposed one backward pass
 over each parent instead; the memo needed no new pass and changed less.
 
@@ -326,8 +326,8 @@ pub fn stack_get(&self, index: usize) -> Value<'h> {
 A remembered position is only right until the stack moves, and it moves
 in three ways: the machine switches to another process's stack, a
 collection copies it (chapter 6), or an image is loaded. So the position
-is refreshed in each of those places and nowhere else, and `CLAUDE.md`
-says that anything new that sets the stack register must go through
+is refreshed in each of those places and nowhere else, and the project's
+notes say that anything new that sets the stack register must go through
 `set_register`, which refreshes it. `Heap::verify` checks that the
 remembered position is the true one. `(fib 30)` went from 2.81 seconds to
 2.34, about 47 nanoseconds a step; chapter 120 later took a step to about

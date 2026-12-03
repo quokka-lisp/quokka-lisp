@@ -211,17 +211,19 @@ know what such a method draws, but it is a cost a person will not see.
 
 ## What is still missing?
 
-A key costs 205,000 steps and a listener round trip 238,000, from 271,000
-and 299,000. The browser is slower than native by a little under a half, so
-a key is still about three and a half times its target. The profile of a
-key is now mostly the drawing itself: the puzzle's picture is made again on
-every key, a dozen shapes and their presentations, and then reconciled. Two
-things would cut that. One is CLIM's `updating-output`, which lets a
-program say that a part of its output depends only on some values and need
-not be drawn again while they are the same; `docs/design.md` names it. The
-other is reconciliation that matches records by what they show and not only
-by their place: when a disk moved from one peg to another, the records after
+At the end of this round a key cost 205,000 steps and a listener round
+trip 238,000, from 271,000 and 299,000. The browser was slower than native
+by a little under a half, so a key was still about three and a half times
+its target. The profile of a key was
+mostly the drawing itself: the puzzle's picture is made again on every key,
+a dozen shapes and their presentations, and then reconciled. We saw two
+things that would cut that, and both have been built since. One was
+reconciliation that matches records by what they show and not only by
+their place: when a disk moved from one peg to another, the records after
 it shifted, and at the end of this round they were removed and sent again
-rather than kept. Chapter 121 matches them by what they show. The
-generic call (133 steps, target 100) and `make-instance` (626, target 500)
-were not worked on in this round.
+rather than kept. Chapter 121 matches them by what they show. The other was
+CLIM's `updating-output`, which lets a program say that a part of its
+output depends only on some values and need not be drawn again while they
+are the same; chapter 130 built it in phase 6. The generic call (133
+steps, target 100) and `make-instance` (626, target 500) were not worked on
+in this round.

@@ -64,10 +64,11 @@ offered no restart where CLHS says the error is correctable:
 The group's first run failed 58 tests, and 56 of them had the same cause,
 which was not in Quokka at all. The suite defines its condition types with
 a macro of its own, `define-condition-with-tests`, which defines the type
-and a dozen tests about it, and that macro uses `loop`, which we defer. The
-macro failed, so the type was never defined, and every test that used it
-failed with `make-condition` saying the name named no condition type. Our
-runner already knew that a definition that fails makes the tests that use
+and a dozen tests about it, and that macro uses `loop`, which we had
+deferred; chapter 107 built it in phase 5. The macro failed, so the type
+was never defined, and every test that used it failed with
+`make-condition` saying the name named no condition type. Our runner
+already knew that a definition that fails makes the tests that use
 it wait for whatever the definition needed; it did not know that this macro
 defines a condition and its readers. Once it did, those tests counted as
 waiting for `loop`.
@@ -95,16 +96,21 @@ words.
 No Rust. A few dozen lines in `format.lisp`, the library's error calls, and
 the package functions; and the runner learned one of the suite's macros.
 
-ansi-test now measures eighteen groups, 17,739 tests. 12,568 of them pass,
-and every one that does not is explained by a feature deferred to a later
-step or by SBCL failing it too: there is no plain failure, escape, timeout
-or tier-1 gap. In the `conditions` group 236 of 333 pass, and the 97 that
-do not use `loop`, the pretty printer, or complex numbers.
+At the end of this step ansi-test measured eighteen groups, 17,739 tests.
+12,568 of them passed, and every one that did not was explained by a
+feature deferred to a later step or by SBCL failing it too: there was no
+plain failure, escape, timeout or tier-1 gap. In the `conditions` group 236
+of 333 passed, and the 97 that did not used `loop`, the pretty printer, or
+complex numbers. The group has grown since, with the tests the suite's
+macro defines once `loop` exists; `docs/ansi-test.md`, which the suite's
+script writes each time its baseline is updated, has the counts as they
+are now.
 
 ## What is still missing?
 
-Of the condition system, nothing that CLHS asks for, though some of it has
-nobody to talk to yet: the debugger that would show a person the restarts,
-and console input for the restarts that ask for a value. Those are phase
-3's step F, after definitions keep their source (step C) and frames keep
-their arguments (step D).
+Of the condition system, nothing that CLHS asks for. When this step was
+done, some of it had nobody to talk to: there was no debugger to show a
+person the restarts, and no console input for the restarts that ask for a
+value. Phase 3 built those after definitions kept their source (chapters
+84 and 85) and frames kept their arguments (chapters 86 and 87): console
+input is chapter 88's and the debugger chapter 89's.

@@ -91,8 +91,8 @@ Running the wind-down under GC torture, which collects and checks the heap
 at every step (chapter 4), found one more fault on the way: after an
 unwind past a record, the frame pointer could be left above the stack
 pointer, pointing at nothing, until the next step put it right. An unwind
-now clears the frame pointer when it drops the frame, and `CLAUDE.md`
-keeps the rule.
+now clears the frame pointer when it drops the frame, and the project's
+notes keep the rule.
 
 Stop in the browser was the same fault with a button on it. It too dropped
 the computation, and a thread that a form had started went on running
@@ -152,8 +152,8 @@ is taken with a **compare-and-swap** (chapter 91), which no process switch
 can split. And a process that already holds the lock may take it again:
 the budget can give up a form while it holds the lock, and the wind-down's
 cleanups may intern a name. `%without-interrupts` around it does not stop
-other threads from running; it only puts off this thread's *end*. What must not be interleaved needs a lock, and `CLAUDE.md`
-now says so in those words.
+other threads from running; it only puts off this thread's *end*. What must not be interleaved needs a lock, and the project's
+notes now say so in those words.
 
 A nested `with-mutex` on a mutex the thread already held was the same kind
 of fault from the other side (#183). The inner form released the mutex as

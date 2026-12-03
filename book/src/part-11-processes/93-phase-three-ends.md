@@ -61,8 +61,10 @@ phase:
 - a frame that kept its call (chapter 86);
 - a redefinition that the retry finds by name (chapter 87);
 - source text kept for `source` (chapter 84);
-- the thread's own special bindings swapped in and out underneath all of it
-  (chapter 90).
+- the thread's own special bindings kept apart from the main thread's
+  underneath all of it (chapter 90; since chapter 105 each process keeps
+  a value cell of its own for each variable it binds, where at the gate a
+  switch swapped the bindings out and in).
 
 The design's test plan for this phase asked for two more kinds of evidence:
 scripted handlers that invoke restarts programmatically, and seeded,
@@ -78,24 +80,26 @@ the computation that met it. The stack stays, the definition can be read and
 changed, and the call can be made again. That is the feature that made the
 Lisp machines and Smalltalk feel different from editing a file and
 starting a program again, and it is the reason phase 3 came before any
-graphics: everything the environment of phases 4 to 6 shows will be built
-on it.
+graphics. The environment the later phases built in the browser stands on
+it: its listener opens the same debugger when a form signals an error
+(chapter 98).
 
 ## What it does not mean
 
-The debugger is a terminal one, and has the terminal's limits. A form typed
-at it is evaluated where the error happened, but in the error's dynamic
-environment and not its lexical one, so it cannot name the frame's local
-variables; `list-locals` shows them. Ctrl-C does not reach it, because that
-needs the machine to interrupt a process in the middle of an instruction,
-which chapter 90 described and left for later. A method's frame retries the
-method it was running, not a redefined one; the frame that called the
-generic function has to be retried for that.
+At the gate the debugger was a terminal one, with the terminal's limits,
+and most of them still hold. A form typed at it is evaluated where the
+error happened, but in the error's dynamic environment and not its lexical
+one, so it cannot name the frame's local variables; `list-locals` shows
+them. Ctrl-C does not reach it, because that needs the machine to interrupt
+a process in the middle of an instruction, which chapter 90 described and
+which is not built. A method's frame retries the method it was running, not a
+redefined one; the frame that called the generic function has to be
+retried for that.
 
 Processes are green threads in one world. The plan for using more than one
-processor is decided and not built (#132). In the browser, nothing reads
-the console yet, so the debugger stays off there until phase 4 gives the
-page a listener.
+processor is decided and not built (#132). In the browser nothing read the
+console at the gate, so the debugger stayed off there; phase 4 gave the
+page a listener that is a console, and chapter 98 turned the debugger on.
 
 ## What did it cost?
 

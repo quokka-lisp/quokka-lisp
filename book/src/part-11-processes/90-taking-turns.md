@@ -198,17 +198,39 @@ unwind that begins there leaves the rest of that cleanup undone, and the
 lock stays held by a thread that no longer exists, so every other thread
 that wants it waits for ever. So ending a process is now a request, which
 the machine acts on at the process's next step at which it is safe. That
-rules out a cleanup that an unwind is running and has not finished, and any
-region the library has marked as not to be interrupted, which is where it
-takes and lets go of locks. Waiting is always interruptible, so a thread
-stuck waiting can still be ended. SBCL has the same two regions, under the
-names `without-interrupts` and `with-interrupts`.
+rules out two places. The first is a cleanup that an unwind is running and
+has not finished. An unwind stopped to run a cleanup leaves a record on the
+stack that holds its paused state, and the cleanup may open records of its
+own above it, a `let` or a `dotimes`, so the machine looks down the whole
+chain of records and puts the end off while any of them is such a pause.
+The second is a region the library has marked as not to be interrupted
+with `%without-interrupts`, which binds a special variable,
+`%interrupts-deferred`, and which the library puts around taking and
+letting go of a lock and around a channel's bookkeeping. Waiting is always
+interruptible, so a thread stuck waiting can still be ended. SBCL has the
+same two regions, under the names `without-interrupts` and
+`with-interrupts`.
+
+Such a region puts off only a process's end. The process can
+still lose its turn inside it, and another process run, so code that must
+not be interleaved with another process's needs a lock, as chapter 91's
+mutexes give it.
 
 Another process is not the only thing that can ask. Since the end of
 phase 6 a process can be given a *step allowance*, a number of its own
 steps after which the machine makes the same request itself. The page uses
 it to give up a form that does not end when a world replays its journal,
 and chapter 117 tells why it is counted in steps and not in seconds.
+
+A host asks too. A form that runs out of the step budget its host gave
+it, and a form the person stops with the page's Stop button, are wound
+down the same way: the main process is told to end, as a thread is, and
+runs alone for up to a million more steps (`WIND_DOWN`) to unwind with its
+cleanups. Only if that is not enough, because a cleanup loops or a loop
+sits inside a region that puts its end off, is its stack dropped. A world
+with no processes has no locks to leave held, and its stack is dropped at
+once. Before #173 a form out of budget simply had its stack dropped, and a
+runaway loop inside a lock left the lock held for the life of the world.
 
 What we could not do the same way is *interrupt* a process: run a function
 inside it and then let it carry on where it was. That is what Ctrl-C into
@@ -231,9 +253,10 @@ run.
 ## What is still missing?
 
 The terminal REPL reads its next line itself, so while it waits, no process
-runs. A world's processes run only while the host is running something, and
-the listener of phase 4, which waits for input as a process like any other,
-will be the first to keep them running. There are no priorities. There was
+runs: a terminal world's processes run only while the host is running
+something. In the browser the listener of chapter 98 waits for input as a
+process like any other, and the world's processes run while it waits.
+There are no priorities. There was
 no sleeping either, since the machine has no clock to wake by; since phase 5
 a process that sleeps asks its host for a timer, which the host answers when
 the time has come (#147, chapter 104). And whether a world
