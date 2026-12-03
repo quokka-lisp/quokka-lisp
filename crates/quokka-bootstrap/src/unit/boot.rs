@@ -1900,6 +1900,22 @@ fn a_compiled_computation_resumes_from_an_image() {
     assert_eq!(n, "500");
 }
 
+/// A world whose computation was given up, with nothing started after it,
+/// saves an image that loads (#225). A host that stops a program after its
+/// third failure in a row leaves the world so; the main process was left
+/// on a function with no instructions, which the verifier `load` runs
+/// refuses, as it refuses any function that does not return.
+#[test]
+fn a_world_with_its_computation_given_up_saves_and_loads() {
+    let mut heap = compiled_world();
+    quokka_vm::vm::recover(&mut heap);
+    let bytes = quokka_vm::image::save(&mut heap);
+    drop(heap);
+    if let Err(e) = quokka_vm::image::load(&bytes, 1 << 22) {
+        panic!("the image does not load: {e}");
+    }
+}
+
 /// A computation abandoned with a special variable bound — here, by running
 /// out of budget in a loop that never ends — must not leave the binding in
 /// place. Starting the next computation undoes it (#40).

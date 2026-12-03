@@ -399,6 +399,11 @@ started again, which left its line without keys, a new prompt under it and
 its thread waiting for ever
 ([#224](https://github.com/quokka-lisp/quokka-lisp/issues/224)).
 
+A world whose program was stopped after failing three times saves an
+image that loads: the computation given up left the main process on a
+function with no instructions, which `load`'s verifier refused
+([#225](https://github.com/quokka-lisp/quokka-lisp/issues/225)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

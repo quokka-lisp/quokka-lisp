@@ -257,6 +257,20 @@ completely for as long as it runs. Checking each access instead would be a
 cost on every single operation forever, to catch something that can only have
 gone wrong once.
 
+Since `load` now also runs the bytecode verifier over every compiled
+function in the image, a heap the machine runs happily can still be one that
+`load` refuses, and `save` must never write one. The review after phase 5
+found such a heap (#225). When a computation fails in a way no handler
+catches, the machine gives it up (`Vm::abandon`) and leaves the main process
+on a placeholder function until the host starts the next one. The
+placeholder had no instructions at all, which the verifier rejects as a
+function that falls off its end. Almost always the host starts something at
+once, so nobody saw it, until a program in the browser failed three times in
+a row and was stopped: nothing started after it, and the page's next
+snapshot was refused when it was loaded back to be checked. The placeholder
+is now a function of two instructions that returns nil, and a test saves and
+loads a world left in that state.
+
 ## Trying it
 
 A world with your own code in it:

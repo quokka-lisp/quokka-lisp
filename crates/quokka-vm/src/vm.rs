@@ -373,9 +373,19 @@ impl<'a, 'h> Vm<'a, 'h> {
     /// [`Vm::start`] does as much when the next one begins — but a heap that
     /// ran out needs the dead computation's stack gone *before* anything
     /// else is tried, since that stack is what holds the heap full (#85).
+    ///
+    /// The registers are left on a function that returns nil, the least a
+    /// computation can be: if nothing begins after it, as when a host stops
+    /// a program that keeps failing, it is what an image of the world
+    /// holds, and `image::load` verifies every function it holds. A
+    /// function with no instructions at all, as this was, falls off its
+    /// end, and the image was refused (#225).
     pub fn abandon(mc: &'a mut Mutation<'h>) {
-        let empty = code::make_function(mc, &[], Value::NIL, Value::NIL, 0, Value::NIL);
-        Vm::start(mc, empty, Value::NIL);
+        let mut bytes = Vec::new();
+        code::encode(&mut bytes, Op::Nil, 0, 0);
+        code::encode(&mut bytes, Op::Ret, 0, 0);
+        let nothing = code::make_function(mc, &bytes, Value::NIL, Value::NIL, 1, Value::NIL);
+        Vm::start(mc, nothing, Value::NIL);
     }
 
     /// Continue a computation already in the registers.

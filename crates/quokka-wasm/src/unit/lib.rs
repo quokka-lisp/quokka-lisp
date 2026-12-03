@@ -745,6 +745,10 @@ fn a_program_that_keeps_failing_is_stopped() {
         q.start("NO-SUCH-FUNCTION-AT-ALL").unwrap_err(),
         "the function NO-SUCH-FUNCTION-AT-ALL is undefined"
     );
+    // The world it leaves saves an image that loads (#225): the page's
+    // checkpoint loads each snapshot back, and refused this one.
+    let mut again = Quokka::new(&q.save()).expect("the stopped world's image loads");
+    assert_eq!(pump(&mut again, "(+ 40 2)", 10_000).0, "42\n");
 }
 
 /// The next event goes to the main process, whose command loop it is for,
