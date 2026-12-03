@@ -82,6 +82,22 @@ time a form took; the machine cannot tell time spent computing from time
 spent waiting, so `get-internal-run-time` is the real time too, which CLHS
 allows.
 
+`encode-universal-time` checks each field as SBCL declares it: a second
+from 0 to 59, a month from 1 to 12, a zone that is a rational from -24 to
+24, and an answer that is a universal time, so nothing before 1900. Month
+13, hour 24 and a float second are `type-error`s. Thirty-first February is
+taken, since SBCL takes it, and comes out as 2 March. A year below 100 is
+the year with those last two digits within fifty years of now, and one
+exactly fifty years ahead counts as fifty years back, so in 2026 a year of
+76 is 1976. The first version checked nothing and counted that year as
+2076; the review after phase 5 measured both against SBCL (#260).
+
+Writing the checks found a trap in `check-type` itself. Its expansion
+wrote the message's "of type (MOD 60)" when the form was expanded, and
+`time.lisp` is compiled while the library is still loading, before the
+printer can print a list. The message is now written when the error
+happens, as SBCL writes it.
+
 ## Documentation strings
 
 `(documentation 'name 'function)` needs the string from the `defun`. We did

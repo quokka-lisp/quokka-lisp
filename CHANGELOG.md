@@ -258,6 +258,13 @@ definition's string can be read and set, and `macro-function` gives the
 same function each time it is asked, and the one it was given
 ([#259](https://github.com/quokka-lisp/quokka-lisp/issues/259)).
 
+`encode-universal-time` and `decode-universal-time` check their arguments
+as SBCL declares them, a `type-error` for month 13, hour 24, a float, a
+zone past 24 or a time before 1900; a two-digit year fifty years ahead is
+fifty years back. `check-type` writes its message when the error happens,
+so a library file compiled before the printer can use it
+([#260](https://github.com/quokka-lisp/quokka-lisp/issues/260)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

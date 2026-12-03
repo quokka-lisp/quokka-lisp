@@ -38,6 +38,47 @@
 (integerp (get-internal-run-time))
 (length (multiple-value-list (get-decoded-time)))
 
+;; Each field is checked as SBCL declares it (#260): a type-error for a
+;; month of 13 or 0, a day of 0, a second of 60 or -1, a minute of 60, an
+;; hour of 24, a float, a year of 100, a zone past 24 or not rational, and
+;; a time before 1900 in Greenwich; 31 February is taken, as in SBCL.
+(handler-case (encode-universal-time 0 0 0 1 13 2000 0) (type-error () :type-error))
+(handler-case (encode-universal-time 0 0 0 1 0 2000 0) (type-error () :type-error))
+(handler-case (encode-universal-time 0 0 0 0 1 2000 0) (type-error () :type-error))
+(handler-case (encode-universal-time 60 0 0 1 1 2000 0) (type-error () :type-error))
+(handler-case (encode-universal-time -1 0 0 1 1 2000 0) (type-error () :type-error))
+(handler-case (encode-universal-time 0 60 0 1 1 2000 0) (type-error () :type-error))
+(handler-case (encode-universal-time 0 0 24 1 1 2000 0) (type-error () :type-error))
+(handler-case (encode-universal-time 1.5 0 0 1 1 2000 0) (type-error () :type-error))
+(handler-case (encode-universal-time 0 0 0 1 1 100 0) (type-error () :type-error))
+(handler-case (encode-universal-time 0 0 0 1 1 2000.0 0) (type-error () :type-error))
+(handler-case (encode-universal-time 0 0 0 1 1 2000 25) (type-error () :type-error))
+(handler-case (encode-universal-time 0 0 0 1 1 2000 0.5) (type-error () :type-error))
+(handler-case (encode-universal-time 0 0 0 1 1 1899 0) (type-error () :type-error))
+(handler-case (encode-universal-time 0 0 0 1 1 2000 1/7) (type-error () :type-error))
+(encode-universal-time 0 0 0 31 2 2000 0)
+(encode-universal-time 0 30 23 31 12 1899 1)
+(encode-universal-time 0 0 0 1 1 2000 24)
+(encode-universal-time 0 0 0 1 1 2000 -24)
+(handler-case (decode-universal-time -1 0) (type-error () :type-error))
+(handler-case (decode-universal-time 3.5 0) (type-error () :type-error))
+(handler-case (decode-universal-time 0 25) (type-error () :type-error))
+(handler-case (decode-universal-time 0 1.5) (type-error () :type-error))
+(handler-case (decode-universal-time 0 1/7) (type-error () :type-error))
+(multiple-value-list (decode-universal-time 0 24))
+(multiple-value-list (decode-universal-time 100000 -24))
+
+;; A two-digit year means the year with those digits within fifty years of
+;; now, and one exactly fifty years ahead is fifty years back.
+(let ((year (nth-value 5 (decode-universal-time (get-universal-time) 0))))
+  (- (nth-value 5 (decode-universal-time
+                   (encode-universal-time 0 0 0 1 6 (mod (+ year 50) 100) 0) 0))
+     year))
+(let ((year (nth-value 5 (decode-universal-time (get-universal-time) 0))))
+  (- (nth-value 5 (decode-universal-time
+                   (encode-universal-time 0 0 0 1 6 (mod (+ year 49) 100) 0) 0))
+     year))
+
 ;; Documentation strings of what a program defines.
 (defun doc-fn (x) "Doubles X." (* 2 x))
 (documentation 'doc-fn 'function)

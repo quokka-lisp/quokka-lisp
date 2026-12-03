@@ -825,9 +825,13 @@
           (unless (typep ,value ',type)
             (restart-case (error 'simple-type-error :datum ,value :expected-type ',type
                                  :format-control "The value of ~S is ~S, which is not ~A."
+                                 ;; Written when the error happens, not when
+                                 ;; the form is expanded: a library file
+                                 ;; that checks a type is compiled before
+                                 ;; the printer can write one (#260).
                                  :format-arguments (list ',place ,value
                                                          ,(or type-string
-                                                              (format nil "of type ~S" type))))
+                                                              `(format nil "of type ~S" ',type))))
               (store-value (,new)
                 :report (lambda (,stream) (format ,stream "Supply a new value for ~S." ',place))
                 :interactive (lambda () (%prompt-for-value ',place))

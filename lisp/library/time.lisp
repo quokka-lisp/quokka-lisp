@@ -57,8 +57,12 @@
 ;;; Monday), daylight-saving-p and zone, of UNIVERSAL-TIME in TIME-ZONE
 ;;; (hours west of Greenwich, a rational), Greenwich if none is given.
 (defun decode-universal-time (universal-time &optional time-zone)
+  ;; Checked as SBCL declares them (#260): before, -1, 3.5 and a zone of 25
+  ;; were decoded into a date.
+  (check-type universal-time unsigned-byte)
+  (check-type time-zone (or null (rational -24 24)))
   (let* ((zone (or time-zone 0))
-         (local (- universal-time %unix-epoch (round (* zone 3600)))))
+         (local (- universal-time %unix-epoch (%zone-seconds zone))))
     (multiple-value-bind (days seconds) (floor local 86400)
       (multiple-value-bind (hour rest) (floor seconds 3600)
         (multiple-value-bind (minute second) (floor rest 60)
@@ -68,21 +72,43 @@
 
 (defun get-decoded-time () (decode-universal-time (get-universal-time)))
 
+;;; ZONE, hours west of Greenwich, in seconds. SBCL's zone is any rational
+;;; from -24 to 24 that comes to a whole number of seconds, and a type-error
+;;; otherwise; Quokka rounded 1/7 of an hour to 514 seconds (#260).
+(defun %zone-seconds (zone)
+  (let ((seconds (* zone 3600)))
+    (if (integerp seconds)
+        seconds
+        (error 'type-error :datum seconds :expected-type 'fixnum))))
+
 ;;; CLHS: the universal time of a decoded time. A year below 100 means the
-;;; year with those last two digits within fifty years of now.
+;;; year with those last two digits within fifty years of now; one exactly
+;;; fifty years ahead is the one fifty years back, as in SBCL (#260). Each
+;;; field is checked as SBCL declares it, and so is the answer, which is a
+;;; universal time only from 1900 on: 31 February is taken, as SBCL takes it.
 (defun encode-universal-time (second minute hour date month year &optional time-zone)
-  (let ((year (if (< year 100)
-                  (let* ((now (nth-value 5 (get-decoded-time)))
-                         (century (* 100 (floor now 100)))
-                         (guess (+ century year)))
-                    (cond ((> (- guess now) 50) (- guess 100))
-                          ((> (- now guess) 50) (+ guess 100))
-                          (t guess)))
-                  year)))
-    (+ (* 86400 (%days-from-civil year month date))
-       (* 3600 hour) (* 60 minute) second
-       %unix-epoch
-       (round (* (or time-zone 0) 3600)))))
+  (check-type second (mod 60))
+  (check-type minute (mod 60))
+  (check-type hour (mod 24))
+  (check-type date (integer 1 31))
+  (check-type month (integer 1 12))
+  (check-type year (or (mod 100) (integer 1899)))
+  (check-type time-zone (or null (rational -24 24)))
+  (let* ((year (if (< year 100)
+                   (let* ((now (nth-value 5 (get-decoded-time)))
+                          (century (* 100 (floor now 100)))
+                          (guess (+ century year)))
+                     (cond ((>= (- guess now) 50) (- guess 100))
+                           ((> (- now guess) 50) (+ guess 100))
+                           (t guess)))
+                   year))
+         (time (+ (* 86400 (%days-from-civil year month date))
+                  (* 3600 hour) (* 60 minute) second
+                  %unix-epoch
+                  (* (or time-zone 0) 3600))))
+    (if (typep time 'unsigned-byte)
+        time
+        (error 'type-error :datum time :expected-type 'unsigned-byte))))
 
 ;;; CLHS: evaluate FORM and say how long it took on `*trace-output*`, in
 ;;; SBCL's words. Only the real time: the machine cannot tell computing from
