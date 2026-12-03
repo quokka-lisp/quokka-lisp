@@ -62,7 +62,11 @@
                                  :auto))))
 
 ;;; Show THEME from now on: the page is told, and draws everything in it.
+;;; Its colours are checked first, as `define-ink` checks one: the page
+;;; makes a style sheet of them, and a colour that was any string could
+;;; write any rule into it (#237).
 (defun use-theme (theme)
+  (%check-theme theme)
   (%in-command-loop
    (lambda ()
      (setq *theme* theme)
@@ -102,6 +106,17 @@
                 (subseq text 1 (- count 1))
                 text)
             "KEYWORD")))
+
+;;; THEME, if it is a theme whose every ink is a keyword and one or two
+;;; colours.
+(defun %check-theme (theme)
+  (unless (theme-p theme)
+    (error 'type-error :datum theme :expected-type 'theme))
+  (dolist (ink (theme-inks theme) theme)
+    (unless (and (consp ink) (keywordp (car ink)) (consp (cdr ink)))
+      (error 'type-error :datum ink :expected-type '(cons keyword (cons string list))))
+    (%check-colour (second ink))
+    (when (cddr ink) (%check-colour (third ink)))))
 
 ;;; A colour is `"#rrggbb"`.
 (defun %check-colour (colour)

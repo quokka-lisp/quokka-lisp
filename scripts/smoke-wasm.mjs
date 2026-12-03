@@ -99,6 +99,23 @@ for (const [got, wanted] of checks) {
 }
 console.log(`the page's delimiter scanner agrees with the reader on ${samples.length} texts`);
 
+// A theme's colours become CSS only in the page, so the page takes a colour
+// only as `#rrggbb`, and a name from the world goes into a class only
+// through `className` (#237). A world could otherwise write any rule into
+// the page's style sheet, from a `#form` link too.
+const { className } = await import("../crates/quokka-wasm/www/renderer.js");
+{
+  const themed = new Model();
+  themed.applyText('((:theme (:name "x" :inks ((:ink "red; } body { background: url(https://example.invalid/leak) } :root { --z: 0" "#000000") (:teal "#105c55" "#a2d9c5") (:dim "#123456" "blue")) :roles ())))');
+  const inks = [...themed.theme.inks.keys()];
+  const named = [className("coral start q-editor"), className("Sky.Blue"), className("teal-25")];
+  if (!same(inks, ["teal"]) || !same(named, ["coral_start_q-editor", "sky_blue", "teal-25"])) {
+    console.error(`a theme's colours or names reach the page unchecked: inks ${inks}, names ${named}`);
+    process.exit(1);
+  }
+}
+console.log("the page takes a colour only as #rrggbb, and a name in a class only through className");
+
 const env = new Quokka(new Uint8Array(readFileSync(new URL("world.qi", www))));
 const model = new Model();
 const settle = () => {

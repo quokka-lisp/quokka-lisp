@@ -427,7 +427,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3351 :REPLACED 2377)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3352 :REPLACED 2378)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -4127,5 +4127,42 @@ fn a_long_text_is_read_whole_and_its_tokens_found() {
         out,
         "=> LONG-TEXT\n=> READS-BACK-P\n=> T\n=> T\n=> (T T T NIL)\n=> T\n=> T\n\
          => *TEXT*\n=> TOKEN-AT\n=> T\n=> NIL\n=> NIL\n=> T\n=> NIL\n=> T\n"
+    );
+}
+
+/// A theme's colours become a style sheet in the page, so `use-theme`
+/// checks every one as `define-ink` does (#237): a colour that is not
+/// `#rrggbb` is a `type-error`, and the theme in use stays.
+#[test]
+fn use_theme_checks_its_colours() {
+    let out = run_compiled(
+        r##"(defvar *before* quokka-ui::*theme*)
+           (handler-case
+               (quokka-ui:use-theme
+                (quokka-ui::make-theme
+                 :name "x" :roles nil
+                 :inks '((:ink "red; } body { background: url(https://example.invalid/leak) }" "#000000"))))
+             (type-error (e) (type-error-datum e)))
+           (handler-case
+               (quokka-ui:use-theme
+                (quokka-ui::make-theme :name "x" :roles nil :inks '((:ink "#000000" "#00000g"))))
+             (type-error (e) (type-error-datum e)))
+           (handler-case (quokka-ui:use-theme (quokka-ui::make-theme :name "x" :roles nil :inks '(:ink)))
+             (type-error (e) (type-error-datum e)))
+           (eq quokka-ui::*theme* *before*)
+           (quokka-ui::theme-name
+            (quokka-ui:use-theme
+             (quokka-ui::make-theme :name "ok" :roles nil :inks '((:ink "#000000") (:dim "#123456" "#ABCDEF")))))
+           (eq (quokka-ui:use-theme *before*) *before*)"##,
+    );
+    assert_eq!(
+        out,
+        "=> *BEFORE*\n\
+         => \"red; } body { background: url(https://example.invalid/leak) }\"\n\
+         => \"#00000g\"\n\
+         => :INK\n\
+         => T\n\
+         => \"ok\"\n\
+         => T\n"
     );
 }

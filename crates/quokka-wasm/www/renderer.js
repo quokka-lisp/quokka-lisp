@@ -27,6 +27,16 @@ import { prepare, marks, nameAround } from "./delimiters.js";
 // The display protocol this page knows (`%display-protocol` in the world).
 const PROTOCOL = 2;
 
+// A name from the world as part of a class name: an ink's, a family's, a
+// role's. Lower case, and anything but a letter, a digit, `-` or `_`
+// becomes `_`, so a name can never add a class of its own, or a selector,
+// and an ink's class and its rule in the theme always agree (#237).
+export const className = (name) => String(name).toLowerCase().replace(/[^a-z0-9_-]/g, "_");
+
+// A colour as the world sends one, `#rrggbb` (`%check-colour`). The page
+// takes nothing else, since it puts colours into CSS (#237).
+const COLOUR = /^#[0-9a-fA-F]{6}$/;
+
 export class Model {
   constructor(observer = null) {
     this.nodes = new Map();
@@ -205,11 +215,13 @@ export class Model {
     }
   }
 
+  // An ink whose colours are not `#rrggbb` is left out: the world checks
+  // them, and the page does not trust that it did.
   addInks(inks) {
     for (const ink of Array.isArray(inks) ? inks : []) {
-      if (Array.isArray(ink) && ink[0] instanceof Sym && typeof ink[1] === "string") {
-        this.theme.inks.set(ink[0].name, { light: ink[1], dark: typeof ink[2] === "string" ? ink[2] : ink[1] });
-      }
+      if (!(Array.isArray(ink) && ink[0] instanceof Sym && COLOUR.test(ink[1]))) continue;
+      const dark = ink[2] === undefined ? ink[1] : ink[2];
+      if (COLOUR.test(dark)) this.theme.inks.set(ink[0].name, { light: ink[1], dark });
     }
   }
 
@@ -704,10 +716,15 @@ export class View {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  // The theme as style rules: a variable for each ink, light and dark, and
-  // the classes the records name (`q-ink-coral`, `q-fill-coral`,
-  // `q-role-note`). The world sent colours and looks as data; only here do
-  // they become CSS (docs/display.md, decision 3).
+  // The theme as a variable for each ink, set on the page's root element
+  // to its light or dark colour, and style rules for the classes the
+  // records name (`q-ink-coral`, `q-fill-coral`, `q-role-note`). The world
+  // sent colours and looks as data; only here do they become CSS
+  // (docs/display.md, decision 3). The variables are set with
+  // `setProperty`, which takes a value and nothing else, and the rules hold
+  // only names made by `className`, so nothing the world sends is ever
+  // written into the sheet as CSS (#237). Until then the colours were
+  // written into it as text, and a theme could add any rule to the page.
   applyTheme() {
     if (typeof document === "undefined") return;
     let sheet = document.getElementById("q-theme");
@@ -716,14 +733,21 @@ export class View {
       sheet.id = "q-theme";
       document.head.append(sheet);
     }
-    const name = (ink) => ink.toLowerCase().replace(/[^a-z0-9_-]/g, "_");
-    const light = [];
-    const dark = [];
+    // `:auto` follows what the person's system prefers, as it changes.
+    if (!this.prefersDark && typeof window !== "undefined" && window.matchMedia) {
+      this.prefersDark = window.matchMedia("(prefers-color-scheme: dark)");
+      this.prefersDark.addEventListener("change", () => this.applyTheme());
+    }
+    const scheme = this.model.theme.scheme;
+    const dark = scheme === "dark" || (scheme !== "light" && !!this.prefersDark?.matches);
+    const root = document.documentElement;
+    root.style.colorScheme = scheme === "dark" || scheme === "light" ? scheme : "";
+    const variables = new Set();
     const rules = [];
     for (const [ink, colours] of this.model.theme.inks) {
-      const n = name(ink);
-      light.push(`--q-${n}: ${colours.light};`);
-      dark.push(`--q-${n}: ${colours.dark};`);
+      const n = className(ink);
+      variables.add(`--q-${n}`);
+      root.style.setProperty(`--q-${n}`, dark ? colours.dark : colours.light);
       rules.push(`.q-ink-${n} { color: var(--q-${n}); }`,
                  `.q-fill-${n} { fill: var(--q-${n}); }`,
                  `.q-stroke-${n} { stroke: var(--q-${n}); fill: none; stroke-width: 1; }`,
@@ -732,7 +756,7 @@ export class View {
     const sizes = { small: "12px", large: "17px", huge: "24px" };
     for (const [role, look] of this.model.theme.roles) {
       const css = [];
-      if (look.ink instanceof Sym) css.push(`color: var(--q-${name(look.ink.name)})`);
+      if (look.ink instanceof Sym) css.push(`color: var(--q-${className(look.ink.name)})`);
       if (look.size instanceof Sym && sizes[look.size.name]) css.push(`font-size: ${sizes[look.size.name]}`);
       if (look.face instanceof Sym) {
         if (look.face.name.includes("italic")) css.push("font-style: italic");
@@ -743,16 +767,14 @@ export class View {
       if (decoration === "bar") {
         css.push("display: block", "border-left: 2px solid var(--q-rule)", "padding-left: 8px");
       }
-      rules.push(`.q-role-${name(role)} { ${css.join("; ")} }`);
+      rules.push(`.q-role-${className(role)} { ${css.join("; ")} }`);
     }
-    const scheme = this.model.theme.scheme;
-    const colours = scheme === "dark"
-      ? `:root { color-scheme: dark; ${dark.join(" ")} }\n`
-      : scheme === "light"
-        ? `:root { color-scheme: light; ${light.join(" ")} }\n`
-        : `:root { ${light.join(" ")} }\n`
-          + `@media (prefers-color-scheme: dark) { :root { ${dark.join(" ")} } }\n`;
-    sheet.textContent = colours + rules.join("\n");
+    // An ink the theme no longer has goes back to the page's own colour.
+    for (const old of this.themeVariables ?? []) {
+      if (!variables.has(old)) root.style.removeProperty(old);
+    }
+    this.themeVariables = variables;
+    sheet.textContent = rules.join("\n");
   }
 
   // Where a node's children go: into its own element.
@@ -774,7 +796,7 @@ export class View {
     if (!node) return document.createElement("div");
     if (node.kind === "split") {
       const div = document.createElement("div");
-      div.className = `q-split q-${node.direction}`;
+      div.className = `q-split q-${className(node.direction)}`;
       for (const part of node.parts) {
         const child = this.element(part.node);
         // A weight of 0 is as high as the contents, as the command line is.
@@ -1210,7 +1232,7 @@ export class View {
       set("preserveAspectRatio", scale === "stretch" ? "none" : "xMidYMid meet");
       set("width", scale ? null : p.width);
       set("height", scale ? null : p.height);
-      e.setAttribute("class", `q-drawing q-drawing-${scale ?? "fixed"}`);
+      e.setAttribute("class", `q-drawing q-drawing-${scale ? className(scale) : "fixed"}`);
       if (scale === "fit") e.style.aspectRatio = `${p.width} / ${p.height}`;
       return;
     }
@@ -1253,22 +1275,22 @@ export class View {
       return this.shapeStyle(node);
     }
     if (element instanceof SVGElement) {
-      element.setAttribute("class", `q-${node.kind}`);
+      element.setAttribute("class", `q-${className(node.kind)}`);
       return;
     }
-    const classes = [`q-${node.kind}`];
+    const classes = [`q-${className(node.kind)}`];
     const style = node.props.style;
     if (Array.isArray(style)) {
       const [family, face, size] = style;
-      if (family instanceof Sym) classes.push(`q-family-${family.name}`);
-      if (face instanceof Sym) classes.push(`q-face-${face.name}`);
-      if (size instanceof Sym) classes.push(`q-size-${size.name}`);
+      if (family instanceof Sym) classes.push(`q-family-${className(family.name)}`);
+      if (face instanceof Sym) classes.push(`q-face-${className(face.name)}`);
+      if (size instanceof Sym) classes.push(`q-size-${className(size.name)}`);
     }
-    if (node.props.ink instanceof Sym) classes.push(`q-ink-${node.props.ink.name}`);
-    if (node.props.layout instanceof Sym) classes.push(`q-layout-${node.props.layout.name}`);
+    if (node.props.ink instanceof Sym) classes.push(`q-ink-${className(node.props.ink.name)}`);
+    if (node.props.layout instanceof Sym) classes.push(`q-layout-${className(node.props.layout.name)}`);
     // A property the theme has a role for is drawn in that role's look.
     for (const role of this.model.theme.roles.keys()) {
-      if (node.props[role]) classes.push(`q-role-${role.toLowerCase()}`);
+      if (node.props[role]) classes.push(`q-role-${className(role)}`);
     }
     if (node.kind === "editor") element.readOnly = !!node.props.readonly;
     // A field's hint while it is empty, its one line, and whether what it
@@ -1395,8 +1417,8 @@ export class View {
   shapeStyle(node) {
     const element = node.dom;
     const p = node.props;
-    const ink = p.ink instanceof Sym ? p.ink.name : "ink";
-    const classes = [`q-${node.kind}`];
+    const ink = className(p.ink instanceof Sym ? p.ink.name : "ink");
+    const classes = [`q-${className(node.kind)}`];
     if (node.kind === "shape") {
       const type = p.type?.name;
       const line = type === "line" || type === "polyline";
@@ -1405,9 +1427,9 @@ export class View {
       const style = p.style;
       if (Array.isArray(style)) {
         const [family, face, size] = style;
-        if (family instanceof Sym) classes.push(`q-family-${family.name}`);
-        if (face instanceof Sym) classes.push(`q-face-${face.name}`);
-        if (size instanceof Sym) classes.push(`q-size-${size.name}`);
+        if (family instanceof Sym) classes.push(`q-family-${className(family.name)}`);
+        if (face instanceof Sym) classes.push(`q-face-${className(face.name)}`);
+        if (size instanceof Sym) classes.push(`q-size-${className(size.name)}`);
       }
     }
     element.setAttribute("class", classes.join(" "));

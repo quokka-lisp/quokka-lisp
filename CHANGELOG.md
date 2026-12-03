@@ -336,6 +336,12 @@ call, and the event reader copies the runs between escapes. Tab finds the
 token at the caret from a table of the ASCII characters and stops there
 ([#236](https://github.com/quokka-lisp/quokka-lisp/issues/236)).
 
+`use-theme` checks a theme's colours, and the page takes a colour only as
+`#rrggbb`, sets it with `setProperty`, and builds every class from a world
+name through one function: a theme could write any rule into the page's
+style sheet, also from a `#form` link
+([#237](https://github.com/quokka-lisp/quokka-lisp/issues/237)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

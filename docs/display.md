@@ -126,6 +126,14 @@ data, `(:theme (:name n :inks ((ink light dark)...) :roles ((role .
 plist)...)))`, before every `:reset`, and new inks as `(:theme-inks ((ink
 light dark)...))`; the page writes them as CSS variables and classes, and a
 record property the theme has a role for is drawn in that role's look.
+A colour is `#rrggbb` on both sides (#237): `use-theme` and `define-ink`
+check it with `%check-colour`, and the page drops an ink whose colours are
+anything else. The page sets each variable with `style.setProperty` on its
+root element, to the light or the dark colour as the scheme and the
+person's system say, and its rules hold only names passed through
+`className`, which leaves letters, digits, `-` and `_`. Until #237 the
+colours were written into the style sheet as text, and an ink whose colour
+was `red; } body { ... }` added a rule of its own, also from a `#form` link.
 `define-ink` adds an ink, and `shade` makes one at a fraction of another's
 strength, mixed with the page's colour (`:teal-25`), so a program can name a
 colour of its own. Until #150 the inks were a closed set in the page's CSS.
