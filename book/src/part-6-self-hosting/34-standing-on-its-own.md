@@ -11,7 +11,9 @@
 > **Status: this is a plan.** Like chapter 24, it is written before the work,
 > and kept as written so that what actually happens can contradict it. The
 > decisions marked as made were made while planning; the ones marked open are
-> open, and each has an issue. #39 tracks the phase.
+> open, and each has an issue. #39 tracks the phase. The plan was built in
+> chapters 35 to 71, steps A to AJ; where it went differently from what is
+> written here, the chapter says so beside the plan.
 >
 > *Decided since, and recorded where the chapters that build them will say
 > more:* packages (#41) are Lisp objects in the library, adopted after the
@@ -209,40 +211,42 @@ compiler's source compiles to different code, and the fixpoint fails for a
 reason that has nothing to do with correctness. The rebuild has to compile the
 compiler in the environment its source was written for.
 
-*Later: the order held, step for step, and the trap was real. Tier-1 `setf`
-arrived as step H (chapter 43) and keeps the prelude's expansion for every
-place the prelude already knows, for exactly this reason. The phase did not
-stop at N: once the ansi-test harness could measure tier 1 against the
-standard, the gaps it listed became steps O to AB, which are the rest of this
-part.*
+The order held, step for step, and the trap was real. Tier-1 `setf` arrived
+as step H (chapter 43) and keeps the prelude's expansion for every place the
+prelude already knows, for exactly this reason. What the plan did not foresee
+was the length of the phase: it did not stop at N. Once the ansi-test harness
+could measure tier 1 against the standard, the gaps it listed became steps O
+to AJ, chapters 50 to 71, and phase 2 ended at AJ (chapter 71).
 
-## What is still open
+## The questions the plan left open
 
-Each of these has an issue, or will when its step begins.
+When this plan was written, six questions were open, each with an issue or
+one to come when its step began. All six were settled as the steps reached
+them, and this list gives each question as it was asked and where it was
+answered.
 
 - Packages (#41): which packages, how much of CL's package system, and how the
-  bootstrap, which reads everything with the Rust reader, copes.
+  bootstrap, which reads everything with the Rust reader, copes. Chapter 36
+  answers it, as the note at the top of this chapter says: the useful core of
+  the package system, in Lisp, adopted after the build.
 - Streams (#42): the design puts them in tier 2, but `read`, the printer,
   `format` and `load` all reach for them. Minimal string and console streams in
-  tier 1 is the leading option.
+  tier 1 was the leading option, and it is what we built (chapters 38 and 39).
 - What the fixpoint compares: every compiled function, structurally, or the
   whole image byte for byte. The second is stronger and also depends on things
   that are not the compiler's business, such as the order objects were
-  allocated in.
+  allocated in. The fixpoint compares both: every named function across three
+  generations, and C2 against C3 as whole worlds. The worry about allocation
+  order did not apply, because saving collects (chapter 42).
 - Where a rebuilding image finds its source: on files, through host requests,
-  or carried inside the image.
-- The ansi-test suite: its licence must be checked before anything is vendored
-  (rule 8), and its groups mapped onto tier 1.
+  or carried inside the image. It asks its host for the files, through the
+  request protocol of chapter 31 (chapter 41).
+- The ansi-test suite: its licence had to be checked before anything was
+  vendored (rule 8), and its groups mapped onto tier 1. The licence is MIT,
+  and tier 1 was first fourteen of its groups (chapter 49), fifteen once
+  arrays came (chapter 55).
 - Bignums and floats (#16, #17): decisions written long ago that this phase
-  finally has to make.
-
-*Later: all six were settled as the steps reached them. Streams are minimal
-string streams and a console (chapters 38 and 39). A rebuilding image asks its
-host for its source (chapter 41). The fixpoint compares every named function
-across three generations, and C2 against C3 as whole worlds; the worry about
-allocation order did not apply, because saving collects (chapter 42).
-ansi-test's licence is MIT, and the suite runs as fourteen groups and later
-fifteen (chapter 49). Bignums are chapter 47 and double floats chapter 48.*
+  finally had to make. Bignums are chapter 47 and double floats chapter 48.
 
 ---
 

@@ -207,8 +207,11 @@ the library's messages mentioned `~R`, and became `~~R`.
 The rebuild, in which a world compiles itself again (chapter 41), was
 already within a few per cent of its step budget, sixty times an ordinary
 form's, and this step took it over; it finished with a larger budget in
-the same time, so it was slowness and not a loop, and the budget is now a
-hundred times a form's.
+the same time, so it was slowness and not a loop, and we raised the budget
+to a hundred times a form's. The library went on growing, and twice more a
+step took the rebuild over its budget; since 1 Dec 2026 it is 200 times a
+form's, in `quokka rebuild` and in the tests alike, and chapter 41 tells
+how it got there.
 
 The Rust is three primitives. `%handler-marks` walks the mark chain, as the
 machine already did to see whether any `handler-case` was open;

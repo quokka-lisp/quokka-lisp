@@ -209,7 +209,8 @@ been built:
   since 25 November 2026 (chapter 12 tells why), so a test tells a
   `package-error` from any other error.
 - Everything on demand, listed above. Chapter 54 added it, all but full
-  package locks, which Quokka still does not have.
+  package locks, which are not built; the one small lock Quokka has is
+  told above.
 
 ---
 

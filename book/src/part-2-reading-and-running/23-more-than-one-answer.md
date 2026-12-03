@@ -227,7 +227,8 @@ interpreter was not the thing that needed them.
 them for the compiler instead: `progv` over a new instruction,
 `load-time-value` as a macro that calls `eval` while expanding, and
 `symbol-macrolet` as a kind of scope the compiler steps over without
-counting. The seventeen test files still run on every leg, interpreted and
+counting. The seventeen test files, the ones listed in `differential_cases!`
+in `tests/differential.rs`, run on every leg, interpreted and
 compiled, natively and under wasmtime, and on SBCL; the files
 added since run compiled only, since the interpreter stays tier 0, and are
 listed apart, in `tier1_cases!` in `tests/differential.rs`.

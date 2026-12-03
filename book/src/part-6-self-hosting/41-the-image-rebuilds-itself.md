@@ -8,7 +8,9 @@
 > result. What it unlocks is the phase's gate, step F: comparing what each
 > generation of the compiler produces.
 
-*Status: done, issue #48. The comparison of generations is step F.*
+*Status: done, issue #48. The comparison of generations is step F (chapter
+42). Later steps widened what the rebuild checks and made it longer; this
+chapter tells the first rebuild and says what changed.*
 
 ## Cold and warm
 
@@ -31,8 +33,9 @@ cargo run -p quokka -- rebuild c1.qi c2.qi
 
 The second command loads `c1.qi`, calls `(quokka::%rebuild-world)`, and saves
 what the world has become. Rust's part is loading the image, passing one form
-to the loop from chapter 40, and saving the image again. Reading 163 KB of
-source, compiling about 370 forms and installing them is Lisp.
+to the loop from chapter 40, and saving the image again. Reading the source,
+compiling every form and installing it is Lisp; the first rebuild read 163 KB
+of source and compiled about 370 forms.
 
 The cold build stays. Something has to make the first world, and it cannot be a
 world. What changes is that it now happens *once*. After that, the system can
@@ -53,9 +56,13 @@ Or it could ask the host for the files by name, with the `%read-source` request
 `load` already uses.
 
 We chose the host. The native REPL answers with the files on disk, which is
-what makes *edit and rebuild* work, and a test, or later the browser, answers
-from the copies the binary already embeds for the cold build. The image pays
-nothing.
+what makes *edit and rebuild* work, and a test answers from the copies the
+binary already embeds for the cold build. The image pays nothing. We
+expected the browser to answer from embedded copies too, and it does not: its
+host answers a source request with "not found", so a world in the browser
+cannot rebuild itself (the last section says more). Chapter 118 later put the
+text of the system's definitions into every world after all, so that a person
+can read it, but the rebuild reads its files from the host.
 
 ### How the new code replaces the old
 
@@ -76,14 +83,18 @@ shape for the rebuild:
 ```lisp
 ;; Pass 1: compile the prelude and the compiler, installing nothing.
 (let ((compiled nil))
-  (%for-each-form (cons %prelude-file %compiler-files)
-                  (lambda (form)
-                    (setq defined (%note-definition form defined))
-                    (setq compiled (cons (compile-form form) compiled))))
+  (setq sources
+        (%for-each-form (cons %prelude-file %compiler-files)
+                        (lambda (form)
+                          (setq defined (%note-definition form defined))
+                          (setq compiled (cons (compile-form form) compiled)))))
   ;; Pass 2: install them, in file order.
   (%run-in-order (reverse compiled))
-  ...)
+  (setq forms (length compiled)))
 ```
+
+(`sources` keeps each file's text and where each form lies in it, which
+chapter 118 added so that the system's definitions keep their text.)
 
 The library comes afterwards, form by form, compiled by the compiler just
 installed. It defines macros (`defvar`, `with-output-to-string`) that its own
@@ -113,16 +124,23 @@ leaving them alone is exactly right.
 
 And it ends with a proof. The cold build's is a scan of the heap for anything
 still interpreted (chapter 32). The rebuild's is a comparison: before starting,
-it records what every symbol in `COMMON-LISP` and `QUOKKA` holds, and
-afterwards every name the source defines with `defun` or `defmacro` must hold
-something different. A name still holding its old function was not rebuilt, and
-the rebuild fails, naming it. Each rebuild reported `(:FORMS 373 :REPLACED
-316)` when this was written; the library grows, and chapter 43 made it 421 and
-348.
+it records what every symbol of the system's packages holds, and afterwards
+every name the source defines with `defun` or `defmacro` must hold something
+different. A name still holding its old function was not rebuilt, and the
+rebuild fails, naming it. As first written it recorded only the symbols of
+`COMMON-LISP` and `QUOKKA`, which were all the packages there were. When the
+system grew packages of its own, `QUOKKA-MOP`, `QUOKKA-UI` and the rest, a
+name whose home was one of them was never recorded, and the check compared a
+missing entry with its function and always passed (#186). So
+`%current-definitions` in `rebuild.lisp` lists every system package, and a
+new one has to join that list.
 
-*Later: it reports `(:FORMS 1229 :REPLACED 983)` today, and the number is
-asserted in the test, so every library form added since has had to change it on
-purpose.*
+The rebuild answers with a report of how many forms it compiled and how many
+names it replaced. The first rebuild reported `(:FORMS 373 :REPLACED 316)`,
+and chapter 43 made it 421 and 348. The number is asserted by `rebuild` in
+`differential.rs`, which makes every rebuilt world the tests use, so every
+library form added since has had to change it on purpose. On 4 Dec 2026 it
+was `(:FORMS 3390 :REPLACED 2408)`.
 
 ## What the first rebuild found
 
@@ -160,6 +178,8 @@ wrote. Their names come from a counter that only ever goes up, and C2 was
 compiled later than C1, so its gensyms have higher numbers. The compiled *code*
 can be identical while the *names* differ. #39 already listed this: the
 fixpoint must compare functions with gensyms matched by position, not by name.
+Chapter 42 tells how the fixpoint met it, and why, since step Y (chapter
+60), every rebuild numbers its gensyms from 0.
 
 ## What it cost
 
@@ -168,24 +188,47 @@ The step took 41 lines of Rust, for the `--rebuild-image` flag (today
 fix in the VM, and about 130 lines of Lisp in `rebuild.lisp`. A rebuilt world
 passed all 22 differential files, then rebuilt itself again. A rebuild took
 about eighteen seconds natively. A compiled compiler on a bytecode VM is
-not fast, and nothing has asked it to be yet.
+not fast, and nothing has asked it to be yet. The library has grown many
+times over since; on 4 Dec 2026 a rebuild of 3,390 forms took about thirty
+seconds on an Apple M2 Pro, and a rebuilt world passes every differential
+file, 76 of them that day (`a_rebuilt_world_passes_every_differential_file`).
 
-## What is not here
+## The rebuild's budget
 
-- The comparison. C1 = C2 = C3 is step F.
+A rebuild runs as one form, and every form runs with a step budget, so that
+one that never finishes is stopped. A rebuild compiles the whole system, so
+it is given many times an ordinary form's budget, and as the library grew it
+ran out of that more than once. Twenty times a form's ran out at floats
+(chapter 48), and forty times, about 200 million steps, at step AB (chapter
+63). Each time the rebuild finished in its normal time when given more, so
+it was not looping, and we raised the budget: to sixty times, then a hundred
+when signalling moved into Lisp (chapter 80), then 150 in phase 5. On 1 Dec
+2026 a step of phase 5 took a rebuild past 150 times a form's, just over 750
+million steps, and the budget became 200 times a form's. `quokka rebuild`
+and the tests give it the same budget (`EVAL_BUDGET * 200` in
+`crates/quokka/src/world.rs`, and `BUDGET * 200` in `differential.rs`).
+The number guards against a rebuild that never ends; it is not a
+performance target, so it sits well above what a rebuild needs.
+
+## What was not here
+
+When this chapter was written, it listed four things it left out. The
+comparison has been built; the other three are not.
+
+- The comparison. C1 = C2 = C3 was step F, and chapter 42 built it.
 - A browser host to answer the rebuild's file requests from the embedded
-  copies. Tests do it today.
-- Rebuilding from an edited library in the browser, which would need the image
-  host after all.
-- Removing the cold build. It stays, and #29 asks whether it can at least stop
-  needing the interpreter.
-
-*Later: a rebuild still takes about eighteen seconds, with forty-five
-differential files to pass afterwards rather than twenty-two, and the browser
-host is still the one piece outstanding. The one thing that changed is the
-budget: a rebuild runs for about 201 million steps now, so the limit it is
-given is sixty times a single form's, and a rebuild that stops for want of
-budget but finishes in normal time with more of it is not a loop (chapter 63).*
+  copies. Tests do it. The browser host answers a source request with "not
+  found" (`crates/quokka-wasm/src/lib.rs`), so a world in the browser cannot
+  rebuild itself.
+- Rebuilding from an edited library in the browser, which would need the
+  image host after all. A world has had an image host for files since
+  chapter 128, and keeps the text of the system's definitions since chapter
+  118, but the rebuild reads its files from the host and not from either.
+- Removing the cold build. It stays, and #29 asked whether it could at least
+  stop needing the interpreter. It cannot, since something has to run the
+  compiler before there is a compiled one; what #29 did was move the
+  interpreter into the cold build's own crate, `quokka-bootstrap`, where the
+  machine cannot reach it (chapter 25).
 
 ---
 

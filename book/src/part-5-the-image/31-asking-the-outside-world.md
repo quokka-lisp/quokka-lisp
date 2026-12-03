@@ -143,7 +143,7 @@ which is closer still to a completion queue. The shape is the same.
 ## How it is built
 
 The code in this section is as it was first written, for the one request
-there was. The same places now handle ten kinds of request, from console
+there was. On 4 Dec 2026 the same places handle ten kinds of request, from console
 output to the journals of chapter 117: nine primitives leave a request, and
 `%process-park` with a deadline leaves a tenth kind, a timer. Each place has
 grown to match. The machine's check in `vm.rs` is a chain over the nine

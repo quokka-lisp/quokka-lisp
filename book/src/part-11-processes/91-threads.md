@@ -8,7 +8,8 @@
 > compiler's own working state when two processes compile at once.
 
 *Status: done, issue #34. Phase 3, step E, sub-step 2. The design is
-`docs/processes.md`.*
+`docs/processes.md`. Chapter 104 changed how a thread waits, and gave
+waiting its timeouts; this chapter tells both ways of waiting.*
 
 ## SBCL's names
 
@@ -34,16 +35,16 @@ waits for it to end and returns its values. The rest are as SBCL has them:
 `join-thread-problem`. The second value came late, in phase 6 (#265),
 when the review after phase 5 compared the two systems' answers.
 
-Waiting, in `join-thread` and everywhere else, is a loop that checks whether
-what it waits for has happened and yields if not. With a round-robin
-scheduler that costs the waiting thread a few steps each time round, which
-is cheap while there are few threads, and needs no machinery for putting a
-process to sleep and waking it.
-
-*Later:* it cost 150 to 650 steps a turn, charged to whatever form was
-running, and a world with a waiting thread in it was never idle. Since
-phase 5 a waiting thread parks in the scheduler until it is woken
-(chapter 104), and the `grab-mutex` below waits that way.
+A waiting thread, in `join-thread` and everywhere else, parks: it leaves
+the scheduler's turns until whatever it waits for wakes it, and then checks
+again (chapter 104). When this chapter was written, waiting was a loop that
+checked whether what it waited for had happened and yielded if not. We
+expected that to cost the waiting thread a few steps each time round, which
+would be cheap while there were few threads, and it needed no machinery for
+putting a process to sleep and waking it. It cost more than we expected.
+The review after phase 4 measured 150 to 650 steps a turn, charged to
+whatever form was running, and a world with a waiting thread in it was
+never idle. So in phase 5 chapter 104 replaced the loop with parking.
 
 ## A thread's base
 
@@ -54,18 +55,24 @@ before calling the program's function:
 (defun %thread-run (thread function arguments)
   (%set-process-data (%current-process) thread)
   (let ((%code nil) (%constants nil) (%constant-count nil) (%constant-table nil)
-        (%pending-name nil) (%toplevel-form nil) (%references nil))
+        (%pending-name nil) (%toplevel-form nil) (%references nil)
+        ;; Its own console buffer (#34): a line it reads is its own.
+        (%console-input (make-string-input-stream "")))
     (declare (special %code %constants %constant-count %constant-table
                       %pending-name %toplevel-form %references))
-    (let ((unhandled nil))
-      (restart-case
-          (handler-bind ((error (lambda (condition) (setq unhandled condition))))
-            (setf (thread-values thread) (multiple-value-list (apply function arguments))))
-        (abort ()
-          :report "Terminate this thread."
+    (unwind-protect
+         (let ((*standard-input* %console-input)
+               (unhandled nil))
+           (restart-case
+               (handler-bind ((error (lambda (condition) (setq unhandled condition))))
+                 (setf (thread-values thread) (multiple-value-list (apply function arguments))))
+             (abort ()
+               :report "Terminate this thread."
 ```
 
-The `abort` restart is the thread's way out of an error. With the debugger
+The console buffer and the `unwind-protect`, which lets the console go if
+the thread ends holding it, are told in *Whose console is it?* below. The
+`abort` restart is the thread's way out of an error. With the debugger
 off, an error nobody handles invokes the innermost `abort` restart, which
 here is the thread's: the thread ends, and a line on the console says which
 thread and why, so that an error in the background is not lost. With the
@@ -120,19 +127,24 @@ interrupted. In Quokka a primitive is one step of the machine, and no
 switch falls inside a step, so any primitive is atomic. We added the one a
 lock needs, `%compare-and-swap-svref`, which sets an element of a vector
 only if it still holds what the caller expects, and says what it held.
-Taking a mutex is swapping its owner from `nil` to oneself, and trying again
-after a yield if someone else got there first:
+Taking a mutex is swapping its owner from `nil` to oneself, and, if someone
+else got there first, waiting until the mutex is let go and trying again:
 
 ```lisp
 (defun grab-mutex (mutex &key (waitp t) timeout)
-  (declare (ignore timeout))
   (let ((me (current-thread)))
     (when (eq (mutex-owner mutex) me)
       (error "~S is already held by this thread." mutex))
-    (do () ((null (%compare-and-swap-svref (mutex-cell mutex) 0 nil me)) t)
-      (unless waitp (return nil))
-      (thread-yield))))
+    (if waitp
+        (%wait-until (lambda () (null (%compare-and-swap-svref (mutex-cell mutex) 0 nil me)))
+                     :on mutex :timeout timeout)
+        (null (%compare-and-swap-svref (mutex-cell mutex) 0 nil me)))))
 ```
+
+`%wait-until` parks the thread on the mutex, and `release-mutex` wakes it
+(chapter 104). As this chapter first wrote it, `grab-mutex` ignored its
+timeout and went round a `do` loop, calling `thread-yield` after every
+failed swap.
 
 Taking the mutex and letting it go are each done where the thread cannot
 be ended (chapter 90), and the body where it can. A thread ended in the
@@ -189,9 +201,13 @@ the three compilations) and a thread stopped in the debugger.
 
 ## What is still missing?
 
-The system's own shared tables (the definitions, the generic functions'
-caches, the compiler's tables of macros and constants) are not locked. Two
-threads defining things at the same moment could race, and will need the
-same answer as any shared data. There are no timeouts, since there is no
-clock. And Ctrl-C, which should stop the main thread in the debugger, needs
-chapter 90's missing interrupt.
+When this chapter was written, none of the system's own shared tables (the
+definitions, the generic functions' caches, the compiler's tables of macros
+and constants) was locked. Two of them have been since: a generic function's
+cache is emptied and filled only under `%dispatch-lock` (chapter 74), and a
+new symbol is made under `%intern-lock` (chapter 102). The rest are not, so
+two threads defining things at the same moment could race, and will need the
+same answer as any shared data. There were no timeouts, since the machine has
+no clock; chapter 104 gave waiting its timeouts by asking the host for the
+time. And Ctrl-C, which should stop the main thread in the debugger, needs
+chapter 90's missing interrupt, which is not built.

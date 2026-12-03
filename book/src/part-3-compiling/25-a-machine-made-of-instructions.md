@@ -14,8 +14,8 @@
 > explains, and `crates/quokka-vm/src/vm.rs` runs it. The specification's
 > count of opcodes was wrong more than once while it was being implemented,
 > and the count went from thirty-four through thirty-six, thirty-seven,
-> thirty-eight and thirty-nine to the forty there are now; a test pins that
-> number, and another pins the depth the verifier computes for `fact`, the
+> thirty-eight and thirty-nine to forty, the number `there_are_forty_opcodes`
+> pins; another test pins the depth the verifier computes for `fact`, the
 > function this chapter prints.
 
 ## Start from what already works
@@ -377,7 +377,7 @@ numbered tables in the system, and they are unrelated.
 | | what it is | how many | where |
 | --- | --- | --- | --- |
 | `Op` | the instructions the VM executes | 40 | `code.rs` |
-| the primitive table | Rust functions Lisp can call | 187 | `primitives.rs` |
+| the primitive table | Rust functions Lisp can call | 187 on 4 Dec 2026 | `primitives.rs` |
 
 Nothing in the first table is callable from Lisp. Nothing in the second is
 executable by the VM. They are different layers, numbered separately.

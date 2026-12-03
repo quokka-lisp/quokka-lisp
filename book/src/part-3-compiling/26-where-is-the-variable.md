@@ -8,10 +8,11 @@
 > actually comes from.
 >
 > *Status: built*, like chapter 25, with the exception named at the end: flat
-> closures and stack-allocated locals are still the faster design, still need
-> escape analysis, and are still deferred. Chapter 86 made a call's frame
-> larger, and chapters 101, 114 and 120 measured the speed this chapter
-> could only expect; both are told here.
+> closures and stack-allocated locals are the faster design, need escape
+> analysis, and are deferred. Chapter 86 made a call's frame larger,
+> chapters 101, 114 and 120 measured the speed this chapter could only
+> expect, and chapters 35 and 105 changed what binding a global variable
+> does; all three are told here.
 
 ## The question every instruction has to answer
 
@@ -136,9 +137,10 @@ quokka> (check 15)
 T                              ; CHECK noticed, without being recompiled
 ```
 
-(Quokka spells this `setq` because `defvar` and `defparameter` are tier 1 and
-not here yet. A global is a symbol's value cell, which is all those macros
-set up anyway.)
+(We spelled this `setq` because `defvar` and `defparameter` are tier 1 and did
+not exist when this chapter was written. A global is a symbol's value cell,
+and we expected those macros to set up nothing more; the end of this section
+says what they turned out to do.)
 
 It is the same reasoning as chapter 25's on `GFREF` and `PRIM`. A lexical variable's
 binding is created and destroyed by code the compiler can see in full, so its
@@ -148,14 +150,19 @@ variables are fast because they are private, which is most of the practical
 argument for lexical scope, arrived at from the implementer's side rather than
 the programmer's.
 
-*Later: `defvar` and `defparameter` arrived in phase 2, and they turned out to
-be more than sugar over a value cell. A variable they proclaim is **special**,
-so binding it with `let` no longer makes a lexical scope at all: it saves the
-old value and writes the new one into the symbol, and an unwind record puts it
-back.
+`defvar` and `defparameter` arrived in phase 2, and they turned out to be more
+than sugar over a value cell. A variable they proclaim is **special**, so
+binding it with `let` makes no lexical scope at all: the compiler emits
+`DBIND`, the instruction this chapter's table does not list, which keeps the
+old value in a record on the stack and installs the new one, and `UNMARK` or
+the unwinder puts the old one back however the `let` is left.
 [Variables that follow the call](../part-6-self-hosting/35-variables-that-follow-the-call.md)
-is that work, and it added the instruction this chapter's table does not
-list.*
+is that work. There the new value was written into the symbol itself.
+Since [A value cell for each process](../part-13-presentations/105-a-value-cell-for-each-process.md)
+it is written into a cell of the running process's own, so that two processes
+can bind one variable to two values, and `GREF` reads that cell first and the
+symbol's value cell only when the process has not bound the variable
+(`binding::value` in `crates/quokka-vm/src/binding.rs`).
 
 ## Two namespaces, and a trap in the counting
 

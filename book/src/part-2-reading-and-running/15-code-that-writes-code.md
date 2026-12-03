@@ -298,9 +298,13 @@ the result in the obarray afterwards. The counter is a plain `u64` rather than
 a `Value`, so the collector never has to think about it. The name is only for
 printing; the identity is the object.
 
-*Later: the library redefines `gensym` in Lisp, in `packages.lisp`, so that it
-honours the prefix argument the standard gives it. The Rust one stays, because
-the compiler needs gensyms before any library exists.*
+This Rust `gensym` is the one the prelude and the compiler call during the cold
+build, because they need gensyms before any library exists. The library then
+defines `gensym` again in Lisp, in `packages.lisp`, so that it honours the
+prefix argument the standard gives it, `(gensym "TMP")`, and counts with
+`*gensym-counter*`, the variable the standard names. Every call after that,
+the compiler's own included, goes to the Lisp one, because a compiled call
+reads the function cell when it runs.
 
 ### Hygiene, and why Quokka does not have it
 
@@ -451,25 +455,40 @@ before any library exists.
 
 ## What is still missing
 
-Status, as of this chapter:
+When this chapter was written, it listed three things missing:
 
-- Nested backquote is wrong. `` `(a `(b ,,c)) `` expands the inner
-  backquote first, which is not what the standard says. Real nested
-  quasiquotation needs the depth-aware algorithm in [CLtL2][cltl] §2.4.6, and
-  nothing in Quokka's own Lisp sources needs it yet.
-- There is no `macrolet`, so a macro cannot be local to a form.
-- Lambda lists are still simple. `&optional` with default values,
-  `&key`, and destructuring (`(defmacro m ((a b) c) ...)`) are all absent.
-  `&optional` binds `nil`, and that is the whole of it.
+- Nested backquote, which we believed was wrong. `` `(a `(b ,,c)) `` expands
+  the inner backquote first, and we took that to be against the standard,
+  which describes the expansion from the outside in ([CLtL2][cltl] §2.4.6).
+- `macrolet`, so a macro could not be local to a form.
+- Most of the lambda list. `&optional` with default values, `&key`, and
+  destructuring (`(defmacro m ((a b) c) ...)`) were all absent; `&optional`
+  bound `nil`, and that was the whole of it.
 
-*Later: two of those three were closed inside tier 0. `macrolet` arrived with
-`flet` and `labels`, which differ from it in two bits, and
-[Lambda lists](18-lambda-lists.md) builds the full parameter syntax, defaults,
-`&key`, destructuring and all. Multiple values arrived too, in
-[More than one answer](23-more-than-one-answer.md), and `macroexpand` has
-looped on its second value since. Nested backquote is still
-wrong, in both readers: the Lisp one counts backquote depth only to catch a
-comma outside every backquote, exactly as the Rust one does.*
+Two of the three were closed inside tier 0. `macrolet` was added to the
+interpreter beside `flet` and `labels`, which differ from it in two bits
+(`eval_flet` in `crates/quokka-bootstrap/src/eval.rs`), and
+[What a parameter list can say](18-lambda-lists.md) builds the full parameter
+syntax, defaults, `&key`, destructuring and all.
+
+The first was not what we thought. Expanding the inner backquote first gives
+the right answer, because the inner expansion leaves the outer level's commas
+in the code it builds, where the outer expansion then finds them. In a built
+world, `` (let ((c 'x)) `(a `(b ,,c))) `` gives
+`(A (CONS (QUOTE B) (CONS X (QUOTE NIL))))` where SBCL gives
+`` (A `(B ,X)) ``. The two print differently, because SBCL keeps the inner
+backquote as an object of its own, but CLHS 2.4.6 lets an implementation
+build any code that makes the same list, and evaluated they agree. On 4 Dec
+2026 we checked `,,x`, `,',x`, `,@,x`, `,,@x`, `,@,@x`, three levels of
+backquote and a `defmacro` that writes a `defmacro`, in the reader in Lisp,
+against SBCL: every one gave SBCL's value.
+
+What is missing is an error. A comma must be inside as many backquotes
+as there are commas around it, and both readers count backquotes only to
+catch a comma outside every one. So `` `(a ,,x) ``, one backquote and two
+commas, is a `reader-error` in SBCL, and Quokka reads it, leaves a comma's
+marker in the code, and fails only when the code runs, with an undefined
+function named after the marker.
 
 ## What this unlocks
 
@@ -480,14 +499,13 @@ them needs the evaluator to change. They are macros, they will be written in
 Lisp, and they are the beginning of a core library that lives above the
 primitive table.
 
-`defun` is currently a special operator, which is slightly embarrassing, since
-it is a macro in every real Common Lisp, expanding roughly into `(setf
-(symbol-function 'name) (lambda ...))`. Moving it up is now possible, and is
-the first test of whether the line in rule 1 is in the right place.
-
-*Later: it moved. `defun` is a macro in `lisp/prelude.lisp` now, and
+When this chapter was written `defun` was a special operator, which was
+slightly embarrassing, since it is a macro in every real Common Lisp, expanding
+roughly into `(setf (symbol-function 'name) (lambda ...))`. Macros made moving
+it up possible, and that was the first test of whether the line in rule 1 is
+in the right place. It moved: `defun` is a macro in `lisp/prelude.lisp`, and
 [The prelude](16-the-prelude.md) is the chapter where it and the rest of the
-core library go up across the line.*
+core library go up across the line.
 
 ---
 

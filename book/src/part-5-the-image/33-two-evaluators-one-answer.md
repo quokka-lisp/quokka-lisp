@@ -157,7 +157,7 @@ re-packaged mid-bootstrap.
 
 Phase 2 grew. Its gate held, in chapter 42, and we chose to extend the phase
 to all of tier 1 rather than stop there, so Part VI runs from packages to
-arrays. The instruction set is at forty opcodes now
+arrays. The instruction set has forty opcodes
 (`there_are_forty_opcodes` pins the number), and the seventeen files have
 been joined by many more, which is the measure of how much of Common Lisp
 arrived after this page. The seventeen still run all four ways. A file

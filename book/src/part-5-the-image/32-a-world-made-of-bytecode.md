@@ -209,8 +209,8 @@ that had each been checked on their own.
 
 The compiled image was also *smaller*: 96 KB, against 107 KB for the
 interpreted one. Bytecode is more compact than the list structure it
-replaced. (A world today is nearly six megabytes, because it holds the
-whole library; chapter 30 has the figure.)
+replaced. (A world that holds the whole library is several megabytes;
+chapter 30 gives the size with the date it was measured.)
 
 ## What this chapter did not check
 

@@ -9,8 +9,10 @@
 > standing test that every later change to the compiler, the prelude or the
 > library has to pass, for the rest of the project.
 
-*Status: done, issue #50. The gate passes, and stays as a test. Phase 2 goes
-on: its scope is all of tier 1.*
+*Status: done, issue #50. The gate passes, and stays as a test. Phase 2 went
+on to all of tier 1, chapters 43 to 71, and the last section says what the
+gate did to it. Since step Y (chapter 60) every rebuild numbers its gensyms
+from 0.*
 
 ## Two questions, three generations
 
@@ -40,9 +42,11 @@ generations by design.
 
 The first is **gensym names**. A macro that needs a temporary variable makes
 one with `gensym`, which names it `G` followed by a counter: `G16464`. The
-counter only goes up, and C2 is compiled later than C1, so the same variable is
-`G16464` in one generation and `G18048` in the next. The name is not something
-the compiler decided. The variable's *role* is.
+counter only goes up, and when this check was built C2 was compiled later
+than C1, so the same variable was `G16464` in one generation and `G18048` in
+the next. The name is not something the compiler decided. The variable's
+*role* is. (Every rebuild has started the counter at 0 since step Y, as the
+last section tells, but the comparisons still let gensym names differ.)
 
 The second is **the header**. An image records how many times its world has
 been saved (the sequence number), the gensym counter, and a checksum over
@@ -145,29 +149,33 @@ expands differently from the prelude's. When it does, the fix might be in the
 change, or the change might be right and the comparison need to learn something
 new. Either way the difference has to be understood, not waved through.
 
-## What is not here
+## What was not here
 
-- The rest of phase 2. The phase's scope is all of tier 1. Still to come:
-  `setf` expanders, the last three special operators, sequences, `format`,
-  bignums and floats, and the ansi-test harness.
+When this chapter was written, it listed three things the gate left out. The
+first and the last have been done since; C1 and C2 are still compared
+function by function.
+
+- The rest of phase 2. The phase's scope is all of tier 1, and what was to
+  come was `setf` expanders, the last three special operators, sequences,
+  `format`, bignums and floats, and the ansi-test harness. All of it was
+  built, and the rest of this part of the book is the account of it. The gate
+  held throughout, and it shaped three later steps without failing in them:
+  tier-1 `setf` keeps the prelude's expansion for every place the prelude
+  knows (chapter 43), the compiler macro table has to be empty while the
+  compiler compiles itself (chapter 53), and the global symbol-macro table
+  has to be empty for the same reason (chapter 56).
 - C1 against C2 as whole worlds. C2 carries what running the rebuild left
   behind, the REPL's input line and two symbols its file requests made, and C1
   never ran a rebuild. The two are compared function by function.
 - Literally identical files. Resetting the gensym counter at the start of a
-  rebuild would make C2 and C3 differ only in sequence and checksum. That is
-  cosmetic over what is checked, and it would need the counter reachable from
-  Lisp (CL's `*gensym-counter*`).
-
-*Later: everything in the first bullet was built, and this part of the book is
-the account of it. The gate held throughout, and it shaped three later steps
-rather than failing in them: tier-1 `setf` keeps the prelude's expansion for
-every place the prelude knows (chapter 43), the compiler macro table has to be
-empty while the compiler compiles itself (chapter 53), and the global
-symbol-macro table has to be empty for the same reason (chapter 56). The counter did become
-reachable from Lisp, when `gensym` itself moved there (chapter 60), and
-`%rebuild-world` now binds `*gensym-counter*` to 0 — not for the cosmetic
-reason given here, but because a Lisp `gensym` honours its prefix, so `G999`
-and `G1000` are different lengths and two worlds would differ in size.*
+  rebuild would make C2 and C3 differ only in sequence and checksum. We called
+  that cosmetic, over what is checked, and it needed the counter reachable
+  from Lisp (CL's `*gensym-counter*`). The counter became reachable when
+  `gensym` itself moved into Lisp (chapter 60), and `%rebuild-world` binds
+  `*gensym-counter*` to 0, but not for the cosmetic reason. A Lisp `gensym`
+  honours its prefix, so `G999` and `G1000` are different lengths, and two
+  worlds whose counters had crossed a power of ten at different places would
+  differ in size.
 
 ---
 

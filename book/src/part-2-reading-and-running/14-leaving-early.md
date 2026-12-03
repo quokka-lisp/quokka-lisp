@@ -57,8 +57,8 @@ pub enum Register {
 
 That is the entire addition: seven operators, one new mode, one new register.
 
-The interpreter has one register more today, `Values`, which multiple values
-added for the same reason ([More than one answer](23-more-than-one-answer.md)).
+The interpreter has one register more than that, `Values`, which multiple
+values added for the same reason ([More than one answer](23-more-than-one-answer.md)).
 The `Register` enum in `heap.rs` has eleven variants: the other five belong to
 the bytecode machine (chapter 25), its requests to the host (chapter 31) and
 its processes (chapters 90 and 105).

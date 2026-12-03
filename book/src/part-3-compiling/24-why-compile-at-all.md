@@ -579,7 +579,8 @@ Each was to be decided when it was reached, and the reasoning written into
 that makes this book possible to write at all. Both are decided now.
 
 An image guarantees nothing across versions. It carries the number of its
-format, 14 today, and `load` refuses one with any other number, because a
+format (`FORMAT_VERSION` in `image.rs`, 14 on 4 Dec 2026), and `load`
+refuses one with any other number, because a
 reader built for one layout of the heap would misread another. There is no
 reader for an older format, and there will not be one: a world is to move
 to a new format through its source, writing out its definitions and data

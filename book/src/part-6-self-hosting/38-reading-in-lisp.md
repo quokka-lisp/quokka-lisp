@@ -11,8 +11,10 @@
 > the Lisp reader starts reading programs, and through that the fixpoint.
 
 *Status: done, issue #45. Since step D (chapter 40) a built image reads
-everything with it; the library is still read by the Rust reader during the
-build, until step E.*
+everything with it. The cold build reads the library with the Rust reader,
+since nothing else can run before the library is loaded; the warm rebuild
+(step E, chapter 41) reads the whole system with this one. Chapters 48 to 70
+filled in what it first left out, and the last section says where.*
 
 ## Why write a reader twice
 
@@ -157,16 +159,23 @@ now holds Quokka to SBCL's answers.
 adopts every system symbol into a package. That works because a compiled call
 to `intern` looks the function up when it runs, not when it is compiled.
 
-## Numbers it will not read
+## Numbers it would not read
 
-Quokka has no ratios or floats until steps L and M. The Rust reader reads `1.5`
-as a *symbol* named `1.5`, which works today and would quietly mean something
-else once floats exist. The Lisp reader refuses instead. It recognises the
-syntax of a ratio (`1/2`) or a float (`1.5`, `.5`, `1e5`, `2d0`) from CLHS
-2.3.1 and signals an error. Tokens that only *look* numeric, such as `1+`, `e5`
-and `1.2.3`, are not numbers by the standard's rules and still read as symbols.
-SBCL reads floats, so no SBCL baseline can check a refusal, and a Quokka test
-does it instead (`the_lisp_reader_refuses_ratios_and_floats`).
+When this reader was written, Quokka had no ratios or floats; they were to
+come with steps L and M. The Rust reader read `1.5` as a *symbol* named `1.5`,
+which worked then and would quietly have meant something else once floats
+existed. So the Lisp reader refused instead. It recognised the syntax of a
+ratio (`1/2`) or a float (`1.5`, `.5`, `1e5`, `2d0`) from CLHS 2.3.1 and
+signalled an error. Tokens that only *look* numeric, such as `1+`, `e5` and
+`1.2.3`, are not numbers by the standard's rules and read as symbols. SBCL
+reads floats, so no SBCL baseline could check a refusal, and a Quokka test,
+`the_lisp_reader_refuses_ratios_and_floats`, did it instead.
+
+The refusals went as the numbers came. Floats read since chapter 48 and
+ratios since chapter 70, which reads `2/4` as 1/2. The test went with them:
+it is `the_lisp_reader_reads_ratios_and_floats` (`differential.rs`), which
+checks that each syntax reads as a number and that the look-alikes above
+still read as symbols.
 
 ## Backquote, and the oracle that is not SBCL
 
@@ -200,8 +209,8 @@ stays as a standing test, the first piece of the fixpoint to exist.
 
 ## What the tests found
 
-The SBCL differential file, `reader.lisp`, has eighty-eight forms. On the first
-run it found three things.
+The SBCL differential file, `reader.lisp`, had eighty-eight forms when this
+step went in. On the first run it found three things.
 
 The first was an argument-order bug: `a\bc` read as `AcB`. The escape case was
 written as
@@ -254,39 +263,52 @@ Lisp reader has to be the same, or code read by the Lisp reader would have
 literals a program could modify. The primitive makes a constant copy, and the
 string reader macro calls it.
 
-**Lisp: about 620 lines**, half of them comments, in `lisp/library/reader.lisp`.
+The Lisp went into `lisp/library/reader.lisp`, about half of it comments.
 **The image** grew from 254 KB to 306 KB. That is the reader's code, its
 readtable and its symbols.
 
-## What is not here
+## What was not here
 
-- The system does not read with it yet. The REPL, the image and the test
-  harness still read source with the Rust reader, and switching them is step D.
+When this chapter was written, it listed what the reader left out. Most of
+it has been built since, and each item below says where; two pieces of `#`
+and one keyword are not built.
+
+- The system did not read with it yet. The REPL, the image and the test
+  harness read source with the Rust reader, and switching them was step D,
+  which chapter 40 made.
 - Readtable case other than `:upcase`, `*read-base*`, `*read-suppress*`, and
-  `set-syntax-from-char`. Whitespace and the two escapes are fixed rather than
-  in the table.
+  `set-syntax-from-char`; whitespace and the two escapes were fixed rather
+  than in the table. `*read-suppress*` came with chapter 50 and `*read-base*`
+  with chapter 52. Chapter 58 brought the readtable case,
+  `set-syntax-from-char`, and a syntax table, reached through one function,
+  that holds the type of every character a program has changed.
 - Most of `#`: `#.`, `#+`/`#-`, `#b`/`#o`/`#x`, `#c`, `#p`, `#*`, `#n=`.
-- Ratios and floats, refused until steps L and M.
+  `#.`, `#+` and `#-` came with chapter 50, `#b`, `#o`, `#x` and `#r` with
+  bignums (chapter 47), `#*` with bit vectors (chapter 55), and `#n=` with
+  labels (chapter 60). `#S` came in chapter 58, and has meant a structure
+  since there were structures (chapter 61). `#c` and `#p` are not built,
+  because Quokka has no complex numbers and no pathnames: reading either is a
+  `reader-error`.
+- Ratios and floats, refused until steps L and M. Floats read since chapter
+  48 and ratios since chapter 70, as the section on numbers above tells.
 - `read-from-string`'s `:preserve-whitespace` and `with-input-from-string`'s
-  `:index`.
-- Condition types. Errors are signalled as simple errors, not as `reader-error`
-  or `end-of-file`. The differential format compared only that an error
-  happened when this chapter was written, so no test noticed; it has compared
-  the condition type since 25 November 2026 (chapter 12).
-- Nested backquote, which neither reader handles correctly, for the reason
-  chapter 15 gives. The Lisp reader copies the Rust reader's behaviour here on
-  purpose, for the fixpoint.
-
-*Later: the list emptied, mostly in two steps. `#.`, `#+` and `#-` and
-`*read-suppress*` came with chapter 50, `*read-base*` with chapter 52, and
-chapter 58 brought the readtable case, a syntax table reached through one
-function, `read-preserving-whitespace`, and the `reader-error` and
-`end-of-file` conditions. `#b`, `#o`, `#x` and `#r` read radixes now, `#*` came
-with bit vectors (chapter 55), `#S` in chapter 58, meaning a structure once
-there were structures (chapter 61), and `#n=` with labels (chapter 60). Floats read since chapter 48; ratios are still refused,
-and `#c` and `#p` wait for complex numbers and pathnames, which Quokka does not
-have. Nested backquote is still wrong, in both readers, together. The file is
-1,145 lines now rather than 620.*
+  `:index`. Chapter 58 brought `read-preserving-whitespace` and
+  `:preserve-whitespace`. `:index` is not built: `with-input-from-string`
+  takes `:start` and `:end`, and refuses `:index` as an unknown keyword.
+- Condition types. Errors were signalled as simple errors, not as
+  `reader-error` or `end-of-file`. The differential format compared only that
+  an error happened when this chapter was written, so no test noticed; it has
+  compared the condition type since 25 November 2026 (chapter 12), and
+  chapter 58 gave the reader both conditions.
+- Nested backquote, which we believed neither reader handled correctly. The
+  Lisp reader copies the Rust reader's behaviour here on purpose, for the
+  fixpoint. The belief was wrong: expanding the inner backquote first gives
+  the right answer, and chapter 15 tells how we found that and what each
+  nested form gives against SBCL. What both readers do lack is an error for a
+  comma nested deeper than its backquotes. `` `(a ,,x) ``, one backquote and
+  two commas, is a `reader-error` in SBCL; both Quokka readers accept it,
+  leave a comma's marker in the code, and fail only when the code runs, with
+  an undefined function named after the marker.
 
 ---
 

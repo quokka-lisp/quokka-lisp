@@ -60,11 +60,14 @@ whose first element is the symbol `POINT`, so a vector someone else built that
 way would pass, where SBCL would say no. The test file does not ask, and the
 prelude says why.
 
-*Later: a structure is a heap object of its own now, with a layout the
-printer and `typep` can read, so it prints as `#S(POINT :X 1 :Y 2)` and the
-predicate is exact.
+That is what a structure is in the interpreter of tier 0, which never learns
+the library. In a built world it is not. The library writes the whole
+of `defstruct` again, and there a structure is a heap object of its own, with
+a layout the printer and `typep` can read, so `(make-point :x 1 :y 2)` prints
+as `#S(POINT :X 1 :Y 2)` and `(point-p (vector 'point 1 2))` is `NIL`.
 [Structures of their own](../part-6-self-hosting/61-structures.md) is that
-work, and it was waiting on a good deal less than a class system in the end.*
+work. We had expected it to wait for a class system, as the section above
+says, and it was waiting on a good deal less than that in the end.
 
 ## The accessor problem, which `setf` could not solve
 
@@ -90,8 +93,11 @@ and one more clause in the expander:
 (t (let ((setter (gethash head %setf-setters)))
      (if setter
          (cons setter (append args (list value)))
-         (%setf-unknown-place place))))
+         nil)))
 ```
+
+A place that is not in the table gives `nil`, and the caller, `%setf-place`,
+then reports it with `%setf-unknown-place`.
 
 `defstruct` then registers `point-x → %set-point-x` as part of its expansion,
 and `setf` can write a place that did not exist when `setf` was written. This
@@ -113,17 +119,21 @@ That looks like over-engineering until you want `incf`:
 `incf` must read the place and then write it, and `(next-index)` must be
 evaluated exactly once. A reader-to-writer table cannot express that, since it
 would expand into something that called `next-index` twice, which is a bug
-that only appears when a subform has an effect. So Quokka has no `incf`,
-`decf`, `push` or `pop`, and will not until the real expander exists.
+that only appears when a subform has an effect. So tier 0 has no `incf`,
+`decf`, `push` or `pop`, and the interpreter answers `(incf x)` with an
+undefined function.
 
 The table is the part of `define-setf-expander` that `defstruct` needs, rather
 than a worse version of the whole thing.
 
-*Later: the real expander is [Places](../part-6-self-hosting/43-places.md),
-the first tier-1 feature, and `incf`, `decf`, `push`, `pop`, `rotatef` and the
-rest came with it. The table here survived: a place the prelude knows still
-goes through it, so that the compiler expands the same way before and after
-the library loads, which is what the fixpoint needs.*
+The real expander is [Places](../part-6-self-hosting/43-places.md), the first
+tier-1 feature, and `incf`, `decf`, `push`, `pop`, `rotatef` and the rest came
+with it, in `lisp/library/setf.lisp`. The table here survived. The library's
+`setf` asks the prelude's `%setf-known-place` first, and so through it this
+table, so that a place the prelude knows expands the same way before and after
+the library loads, which is what the fixpoint needs: the compiler compiling
+itself into exactly the same code, generation after generation
+([The fixpoint](../part-6-self-hosting/42-the-fixpoint.md)).
 
 ## Making a name out of two names
 
@@ -147,10 +157,17 @@ function cell. A reader, an obarray and a macro system are between them enough
 to invent new names at compile time, and that is most of what a code generator
 does.
 
-*Later: once packages existed, where those invented names go stopped being
-obvious. The library redefines `%symbol-concat` to intern into `*package*`,
-so a `defstruct` written in one package does not quietly put its accessors in
-another.*
+Once packages existed, where those invented names go stopped being obvious.
+The prelude's `%symbol-concat` interns by name alone, which was all there was
+before packages, and such a symbol ends up in `COMMON-LISP-USER` whatever the
+current package is. So the library defines it again, in `packages.lisp`, to
+intern into `*package*`, as CLHS says, and a `defstruct` written in one
+package does not quietly put its accessors in another:
+
+```lisp
+(defun %symbol-concat (a b)
+  (values (intern (%string-append (symbol-name a) (symbol-name b)) *package*)))
+```
 
 ## Three apologies withdrawn
 
@@ -173,26 +190,27 @@ happen, and the notes are what made it possible here.
 
 ## Tier 0 is finished
 
-All but three operators. `macrolet`, `multiple-value-call` and
-`multiple-value-prog1` remain, and the last two need a second value register,
-which is a small change to the machine rather than a new idea.
+When this chapter was written, tier 0 was finished but for three operators.
+`macrolet`, `multiple-value-call` and `multiple-value-prog1` remained, and the
+last two needed a second value register, which is a small change to the
+machine rather than a new idea.
 
-What exists is enough to interpret a compiler: twenty-two of the twenty-five
-special operators that matter, macros with full lambda lists, vectors,
-strings, hash tables, structures, `setf` and a condition system, in a prelude
-where most of it is written in Lisp rather than Rust.
+The three arrived inside Part II. Multiple values, and with them the two
+operators that need them, are [the next chapter but
+one](23-more-than-one-answer.md); `macrolet` was added to the interpreter
+beside `flet` and `labels`, which it differs from in two bits. The last three
+of all twenty-five, `progv`, `load-time-value` and `symbol-macrolet`, were
+left out of tier 0 on purpose and arrived in phase 2, compiled only, as
+[The last three](../part-6-self-hosting/44-the-last-three.md).
+
+What tier 0 has is enough to interpret a compiler: twenty-two of the
+twenty-five special operators, macros with full lambda lists, vectors,
+strings, hash tables, structures, `setf` and a condition system, in a prelude where most of
+it is written in Lisp rather than Rust.
 
 Which means the next thing is phase 1, and the gate is the sentence this book
 opened with: the interpreter runs the compiler, the compiler produces an
 image, and the image contains a compiler that no longer needs the interpreter.
-
-*Later: the three arrived inside Part II. Multiple values, and with them the
-two operators that need them, are [the next chapter but
-one](23-more-than-one-answer.md); `macrolet` came with `flet` and `labels`,
-which it differs from in two bits. The last three of all twenty-five,
-`progv`, `load-time-value` and `symbol-macrolet`, were excluded from tier 0
-on purpose and arrived in phase 2 as
-[The last three](../part-6-self-hosting/44-the-last-three.md).*
 
 ---
 

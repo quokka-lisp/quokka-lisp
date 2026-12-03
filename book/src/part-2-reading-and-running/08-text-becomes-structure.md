@@ -167,10 +167,10 @@ one slot and forbids it.
 
 ## The `nil` problem, arriving on schedule
 
-Chapter 1 left a question open. `nil` is implemented as an immediate, a fixed
+Chapter 1 left a question open. `nil` was implemented as an immediate, a fixed
 bit pattern, but Common Lisp says `nil` *is a symbol*, with a name, a package
-and a settable property list. Here is where that bites, in the reader, exactly
-as predicted:
+and a settable property list. When this chapter was written, that bit in the
+reader, exactly as predicted. This is how `intern` began:
 
 ```rust
 pub fn intern(&mut self, name: &str) -> Value<'h> {
@@ -183,38 +183,49 @@ pub fn intern(&mut self, name: &str) -> Value<'h> {
     // ...
 ```
 
-Two special cases, in the one function that should not need them. And a
-consequence that is wrong by the standard: `is_symbol(nil)` answers no, so
-`(symbolp nil)` would be false where SBCL says true.
+Those were two special cases, in the one function that should not need them.
+And they had a consequence that is wrong by the standard: `is_symbol(nil)`
+answered no, so `(symbolp nil)` would have been false where SBCL says true.
 
-It is written down rather than hidden, the code says so where someone will read
-it, and the decision stays open. The argument for changing it has got slightly
-stronger each time the subject has come up, and it will be settled when there is
-an evaluator to measure the cost against. Three special cases would be a
-different matter from two.
+We wrote that down rather than hiding it, the code said so where someone would
+read it, and we left the decision open until there was an evaluator to measure
+the cost against. It was settled three chapters later, and the argument for
+changing it won. [The trouble with nil](11-the-trouble-with-nil.md) tells how.
+`nil` and `t` are ordinary symbols, living in the part of the heap the
+collector never moves and interned at bootstrap like any others, so `intern`
+has no special case at all:
 
-*Later: it was settled, and the argument won.
-[The trouble with nil](11-the-trouble-with-nil.md) is how. `nil` and `t` are
-ordinary symbols now, living in the part of the heap the collector never moves
-and interned at bootstrap like any others, so both special cases are gone from
-`intern` and `(symbolp nil)` is true.*
+```rust
+/// `nil` and `t` need no special case: they are ordinary symbols living in
+/// the static area, interned at bootstrap like any other.
+pub fn intern(&mut self, name: &str) -> Value<'h> {
+    self.intern_in(name, home::CURRENT)
+}
+```
+
+and `(symbolp nil)` is true.
 
 ## Strings, wastefully
 
-A string is a heap object whose slots are characters, one Unicode scalar per
-64-bit word. That wastes most of every word, a byte's worth of information in
-eight bytes. It is deliberate, and the reasoning is the same as the obarray's:
-indexing a character is O(1), the code is five lines, and nothing outside
-depends on the layout. Packing four characters per word, or storing UTF-8 and
-dealing with variable-width indexing, is a real optimisation available at any
-point and nobody has measured a need for it.
-
-*Later: the need was measured in phase 2, and constant strings now pack eight
-characters to a word. Chapter 37 tells that story, including why UTF-8 lost.*
+A string the reader made was first a heap object whose slots are characters,
+one Unicode scalar per 64-bit word. That wastes most of every word, a byte's
+worth of information in eight bytes. It was deliberate, and the reasoning was
+the same as the obarray's: indexing a character is O(1), the code is five
+lines, and nothing outside depends on the layout. Packing several characters
+per word, or storing UTF-8 and dealing with variable-width indexing, was a real
+optimisation available at any point, and nobody had measured a need for it.
 
 Being deliberately wasteful is a defensible position when the waste is contained
 and the alternative costs clarity. The trick is writing down *that* it is
 deliberate, so the next reader knows it is a decision rather than an oversight.
+Because we did, and because only two functions in `heap.rs` (`string_length`
+and `string_char`) knew the layout, the change was easy to make when the need
+was measured in phase 2. A string you can write to is still one character a
+word. A constant string, which is every symbol name and literal the reader
+makes, is packed: eight characters to a word when all of them are Latin-1, and
+two bytes a character, four to a word, when all are below U+10000.
+[Eight characters to a word](../part-6-self-hosting/37-eight-characters-to-a-word.md)
+tells that story, including why UTF-8 lost.
 
 ## A new root, and the test that proves it
 

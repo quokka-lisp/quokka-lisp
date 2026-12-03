@@ -74,11 +74,17 @@ closures, all sitting in the heap where they were left. Booting from an image
 skips this module entirely.
 
 That is the same shape as the bootstrap itself: do the slow thing once, keep
-the answer, never do it again. The prelude loader is a stand-in for an image,
-and when images exist it stops being called. It costs about 2,500 heap words
-today, roughly 20 KB, and a few milliseconds. Small enough to ignore, and worth
-measuring anyway, since a number nobody writes down is a number that doubles
-without anyone noticing:
+the answer, never do it again. The prelude loader is a stand-in for an image.
+That held: since phase 1 a world starts from its image and never runs this
+loader. What still calls it is the interpreter's own world: the cold build,
+which makes the first image, the bootstrap REPL, and the interpreted leg of
+the differential tests.
+
+When this chapter was written the prelude cost about 2,500 heap words, roughly
+20 KB, and a few milliseconds. That was small enough to ignore, and we measured
+it anyway, since a number nobody writes down is a number that doubles without
+anyone noticing. The test began with a limit of 4,000 words. It is in
+`crates/quokka-bootstrap/src/unit/boot.rs`:
 
 ```rust
 #[test]
@@ -86,16 +92,30 @@ fn booting_costs_a_known_amount_of_heap() {
     let mut heap = Heap::new();
     install(&mut heap).expect("the prelude boots");
     heap.collect();
+    // A moving target, deliberately. 2,476 words when the prelude was
+    // only `defun` and the conditionals; 4,246 once it also had the
+    // sequence functions, hash tables and `macroexpand`; 7,905 after
+    // `setf`, `defstruct`, conditions and multiple values; 8,192 once
+    // `make-string` and `copy-seq` arrived with issue #26. About 64 KB.
+    // ...
+    //
+    // The point is not the number but that raising it is a deliberate
+    // act with a failing test attached — the same job as
+    // `the_table_order_is_pinned`. Each rise should be explainable by
+    // what was added; this one is.
     let words = heap.used_words();
-    assert!(words < 4_000, "...");
+    assert!(
+        words < 15_300,
+        "the prelude now costs {words} live words after a collection"
+    );
 }
 ```
 
-*Later: it did roughly triple. The prelude costs 8,192 words now, about 64 KB,
-and the comment in that test records each rise with what caused it: the
-sequence functions and hash tables, then `setf`, `defstruct`, conditions and
-multiple values, then `make-string` and `copy-seq`. The limit is raised by
-hand each time, which is the point of having it.*
+The cost did not stay small. The comment records each rise with what caused
+it, and the part shortened above goes on through expanders that take the form
+and an environment, `setf` functions, the condition types, the obarray's index,
+phase 3's frames, debugger and processes, and phase 5's cell index in every
+symbol. The limit is raised by hand each time, which is the point of having it.
 
 ## Loading it
 

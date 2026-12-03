@@ -128,10 +128,10 @@ older than this project: reusing a type is reusing a name. The collector did
 not care, because both are traced objects with slots. Everything above the
 collector cared a great deal.
 
-*Later: markers got their own type too, `ObjectType::Marker`, when `defstruct`
-needed `Instance` for structures (issue #73). So both of the things that were
-confused here ended up with a type of their own, each time because something
-else wanted the one they were sharing.*
+Markers got their own type too, `ObjectType::Marker`, when `defstruct` needed
+`Instance` for structures (issue #73), so `fresh_marker` allocates a `Marker`.
+Both of the things that were confused here ended up with a type of their own,
+each time because something else wanted the one they were sharing.
 
 ## What a condition is here, and what it is not
 
@@ -187,21 +187,29 @@ When an `EvalError` becomes a condition, it is given Common Lisp's type name:
 | `UnboundVariable` | `unbound-variable` |
 | `UndefinedFunction` | `undefined-function` |
 | `WrongType`, `IndexOutOfBounds`, `NotAFunction` | `type-error` |
-| `BadSyntax`, `WrongArgumentCount` | `program-error` |
+| `BadSyntax`, `BadCall`, `WrongArgumentCount`, `WrongArgumentsTo` | `program-error` |
 | `NoSuchExit` | `control-error` |
 | `IntegerOverflow` | `arithmetic-error` |
+| `Arithmetic` | the type it carries, such as `division-by-zero` |
 
 So a program written against Common Lisp catches what it expects to, and the
 differential tests check that it does: `(handler-case (car 5) (type-error ()
-'caught))` agrees with SBCL.
+'caught))` agrees with SBCL. The mapping is `classify` in
+`crates/quokka-vm/src/condition.rs`.
 
-*Later: the table has grown rows rather than changed shape. A bad keyword
-argument became its own `BadCall`, a catchable `program-error`, so that
-`BadSyntax` could keep meaning something narrower in compiled code, where it
-says the compiler emitted faulty bytecode and nothing should catch it. Floats
-brought an `Arithmetic` error that carries its own condition name, since
-`division-by-zero` and `floating-point-overflow` are different things to
-catch.*
+When this chapter was written the table had six rows, and it has grown rows
+since rather than changed shape. A call with a bad keyword argument became its
+own `BadCall` (#62), and a compiled function given the wrong number of
+arguments its own `WrongArgumentsTo`, which names the function (#110); both
+are `program-error`s. Floats brought `Arithmetic` (#17), which carries its own
+condition type, since `division-by-zero` and `floating-point-overflow` are
+different things to catch. And for a while `BadSyntax` meant two things, a
+form the program wrote wrongly and bytecode the compiler emitted wrongly, so a
+malformed lambda list stopped the machine as if it were the machine's fault.
+Issue #97 split the second off as `Fault`, which is the machine's own and is
+in no row of the table: nothing may catch it, because a `handler-case` that
+caught it would hide a compiler bug behind whatever the program does about
+errors.
 
 ### Two errors that were not conditions
 

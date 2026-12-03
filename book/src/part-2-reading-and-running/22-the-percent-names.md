@@ -247,41 +247,46 @@ is called.
 
 ## What the convention costs, and when it goes
 
-Three costs, in order of how much they matter.
+When this chapter was written, before there were packages, the convention had
+three costs, in order of how much they mattered.
 
 1. Each one is a hole in the differential tests. SBCL has no `%set-aref`, so a
    behaviour reachable only through one is not *different* from the oracle's,
    it is inexpressible to it, and has to fall back on Rust tests that check
    Quokka against its author's expectations. Chapter 19 describes pulling
    `setf` forward from tier 1 for exactly this reason.
-2. It is enforced by nothing. A program that calls these works today and
-   breaks later.
-3. It is a flat namespace pretending to be a structured one. Three genuinely
-   different kinds of thing wear the same prefix, and the prefix cannot tell
-   you which.
+2. It was enforced by nothing. A program that called these worked then and
+   would break later.
+3. It was a flat namespace pretending to be a structured one. Three genuinely
+   different kinds of thing wore the same prefix, and the prefix could not
+   tell you which.
 
-All three go away at the same moment, in phase 2, when packages arrive (#20).
-`%set-aref` becomes `quokka-internal::set-aref`, the double colon is the
-language saying what the percent sign is only hinting, and the list in this
-chapter becomes a package export list, which is a thing a machine can check.
+We expected all three to go away at the same moment, in phase 2, when packages
+arrived (#20). `%set-aref` would become `quokka-internal::set-aref`, the double
+colon would be the language saying what the percent sign was only hinting, and
+the list in this chapter would become a package export list, which is a thing a
+machine can check. Until then, we wrote, a name in Quokka that starts with `%`
+was scaffolding, and none of it was meant to survive contact with a package
+system.
 
-Until then, a name in Quokka that starts with `%` is scaffolding. It is honest
-scaffolding, it is written down here, and none of it is meant to survive
-contact with a package system.
+Packages arrived and the prefix stayed.
+[Whose symbol is it?](../part-6-self-hosting/36-whose-symbol-is-it.md) is that
+work. The symbols moved, as predicted: every `%` name is an internal symbol of
+the package `QUOKKA`, so `(find-symbol "%SET-AREF" "QUOKKA")` answers
+`:INTERNAL`, and a program in `COMMON-LISP-USER` that types `%set-aref` gets a
+new symbol of its own, with no function. The names the standard does not have
+and a program may use are exported from Quokka's other packages, such as
+`QUOKKA-MOP` and `QUOKKA-THREAD`. So the second and third costs are gone.
 
-*Later: packages arrived and the prefix stayed. The symbols moved, as
-predicted: there are four packages now, and everything that is not one of the
-standard's 978 names goes into a single internal one called `QUOKKA`, so the
-flat namespace and the lack of enforcement are both gone.
-[Whose symbol is it](../part-6-self-hosting/36-whose-symbol-is-it.md) is that
-work. But `%set-aref` is still called `%set-aref`, rather than becoming
-`set-aref` inside its package, because the prefix turned out to be doing a
-second job this chapter did not notice: inside a package it still says
-*implementation, not API* at a glance, which is exactly why SBCL writes
-`sb-impl::%make-array` with both the package and the percent sign. The third
-cost was real and the convention was not only a stand-in for it. The first
-cost has not gone and will not: a name SBCL does not have stays inexpressible
-to the oracle whatever package it lives in.*
+But `%set-aref` is still called `%set-aref`, rather than becoming `set-aref`
+inside its package, because the prefix turned out to be doing a second job this
+chapter did not notice: inside a package it still says *implementation, not
+API* at a glance, which is exactly why SBCL writes `sb-impl::%make-array` with
+both the package and the percent sign. The third cost was real, and the
+package answered it, but the prefix was not only a stand-in for a package. The
+first cost has not gone
+and will not: a name SBCL does not have stays inexpressible to the oracle
+whatever package it lives in.
 
 ---
 

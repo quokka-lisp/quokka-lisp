@@ -124,10 +124,16 @@ What does a mismatch mean? Something about compiling changed its own meaning.
 The compiler produced different code depending on which compiler compiled *it*,
 which is a bug no ordinary test could find, because both outputs would run and
 both might look correct. It is the one check only a self-hosting system can
-perform, and it is phase 2's gate.
+perform, and it was phase 2's gate.
 
-*Later: it passes. Chapter 42 tells how it was measured, and what "byte for
-byte" had to mean for a file that records its own save count.*
+It passes. [The fixpoint](part-6-self-hosting/42-the-fixpoint.md) tells how
+it was measured, over three generations of compiler rather than two, and what
+"byte for byte" had to mean for a file that records its own save count. The
+check stayed as a standing test: `the_compiler_reproduces_itself` and
+`a_rebuilt_world_is_the_same_world` in
+`crates/quokka-bootstrap/tests/differential.rs` run it whenever the tests do, so
+every later change to the compiler, the prelude or the library has to pass
+it.
 
 ## What changes once it passes
 

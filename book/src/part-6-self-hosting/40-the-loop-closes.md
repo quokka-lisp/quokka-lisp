@@ -9,8 +9,11 @@
 > own Lisp. What it unlocks is step E, the image rebuilding itself from
 > source, and through that the fixpoint.
 
-*Status: done, issue #47. Library files are still read by the Rust reader
-while the image is built; that is step E.*
+*Status: done, issue #47. The cold build reads the library files with the
+Rust reader, since nothing else can run before the library is loaded; from
+step E (chapter 41) the warm rebuild reads them with the Lisp reader.
+Chapters 53 and 91 settled two of the things this chapter left out, and its
+last section says which.*
 
 ## eval is compile, then call
 
@@ -49,13 +52,17 @@ symbol's global value (chapter 105), and the compiled code finds it there.
 
 ### Compiling inside a compilation
 
-`compile-form` keeps its work in progress in five global variables: `%code`,
-`%constants`, `%constant-count`, `%open` and `%local-macros`. It started each
-compilation by resetting them, which made it not **re-entrant**, meaning not
-safe to call again before the previous call had finished. (There are four
-now, and they are not the same four: #111 moved `%open` and `%local-macros`
-into the environment, which is an argument and needs no saving, and gave the
-constants a table.)
+When this step began, `compile-form` kept its work in progress in five global
+variables: `%code`, `%constants`, `%constant-count`, `%open` and
+`%local-macros`. It started each compilation by resetting them, which made it
+not **re-entrant**, meaning not safe to call again before the previous call
+had finished. The set has changed since. #111 (chapter 28) moved `%open` and
+`%local-macros` into the environment, which is an argument and needs no
+saving, and gave the constants a table, `%constant-table`. So the work in
+progress is four globals, `%code`, `%constants`, `%constant-count` and
+`%constant-table`, and with `%pending-name`, `%toplevel-form` and
+`%references` the compiler keeps seven, which every thread binds at its base
+(`%thread-run`, chapter 91).
 
 Nothing seemed to call it that way, until you notice when macros run. A macro's
 expander runs *during* the compilation of the form that uses it, so an expander
@@ -80,33 +87,46 @@ by `ignore-errors`, still gives the outer one its work back. It cost ten lines
 of Lisp and no Rust, and the tests now cover three levels of nesting and a
 nested failure.
 
-Re-entrant is not the same as safe for concurrency, though. Once phase 3 has
-processes, the scheduler can switch from one compilation to another in the
+Re-entrant is not the same as safe for concurrency, though. Once phase 3 had
+processes, the scheduler could switch from one compilation to another in the
 middle of both, and saving and restoring around a call does not help with that,
-because the two compilations are interleaved rather than nested. That case is
-recorded in #34, the issue collecting what the code must not rule out before
-phase 3. The options there are a lock that lets one process compile at a time,
-or compiler state passed explicitly instead of kept in globals. Special
-variables would be the idiomatic third option, but they are out for now,
-because the Rust interpreter that runs the compiler during the bootstrap has no
-dynamic binding.
+because the two compilations are interleaved rather than nested. We recorded
+that case in #34, the issue collecting what the code must not rule out before
+phase 3. The options there were a lock that lets one process compile at a
+time, or compiler state passed explicitly instead of kept in globals. Special
+variables would have been the idiomatic third option, but they were out,
+because the Rust interpreter that runs the compiler during the bootstrap has
+no dynamic binding. Phase 3 found a fourth way (chapter 91): the compiler
+keeps its globals, and every thread binds them as special variables at its
+base, in Lisp, where the interpreter never runs. A `setq` of `%code` in one
+thread then writes that thread's binding, and the compiler did not change.
 
 ## load
 
-`load` reads a file form by form and `eval`s each one. A file name goes to the
+`load` reads a file form by form and `eval`s each one. A file name went to the
 host as a `%read-source` request (chapter 31), and a stream is read directly,
-which is how the tests load without a file system.
+which is how the tests load without a file system. Since chapter 128 the name
+is looked for first among the files a world keeps itself, the image host, so
+that a program can load a file it wrote, and only then asked of the host;
+`%load-text` makes that choice.
 
-The interesting part is two variables it rebinds:
+The interesting part is two variables it rebinds, `*package*` and
+`*readtable*`. Here is `load` as it is, with the two variables later steps
+added, which name the file being loaded, and a warning chapter 85 added at
+the end:
 
 ```lisp
 (defun load (source)
   (let ((stream (if (stringp source)
-                    (make-string-input-stream (%read-source source))
+                    (make-string-input-stream (%load-text source))
                     source))
+        (*load-pathname* (if (stringp source) source nil))
+        (*load-truename* (if (stringp source) source nil))
         (*package* *package*)
         (*readtable* *readtable*))
     (%load-forms stream)
+    ;; A file is a unit: what it named and never defined is said now.
+    (%warn-undefined)
     t))
 ```
 
@@ -243,22 +263,32 @@ budget for the Rust, a budget we later dropped (chapter 4).
 
 **Lisp:** `eval.lisp`, about 80 lines. **The image:** 348 KB.
 
-## What is not here
+## What was not here
 
-- The library read in Lisp. The build still reads `lisp/library/` with the Rust
-  reader, which is why `packages.lisp` must stay last. Step E.
-- Two processes compiling at once. Compiling is re-entrant, but its state is
-  still global, and phase 3 decides how to share it (#34).
+When this chapter was written, it listed four things it left out. Two of them
+have been built since, and half of a third, and each item says where;
+`load`'s keywords, pathnames and `compile-file` are not built.
+
+- The library read in Lisp. The cold build reads `lisp/library/` with the Rust
+  reader, which is why `packages.lisp` must stay last. The warm rebuild, step
+  E (chapter 41), reads it with the Lisp reader.
+- Two processes compiling at once. Compiling was re-entrant, but its state
+  was global, and phase 3 was to decide how to share it (#34). Chapter 91 did,
+  by binding the compiler's globals at the base of every thread, as the
+  section on compiling inside a compilation says.
 - `load`'s keyword arguments, `:verbose`, `:print` and `:if-does-not-exist`,
-  and pathnames, so a file is just a name the host understands.
+  and pathnames, so a file is just a name the host understands. Neither is
+  built: `load` takes one argument, and `(load stream :verbose nil)` is a call
+  with too many.
 - `compile` and `compile-file` as CL names them. `compile-form` is the
-  machinery under both.
+  machinery under both. `compile` came in chapter 53, as a thin layer over
+  `compile-form`. `compile-file` is not built, because nothing writes compiled
+  code to a file.
 
-*Later: `compile` arrived in chapter 53, as a thin layer over `compile-form`,
-and `compile-file` has not, because nothing yet writes compiled code to a file.
-`load`'s keywords and two processes compiling at once are both still open. The
-twenty-two differential files are forty-five now, and every one of them agrees
-with SBCL in a rebuilt world as well as a built one.*
+The twenty-two differential files have grown with the library, to 76 in
+`tests/lisp/` on 4 Dec 2026, and `a_rebuilt_world_passes_every_differential_file`
+holds every one of them to SBCL's answers in a rebuilt world as well as a
+built one.
 
 ---
 

@@ -10,7 +10,8 @@
 > into Lisp, because the reader and the printer will make and walk strings all
 > day.
 
-*Status: done. Issue #44.*
+*Status: done. Issue #44. Chapter 118 gave a packed string a second width,
+two bytes a character, and this chapter tells both.*
 
 ## A promise in a comment
 
@@ -118,8 +119,8 @@ The third is the variant we chose: **pack only the constants**. A constant
 string's characters are all known when it is made and never change, so it can
 be packed when they all fit in Latin-1 and left wide when they do not. Writable
 strings stay one character per word, exactly as before, so a write can never
-need to widen anything. And today *every* string in the image is a constant, so
-this variant gets the full 28%.
+need to widen anything. And when we chose, *every* string in the image was a
+constant, so this variant got the full 28%.
 
 The fourth was a question: what about UTF-8? The answer is the reason this
 chapter has a section on choosing. UTF-8 is the encoding the rest of the world
@@ -175,7 +176,7 @@ pub fn string_length(&self, v: Value<'h>) -> usize {
     let header = self.header(v);
     assert!(header.object_type.is_string(), "not a string");
     if header.object_type == ObjectType::PackedString {
-        self.raw_slot(v, 0) as usize
+        (self.raw_slot(v, 0) & !PACKED_WIDE) as usize
     } else {
         header.slots
     }
@@ -187,7 +188,14 @@ pub fn string_char(&self, v: Value<'h>, index: usize) -> char {
         "index past the end of a string"
     );
     if self.header(v).object_type == ObjectType::PackedString {
-        char::from(self.raw_byte(v, 8 + index))
+        if self.raw_slot(v, 0) & PACKED_WIDE == 0 {
+            char::from(self.raw_byte(v, 8 + index))
+        } else {
+            let code = u32::from(self.raw_byte(v, 8 + 2 * index))
+                | (u32::from(self.raw_byte(v, 9 + 2 * index)) << 8);
+            // Only an image made by hand can hold a lone surrogate here.
+            char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER)
+        }
     } else {
         char::from_u32(self.raw_slot(v, index) as u32).expect("a string holds characters")
     }
@@ -196,8 +204,12 @@ pub fn string_char(&self, v: Value<'h>, index: usize) -> char {
 
 `8 + index` skips the count word's eight bytes. `char::from` on a byte is
 Rust's own Latin-1 conversion, which is the same fact about the first 256 code
-points said in code. `aref`, `length`, `string_to_rust` and `string_is` (the
-comparison the symbol table uses) all go through these two. `%set-aref` needed
+points said in code. The branches on `PACKED_WIDE` read a second, two-byte
+width that chapter 118 added, and the last section of this chapter tells
+why; when this chapter was written a packed string had only the one-byte
+layout, and these two functions had no such branch. `aref`, `length`,
+`string_to_rust` and `string_is` (the comparison the symbol table uses) all
+go through these two. `%set-aref` needed
 one change: it used to refuse `ConstantString`, and now refuses any string that
 is not the writable kind.
 
@@ -240,18 +252,48 @@ type-68 objects would be nonsense to a version-2 reader. Nothing else changed,
 and the collector copies a packed string as it copies any raw object, by its
 header's word count, without knowing what is inside.
 
-What it gave up: writable strings are still eight bytes a character. A
+What it gave up: writable strings stay eight bytes a character. A
 `make-string` of a megabyte of text is eight megabytes. That is the price of
 never having to widen. If something measures that it matters, the next step is
 the UTF-32 layout for writable strings, which needs no new rule because
-UTF-32 holds any character.
+UTF-32 holds any character. Nothing has measured it so far. The reader and
+the printer were both written in Lisp over this layout, and what turned out
+to cost there was the number of Lisp steps per character, not the bytes per
+character (chapter 58).
 
-*Later: nothing has measured it. The reader and the printer were both written
-in Lisp over this layout, and the thing that turned out to cost was the number
-of Lisp steps per character rather than the bytes per character (chapter 58).
-The image format moved on twice more: to 4 when hash tables learned to key on
-an address, which `*print-circle*` needed (chapter 52), and to 5 for structures
-(chapter 61).*
+The image format moved on from 3 as later steps changed what the heap holds:
+to 4 when hash tables learned to key on an address, which `*print-circle*`
+needed (chapter 52), to 5 for structures (chapter 61), and on from there.
+`image.rs` lists every version with its reason, and chapter 30 tells the
+format as it is (`FORMAT_VERSION`, 14 on 4 Dec 2026).
+
+## A second width
+
+The choice above rested on a measurement: every constant in the image was
+Latin-1. In phase 5 that stopped being true. Chapter 118 made the system keep
+the text of its own definitions (#151), and the library's comments are written
+with em-dashes and arrows. A constant with even one such character fell
+through to one character a word, and a sixth of the kept text was in such
+definitions, so the world grew far more than #151 had estimated.
+
+So a packed string got a second width, two bytes a character, four to a
+word, for a constant whose characters are all below U+10000, the whole of
+Unicode's Basic Multilingual Plane. The allocator tries the one-byte layout
+first, then this one, and only then falls back to a word a character:
+
+```rust
+if kind == ObjectType::ConstantString && chars.iter().all(|&ch| (ch as u32) < 0x10000) {
+    let v = self.alloc(ObjectType::PackedString, 1 + chars.len().div_ceil(4));
+    self.set_raw_slot(v, 0, chars.len() as u64 | PACKED_WIDE);
+    ...
+```
+
+The width is a flag, `PACKED_WIDE`, bit 56 of the count word, which is why
+`string_length` above masks it off. No count comes near that bit, so it was
+always zero, and a world saved before the change reads unchanged; the image
+format did not move for it. Both widths are the one object type, 68, and
+Lisp can no more tell them apart than it could the first two layouts.
+Chapter 118 has the measurements.
 
 ---
 

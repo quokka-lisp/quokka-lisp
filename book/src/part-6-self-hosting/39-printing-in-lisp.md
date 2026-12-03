@@ -10,7 +10,8 @@
 > and prints its own work in Lisp.
 
 *Status: done, issue #46. The differential files print with it since step D
-(chapter 40); why not sooner is below.*
+(chapter 40); why not sooner is below. Chapters 46, 52, 58 and 61 built
+much of what it first left out, and the last section says what.*
 
 ## What a printer promises
 
@@ -178,11 +179,12 @@ changes, and the switch waits for its precondition.
 
 We chose the second. The original choice was right and the *order* was wrong. A
 package-aware printer can only be checked against a package-aware reader, and
-that pairing exists at step D, not before. The harness carries both printers
-now, with a comment saying when to flip it.
+that pairing exists at step D, not before. So the harness carried both
+printers, with a comment saying when to flip it, and at step D (chapter 40)
+it was flipped as planned, with nothing else to change.
 
-Meanwhile the Lisp printer is tested two ways. Its own SBCL file,
-`printer.lisp`, has 116 forms, and it found one bug, a missing space before
+Meanwhile the Lisp printer was tested two ways. Its own SBCL file,
+`printer.lisp`, had 116 forms when this step went in, and it found one bug, a missing space before
 `...` when `*print-length*` cuts a vector short. And it is checked against the
 whole system:
 
@@ -210,34 +212,42 @@ The step took 59 lines of Rust, for three things:
 - `%printed`: the Rust printer's text for objects Lisp cannot describe, such as
   functions and conditions. Both printers then write them identically.
 
-**Lisp:** `printer.lisp` (about 420 lines) and `numbers.lisp` (about 30).
+**Lisp:** `printer.lisp` and a small `numbers.lisp`.
 
 **The image** grew from 306 KB to 344 KB.
 
-## What is not here
+## What was not here
 
-- The differential files printing with it, which is step D.
+When this chapter was written, it listed what the printer left out. Some of
+it has been built since, and each item below says where; the pretty printer,
+the names of characters past Latin-1, printing into an existing string and
+buffering are not built.
+
+- The differential files printing with it, which was step D. Chapter 40 made
+  the switch, as the section on order above says.
 - `*print-pretty*`, so everything is on one line; `*print-circle*`, so a
-  circular list prints until the step budget runs out; `*print-readably*`,
-  `*print-lines*` and `*print-right-margin*`. None of these variables exist,
-  because a variable that existed and was ignored would be worse than none.
+  circular list printed until the step budget ran out; `*print-readably*`,
+  `*print-lines*` and `*print-right-margin*`. None of these variables
+  existed, because we thought a variable that existed and was ignored would
+  be worse than none. Chapter 52 reversed that, because code that only binds
+  or reads them broke without them: every standard printer variable exists,
+  `*print-circle*` writes `#n=` and `#n#`, and `*print-readably*` signals. The
+  pretty printer's variables hold their values and nothing consults them, so
+  everything prints on one line; the pretty printer is tier 2 and not built.
 - Unicode character names. SBCL writes `#\λ` as `#\GREEK_SMALL_LETTER_LAMDA`
-  and answers `char-name` for every character. Quokka writes the character
-  itself, which SBCL reads back, and has names only for the ASCII controls.
-- `#S(...)` for structures, which are still vectors underneath and print as
-  vectors, until there are structure types.
+  and answers `char-name` for every character. Quokka wrote the character
+  itself, which SBCL reads back, and had names only for the ASCII controls.
+  Chapter 58 gave it SBCL's names for all of Latin-1, so `(char-name #\é)` is
+  `"LATIN_SMALL_LETTER_E_WITH_ACUTE"`; past Latin-1, `char-name` answers nil
+  and `#\λ` prints as the character.
+- `#S(...)` for structures, which were vectors underneath and printed as
+  vectors until there were structure types. Chapter 61 made `#S` print and
+  read real structures.
 - `with-output-to-string` into an existing string, which needs fill pointers,
-  and buffering, so every console write is one request.
-- `format`, which is step K.
-
-*Later: the harness was switched at step D, as planned, and nothing else had to
-change. Every standard printer variable exists from chapter 52, where
-`*print-circle*` learned `#n=` and `#n#` and `*print-readably*` learned to
-signal; the pretty printer's variables are there but nothing consults them
-until tier 2. Chapter 58 gave Quokka character names for all of Latin-1,
-SBCL's own, though not for the rest of Unicode, and chapter 61 made `#S` print
-and read real structures. `format` is chapter 46. Printing into an existing
-string is still refused, fill pointers (chapter 55) or no.*
+  and buffering, so every console write is one request. Neither is built.
+  Fill pointers came with arrays (chapter 55), but printing into an existing
+  string is refused all the same, and a console write is sent at once.
+- `format`, which was step K and is chapter 46.
 
 ---
 

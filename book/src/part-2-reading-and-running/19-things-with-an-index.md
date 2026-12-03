@@ -81,10 +81,11 @@ wrong side.
 It is the same instinct as chapter 12's: a rule you must remember is a rule
 that gets broken, so put it where forgetting is a failing test.
 
-*Later: the scheme has since taken four more raw types without anything
-changing. Constant and packed strings (chapter 37), double floats (chapter
-48) and bit vectors (chapter 55) are 67 to 70, and each one was a number
-chosen and nothing else.*
+The scheme has taken every raw type added since without changing. In
+`ObjectType` in `heap.rs` they are 67 to 73: constant strings (chapter 24),
+packed strings (chapter 37), double floats (chapter 48), bit vectors (chapter
+55), the array of element type `nil` (chapter 65), and vectors of bytes and of
+doubles (chapter 106). Each one was a number chosen and nothing else.
 
 ## Both of them are vectors
 
@@ -202,29 +203,33 @@ both conform, because CLHS says the contents are undefined until written. It
 is in `tests/lisp/README.md`'s category of things that must not be tested, and
 it took the oracle to notice that this was one of them.
 
-## What is missing
+## What was missing
 
-- An extensible `setf`. The one that exists knows a fixed list of places; a
-  program cannot teach it a new one, which `defstruct` will need.
+When this chapter was written, five things were missing:
+
+- An extensible `setf`. The one that existed knew a fixed list of places; a
+  program could not teach it a new one, which `defstruct` would need.
 - Fill pointers and adjustable arrays, so no `vector-push`. A compiler that
-  accumulates code will want them, and they can be a vector plus a count in
-  Lisp before they are anything in Rust.
-- Multidimensional arrays. `make-array` takes a size, not a list of
+  accumulates code would want them, and they could be a vector plus a count
+  in Lisp before they were anything in Rust.
+- Multidimensional arrays. `make-array` took a size, not a list of
   dimensions. Row-major indexing over a flat vector is a Lisp-level job.
-- `make-string`, which is why `(reverse "abc")` gives a vector of characters
+- `make-string`, which was why `(reverse "abc")` gave a vector of characters
   rather than a string, where Common Lisp returns a sequence of the same type
   as its argument.
 - The sequence functions: `map`, `find`, `position`, `subseq`, `concatenate`.
   All Lisp, all waiting on nothing but someone writing them.
 
-*Later: all five are built. `make-string` came first, still in tier 0, with
-issue #26. The rest are tier 1: the sequence functions are
+All five are built. `make-string` came first, still in tier 0, with issue #26.
+The rest are tier 1, compiled only: the sequence functions are
 [one chapter](../part-6-self-hosting/45-sequences.md) written over a single
 iteration macro, the extensible `setf` is
 [Places](../part-6-self-hosting/43-places.md), and fill pointers, adjustable
 and multidimensional arrays arrived together in
-[Arrays](../part-6-self-hosting/55-arrays.md), where an array that is not
-simple became a header object of its own.*
+[Arrays, all of them](../part-6-self-hosting/55-arrays.md), where an array that
+is not simple became a header object of its own. So in a built world
+`(reverse "abc")` is `"cba"`. The interpreter of tier 0 never learns the
+library, and its `reverse`, the prelude's, gives `#(#\c #\b #\a)`.
 
 ## What this unlocks
 

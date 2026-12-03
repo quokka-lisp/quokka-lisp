@@ -80,11 +80,14 @@ Rule 2 demands that both targets build and pass. This is what makes "and pass"
 mean something at the level of the language rather than the level of a unit
 test.
 
-*Later: there are four legs now. Phase 1 added a compiled world, so every file
-also runs through the bytecode compiler and the VM, which catches the compiler
-and the interpreter disagreeing;
+That was the harness as this chapter built it, with three legs. It has four.
+Phase 1 added a compiled world, so every file also runs through the bytecode
+compiler and the VM, against the same baseline, which catches *the compiler
+and the interpreter disagree*.
 [Two evaluators, one answer](../part-5-the-image/33-two-evaluators-one-answer.md)
-is that story, including the bugs it found on its first run.*
+tells how that leg was added, including the bugs it found on its first run.
+The files that test the library, which the interpreter never loads, have two
+legs: compiled Quokka and SBCL.
 
 ## What a test file is
 

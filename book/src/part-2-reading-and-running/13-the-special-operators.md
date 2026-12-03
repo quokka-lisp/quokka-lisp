@@ -271,18 +271,17 @@ value is returned unchanged.
 name rather than a variable.
 
 **Why you want it.** It is a promise to the compiler: this is an integer, you
-need not check. In Quokka today it does nothing at all.
+need not check. In Quokka it does nothing with the type. The interpreter of
+tier 0 ignored it, and the compiler of phase 1 checks the form's shape,
+compiles the body and discards the type, so `(the integer "a")` returns `"a"`.
+It gained one job in phase 2, as a `setf` place, so `(setf (the integer x) 1)`
+works ([Places](../part-6-self-hosting/43-places.md)).
 
 **What it unlocks.** A compiler that knows a value is a fixnum can emit an
 unchecked add instead of a dispatch. `the` is how the programmer hands the
-compiler information the compiler could not derive, and it is the hook for every
-type-driven optimisation later.
-
-*Later: the compiler of phase 1 arrived and `the` still does nothing with the
-type. It checks the form's shape, compiles the body and discards the
-declaration; type-driven code generation is still unbuilt. It did gain one job
-in phase 2, as a `setf` place, so `(setf (the integer x) 1)` works
-([Places](../part-6-self-hosting/43-places.md)).*
+compiler information the compiler could not derive, and it is the hook for
+type-driven optimisation. The compiler does no such optimisation, so the hook
+is unused.
 
 ## `locally`
 
@@ -335,16 +334,18 @@ evaluated *during compilation*, the macro does not exist when it is needed.
 itself, and the compiler is full of macros it uses itself. Without `eval-when`
 there is no self-hosting.
 
-In Quokka today the only situation is `:execute`, because an interpreter is
-always executing. The other two start meaning something in phase 1.
-
-*Later: they did not. The compiler decides `eval-when` at compile time and emits
-either the body or a `NIL`, and it still honours only `:execute`. The bootstrap
-got its compile-time effects another way, from the cold build's two passes,
-which compile every form before installing any of them
+In Quokka the only situation that does anything is `:execute`. When tier 0
+built `eval-when`, that was because an interpreter is always executing, and we
+expected the other two to start meaning something in phase 1, with the
+compiler. They did not. The compiler decides `eval-when` at compile time and
+emits either the body, if the situations include `:execute`, or a `NIL`, so
+`(eval-when (:compile-toplevel) 1)` is `NIL`. The bootstrap got its
+compile-time effects another way, from the cold build's two passes, which
+compile every form before installing any of them
 ([A world made of bytecode](../part-5-the-image/32-a-world-made-of-bytecode.md)).
 The prediction was right about what was needed and wrong about which mechanism
-would provide it.*
+would provide it. `:compile-toplevel` and `:load-toplevel` matter only to
+`compile-file`, which Quokka does not have.
 
 ---
 
