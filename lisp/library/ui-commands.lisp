@@ -390,27 +390,49 @@
                (%bar-buttons-p children count (cdr new)))
       (unless (string= (car new) (car old))
         (%replace-text title (car new)))
-      (do ((states (cdr new) (cdddr states)))
+      ;; Each command's state is four elements, `(name label applies
+      ;; reason)`: the walks stepped three, as before #302 gave each its
+      ;; reason, so with two bar commands they read one's reason as the
+      ;; next one's name, found no button, and made the frame again (#310).
+      ;; The old states are walked beside the new, which name the same
+      ;; commands in the same order (`%same-bar-p`).
+      (do ((states (cdr new) (nthcdr 4 states))
+           (olds (cdr old) (nthcdr 4 olds)))
           ((null states) t)
-        (let ((button (%bar-button children count (first states)))
-              (enabled (if (third states) t nil)))
-          (unless (eq enabled (record-property button :enabled))
-            (setf (record-property button :enabled) enabled)))))))
+        (let* ((button (%bar-button children count (first states)))
+               (enabled (if (third states) t nil))
+               (changed (not (eq enabled (record-property button :enabled)))))
+          (when changed
+            (setf (record-property button :enabled) enabled))
+          ;; What the page shows when the pointer rests on a button that
+          ;; does not apply, as `%command-button-record` gives it. Made
+          ;; only when the state or its reason changed: the sentence is a
+          ;; `format`, and at the puzzle Back or Forward goes on not
+          ;; applying for many keys running.
+          (when (or changed (not (equal (fourth states) (fourth olds))))
+            (%set-button-why button (first states) enabled (fourth states))))))))
 
-;;; Whether two bars' states, `(name label applies ...)`, name the same
-;;; commands with the same labels.
+;;; Give BUTTON, the bar's button for the command named NAME, the hover
+;;; text of its state: why it does not apply, or none.
+(defun %set-button-why (button name enabled reason)
+  (let ((why (if enabled nil (%command-why (find-command name) reason))))
+    (unless (equal why (record-property button :why))
+      (setf (record-property button :why) why))))
+
+;;; Whether two bars' states, `(name label applies reason ...)`, name the
+;;; same commands with the same labels.
 (defun %same-bar-p (old new)
   (cond ((null old) (null new))
         ((null new) nil)
         (t (and (eq (first old) (first new))
                 (equal (second old) (second new))
-                (%same-bar-p (cdddr old) (cdddr new))))))
+                (%same-bar-p (nthcdr 4 old) (nthcdr 4 new))))))
 
 ;;; Whether the frame's CHILDREN have a button for every command in STATES.
 (defun %bar-buttons-p (children count states)
   (or (null states)
       (and (%bar-button children count (first states))
-           (%bar-buttons-p children count (cdddr states)))))
+           (%bar-buttons-p children count (nthcdr 4 states)))))
 
 ;;; The button among CHILDREN for the command NAME: the default frame keys
 ;;; each button by its command (`%command-button-record`).

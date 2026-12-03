@@ -121,6 +121,29 @@ took a quarter off a key. The benchmark was showing the worst case, and it
 was right to: a person who steps back and forth at the start of the puzzle
 would have had it.
 
+In the cache value each command's state is four items: its name, its
+label, whether it applies, and the reason its `:when` test left when that
+test signalled (nil when the test was simply false). It was three items
+when we wrote `%refresh-frame`, and a fourth came when the buttons learned
+to say why they do not apply (#302, chapters 109 and 121). The walks over the states
+went on stepping three at a time. With one command on the bar nothing
+showed, since there was no second state to misread. The puzzle has two,
+Back and Forward, and the walk took Back's reason, usually nil, for the
+name of the next command, found no button keyed by it, and gave up on the
+fast path: from #302 until we noticed it while reviewing the command line
+(#310), every key at the puzzle drew its frame again and reconciled it. And
+where the fast path did run, a button that stopped applying was given its
+new state but not its new hover text. The walks now step four items, and a
+button changed in place is given its `:why` with its `:enabled`
+(`%set-button-why`), made only when its state or its reason changed, since
+the sentence is a `format` and Back goes on not applying for many keys
+running. A test
+with two bar commands holds both (`a_frame_with_two_bar_commands_changes_in_place`).
+The test that should have caught it, `a_key_changes_the_frame_in_place`,
+looked for new button records in what the page was sent; reconciliation
+kept the old ones, so the long way and the short one looked the same from
+the page.
+
 Two smaller things came out of the same profile. The fast path first
 recognised the title record with `typep`, which looks the class up by name
 each time; it now looks only at the records' properties. And the function
@@ -174,8 +197,11 @@ Rust: the fetch cache, `raw_words` and `bytes_in_words` in the heap, and
 `decode_window` shared by both decoders, about a hundred lines, most of
 them comments. Lisp: `%default-frame-p`, `%refresh-frame` and its three
 helpers, the readtable token in five places, `%child-place`, `revappend`,
-and the joiner. A test holds the frame to its fast path
-(`a_key_changes_the_frame_in_place`).
+and the joiner. Two tests hold the frame to its fast path:
+`a_frame_with_two_bar_commands_changes_in_place` asks `%refresh-frame`
+itself whether it changed the frame in place, and
+`a_key_changes_the_frame_in_place` checks what a key at the puzzle sends
+the page.
 
 The frame's fast path has a condition a program can defeat without meaning
 to: a viewer class with its own `display-viewer-frame` or

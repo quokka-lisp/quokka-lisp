@@ -427,7 +427,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3365 :REPLACED 2388)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3366 :REPLACED 2389)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -4164,6 +4164,50 @@ fn use_theme_checks_its_colours() {
          => T\n\
          => \"ok\"\n\
          => T\n"
+    );
+}
+
+/// A frame the default methods draw is brought up to date in place when
+/// only its title and its buttons' states change (#169), with any number of
+/// bar commands, and a button that stops applying in place says why (#310):
+/// each command's state is four elements, and the walk stepped three.
+#[test]
+fn a_frame_with_two_bar_commands_changes_in_place() {
+    let out = run_compiled(
+        r##"(defclass bar-viewer (quokka-ui:viewer) ((n :initform 0 :accessor n)))
+           (defmethod quokka-ui:viewer-title ((v bar-viewer)) (format nil "move ~D" (n v)))
+           (quokka-ui:define-command (go-back :applies-to bar-viewer :label "Back" :bar t
+                                              :when (plusp (n v)))
+               (v) (decf (n v)))
+           (quokka-ui:define-command (go-on :applies-to bar-viewer :label "On" :bar t) (v)
+             (incf (n v)))
+           (defvar *v* (make-instance 'bar-viewer))
+           (progn (quokka::%redisplay-frame *v*) t)
+           (defun button (name)
+             (let ((children (quokka::%record-children
+                              (quokka::%tile-frame (quokka-ui:viewer-tile *v*)))))
+               (quokka::%bar-button children (length children) name)))
+           (defun state (name)
+             (list (quokka-ui:record-property (button name) :enabled)
+                   (quokka-ui:record-property (button name) :why)))
+           (defvar *back* (button 'go-back))
+           (state 'go-back)
+           (let* ((tile (quokka-ui:viewer-tile *v*))
+                  (old (quokka::%tile-frame-value tile)))
+             (incf (n *v*))
+             (quokka::%refresh-frame (quokka::%tile-frame tile) old
+                                     (quokka-ui:viewer-frame-cache-value *v*)))
+           (progn (quokka::%redisplay-frame *v*) (state 'go-back))
+           (progn (setf (n *v*) 0) (quokka::%redisplay-frame *v*) (state 'go-back))
+           (eq *back* (button 'go-back))"##,
+    );
+    assert_eq!(
+        out,
+        "=> #<STANDARD-CLASS BAR-VIEWER>\n=> #<STANDARD-METHOD QUOKKA-UI:VIEWER-TITLE (BAR-VIEWER)>\n=> GO-BACK\n=> GO-ON\n\
+         => *V*\n=> T\n=> BUTTON\n=> STATE\n=> *BACK*\n\
+         => (NIL \"Go Back does not apply now: (PLUSP (N V)) is false.\")\n\
+         => T\n=> (T NIL)\n\
+         => (NIL \"Go Back does not apply now: (PLUSP (N V)) is false.\")\n=> T\n"
     );
 }
 

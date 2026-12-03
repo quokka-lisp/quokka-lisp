@@ -362,6 +362,12 @@ good ones before it; the page sends `(:resend)`, and the world sends the
 whole surface again without restarting a viewer
 ([#240](https://github.com/quokka-lisp/quokka-lisp/issues/240)).
 
+A frame with two or more bar commands is changed in place again, and a
+button changed in place is given its new hover text: the command bar's
+states are four items each since buttons say why they do not apply, and
+the walks over them still stepped three
+([#310](https://github.com/quokka-lisp/quokka-lisp/issues/310)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*
