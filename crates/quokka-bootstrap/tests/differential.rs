@@ -168,6 +168,7 @@ tier1_cases! {
     small_functions => "small-functions",
     bit_fields => "bit-fields",
     reader_syntax => "reader-syntax",
+    reader_packages => "reader-packages",
     hash_tables_completed => "hash-tables-completed",
     labels_and_limits => "labels-and-limits",
     defstruct_options => "defstruct-options",
@@ -427,7 +428,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3366 :REPLACED 2389)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3382 :REPLACED 2403)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -4164,6 +4165,72 @@ fn use_theme_checks_its_colours() {
          => T\n\
          => \"ok\"\n\
          => T\n"
+    );
+}
+
+/// The record a program drew keeps the function that drew it, and
+/// `%drawing-definition` finds that function's definition, a method's by
+/// its qualifiers and specializers; a record the platform made, with no
+/// drawer, has none, and one inside a drawn record has its parent's (#243).
+#[test]
+fn a_record_knows_the_definition_that_drew_it() {
+    let out = run_compiled(
+        r##"(defun draw-note () (let ((note (quokka::make-block-record))) note))
+           (defgeneric draw-it (x))
+           (defmethod draw-it :around ((x integer)) (call-next-method))
+           (defmethod draw-it ((x integer)) (let ((note (quokka::make-text-record))) note))
+           (defun about (definition)
+             (and definition
+                  (list (quokka::definition-kind definition) (quokka::definition-name definition))))
+           (about (quokka::%drawing-definition (draw-note)))
+           (about (quokka::%drawing-definition (draw-it 1)))
+           (defvar *plain* (let ((quokka::%record-drawer nil)) (quokka::make-block-record)))
+           (about (quokka::%drawing-definition *plain*))
+           (let ((inside (let ((quokka::%record-drawer nil)) (quokka::make-text-record)))
+                 (outer (draw-note)))
+             (quokka-ui:add-record outer inside)
+             (about (quokka::%drawing-definition inside)))"##,
+    );
+    assert_eq!(
+        out,
+        "=> DRAW-NOTE\n=> #<STANDARD-GENERIC-FUNCTION DRAW-IT (0)>\n\
+         => #<STANDARD-METHOD DRAW-IT :AROUND (INTEGER)>\n=> #<STANDARD-METHOD DRAW-IT (INTEGER)>\n\
+         => ABOUT\n=> (:FUNCTION DRAW-NOTE)\n=> (:METHOD (DRAW-IT NIL (INTEGER)))\n=> *PLAIN*\n\
+         => NIL\n=> (:FUNCTION DRAW-NOTE)\n"
+    );
+}
+
+/// A command's `:keys` that are not keys are refused when the command is
+/// defined, saying what a key is, and `define-viewer` answers the viewer's
+/// name, as `defclass` and `defun` answer theirs (#243).
+#[test]
+fn define_command_and_define_viewer_say_what_they_mean() {
+    let out = run_compiled(
+        r##"(quokka-ui:define-viewer keys-viewer () () (:title "Keys") (:minimum-size 10 10))
+           (handler-case (quokka-ui:define-command (bad-key :applies-to keys-viewer :keys ("n")) (v) v)
+             (error (c) (princ-to-string c)))
+           (handler-case (quokka-ui:define-command (bad-keys :applies-to keys-viewer :keys :n) (v) v)
+             (error (c) (princ-to-string c)))
+           (handler-case (quokka-ui:define-command (bad-modifier :applies-to keys-viewer
+                                                                 :keys ((:hyper :s))) (v) v)
+             (error (c) (princ-to-string c)))
+           (quokka-ui:define-command (good-keys :applies-to keys-viewer
+                                                :keys (#\n :f6 (:control :shift :s))) (v) v)
+           (quokka::command-page-keys (quokka::find-command 'good-keys))"##,
+    );
+    let what_a_key_is = "is not a key. A key is a keyword such as :arrow-right, a character \
+         such as #\\\\n, or a list of the modifiers :control, :alt, :shift and :meta ending in \
+         one of those, such as (:control :s).";
+    assert_eq!(
+        out,
+        format!(
+            "=> KEYS-VIEWER\n\
+             => \"\\\"n\\\", in the :keys of BAD-KEY, {what_a_key_is}\"\n\
+             => \"The :keys of BAD-KEYS are a list of keys, as in (:keys (:arrow-left)), not :N.\"\n\
+             => \"(:HYPER :S), in the :keys of BAD-MODIFIER, {what_a_key_is}\"\n\
+             => GOOD-KEYS\n\
+             => (\"n\" \"F6\" \"Control+Shift+s\")\n"
+        )
     );
 }
 

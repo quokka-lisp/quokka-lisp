@@ -368,6 +368,17 @@ states are four items each since buttons say why they do not apply, and
 the walks over them still stepped three
 ([#310](https://github.com/quokka-lisp/quokka-lisp/issues/310)).
 
+A right press on what a program drew offers *Show the code that drew
+this*, the definition of the function that drew it in the inspector, and a
+program's method on a system generic function, such as a viewer's
+`display-viewer`, now counts as the code that drew. The reader's package
+errors are `reader-error`s and `package-error`s that name the symbol and the
+package, in SBCL's words. A command's `:keys` that are not keys are refused
+when it is defined, and `define-viewer` answers the viewer's name. One
+function builds the prefix of a key held with modifiers, one builds a menu,
+one makes a text record, and one asks whether a record is inside another
+([#243](https://github.com/quokka-lisp/quokka-lisp/issues/243)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

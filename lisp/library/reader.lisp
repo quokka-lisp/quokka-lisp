@@ -806,14 +806,32 @@
           (t (error 'reader-error "too many package markers in a symbol")))))
 
 (defun %reader-package (text colon)
-  (let ((package (find-package (%substring text 0 colon))))
-    (if package package (error 'reader-error "no package by that name"))))
+  (let* ((name (%substring text 0 colon))
+         (package (find-package name)))
+    (if package
+        package
+        (%reader-package-error name (format nil "Package ~A does not exist." name)))))
 
 (defun %external-symbol (package name)
   (multiple-value-bind (symbol status) (find-symbol name package)
-    (if (eq status :external)
-        symbol
-        (error 'reader-error "that symbol is not external in its package"))))
+    (cond ((eq status :external) symbol)
+          ((null status)
+           (%reader-package-error
+            package (format nil "Symbol ~S not found in the ~A package." name (package-name package))))
+          (t (%reader-package-error
+              package (format nil "The symbol ~S is not external in the ~A package."
+                              name (package-name package)))))))
+
+;;; A package marker the reader cannot follow is a `reader-error` and a
+;;; `package-error` both, about PACKAGE (a name, when there is no package
+;;; by it), as SBCL's `simple-reader-package-error` is; and the message
+;;; names the symbol and the package, in SBCL's words (#243). The condition
+;;; class is made in `conditions.lisp`, which loads after this file, and is
+;;; only needed when something is read.
+(defun %reader-package-error (package message)
+  (let ((condition (make-condition '%reader-package-error :package package)))
+    (setf (slot-value condition '%message) message)
+    (error condition)))
 
 ;;; An integer: a sign, digits in `*read-base*`, and an optional trailing
 ;;; point, which makes the digits decimal whatever the base — `12.` is twelve

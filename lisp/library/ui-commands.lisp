@@ -94,6 +94,7 @@
 
 (defun %define-command (name &key applies-to label keys bar when when-form confirm
                                 documentation arguments)
+  (%check-command-keys name keys)
   (let ((command (%make-command :name name :applies-to applies-to
                                 :label (or label (%command-title name))
                                 :keys keys :page-keys (mapcar #'%page-key-name keys)
@@ -105,6 +106,36 @@
         (setq %commands (append %commands (list command))))
     (setq %commands-epoch (list :commands))
     name))
+
+;;; A command's `:keys` are a list of keys, each a keyword, a character, or
+;;; a list of modifiers ending in one of those. Checked when the command is
+;;; defined, so that a mistake is told by what a key is, and not later as
+;;; whatever the key's translation stumbled on (#243).
+(defun %check-command-keys (name keys)
+  (unless (listp keys)
+    (error "The :keys of ~S are a list of keys, as in (:keys (:arrow-left)), not ~S."
+           name keys))
+  (dolist (key keys)
+    (unless (%command-key-p key)
+      ;; Pieces joined, since a string in the system's source is kept to
+      ;; one line: the tests that hold the Lisp reader and printer to the
+      ;; Rust ones compare the printed forms line by line.
+      (error (concatenate 'string
+                          "~S, in the :keys of ~S, is not a key. A key is a keyword such as "
+                          ":arrow-right, a character such as #\\n, or a list of the modifiers "
+                          ":control, :alt, :shift and :meta ending in one of those, such as "
+                          "(:control :s).")
+             key name))))
+
+(defun %command-key-p (key)
+  (flet ((plain-p (key) (or (keywordp key) (characterp key))))
+    (if (consp key)
+        (let ((tail (last key)))
+          (and (null (cdr tail))
+               (plain-p (car tail))
+               (every (lambda (modifier) (member modifier '(:control :alt :shift :meta)))
+                      (butlast key))))
+        (plain-p key))))
 
 ;;; The command named NAME, or nil.
 (defun find-command (name)
@@ -120,6 +151,11 @@
 ;;; a menu has nothing to give it.
 (defun %single-argument-p (command)
   (null (cdr (command-arguments command))))
+
+;;; Is COMMAND one of its viewer's bar commands? A button runs a command on
+;;; the viewer alone, so one that takes more has no button (#303).
+(defun %bar-command-p (command)
+  (and (command-bar command) (%single-argument-p command)))
 
 ;;; Does COMMAND apply to a viewer of a class?
 (defun %viewer-command-p (command)
@@ -303,13 +339,11 @@
 ;;; the title and whether each command applies), so neither is asked twice.
 (defmethod display-viewer-frame ((viewer viewer) stream)
   (let* ((value (if (eq (car %frame-value) viewer) (cdr %frame-value) nil))
-         (frame (stream-container stream))
-         (title (make-instance 'text-record :properties (list :title t))))
-    (let ((text (if value (car value) (%title-text (viewer-title viewer)))))
-      (%extend-text title text 0 (length text)))
-    (add-record frame title)
+         (frame (stream-container stream)))
+    (add-record frame (%text-record (if value (car value) (%title-text (viewer-title viewer)))
+                                    :title t))
     (dolist (command (viewer-commands viewer))
-      (when (and (command-bar command) (%single-argument-p command))
+      (when (%bar-command-p command)
         (let ((state (and value (member (command-name command) (cdr value)))))
           ;; Made in a function of its own: a closure made here would
           ;; share `dolist`'s one variable and find it nil when clicked.
@@ -326,7 +360,7 @@
 (defmethod viewer-frame-cache-value ((viewer viewer))
   (cons (%title-text (viewer-title viewer))
         (mapcan (lambda (command)
-                  (if (and (command-bar command) (%single-argument-p command))
+                  (if (%bar-command-p command)
                       (multiple-value-bind (enabled reason) (%command-state command viewer)
                         (list (command-name command) (command-label command) enabled reason))
                       nil))
@@ -457,12 +491,20 @@
 (defun %page-key-name (key)
   (let ((modifiers (if (consp key) (butlast key) nil))
         (key (if (consp key) (car (last key)) key)))
-    (concatenate 'string
-                 (if (member :control modifiers) "Control+" "")
-                 (if (member :alt modifiers) "Alt+" "")
-                 (if (member :shift modifiers) "Shift+" "")
-                 (if (member :meta modifiers) "Meta+" "")
-                 (%page-key key))))
+    (concatenate 'string (%modifier-prefix modifiers) (%page-key key))))
+
+;;; The page's name for a key held with MODIFIERS starts with them, in this
+;;; order whatever order they were given in: `Control+Alt+Shift+Meta+`. The
+;;; page builds the same prefix from an event (`keyName` in `renderer.js`),
+;;; and `smoke-wasm.mjs` holds the two to one order (#243).
+(defun %modifier-prefix (modifiers)
+  (if (null modifiers)
+      ""
+      (concatenate 'string
+                   (if (member :control modifiers) "Control+" "")
+                   (if (member :alt modifiers) "Alt+" "")
+                   (if (member :shift modifiers) "Shift+" "")
+                   (if (member :meta modifiers) "Meta+" ""))))
 
 ;;; :ARROW-RIGHT → "ArrowRight", :ENTER → "Enter", :A → "a", :SPACE → " ".
 ;;; A character is the key that types it, as CLIM's gestures allow: #\n is
@@ -510,12 +552,7 @@
     (and (stringp key)
          (if (null modifiers)
              key
-             (concatenate 'string
-                      (if (member :control modifiers) "Control+" "")
-                      (if (member :alt modifiers) "Alt+" "")
-                      (if (member :shift modifiers) "Shift+" "")
-                      (if (member :meta modifiers) "Meta+" "")
-                      key)))))
+             (concatenate 'string (%modifier-prefix modifiers) key)))))
 
 ;;; A key VIEWER did not use goes to the first of its commands bound to it;
 ;;; one that does not apply now does nothing. Whether a command had it.
@@ -545,28 +582,34 @@
 
 ;;; Any press, click or key closes the menu, unless it was in the menu.
 (defun %close-menu-unless-in (target)
-  (when (and %open-menu
-             (not (do ((r target (record-parent r)))
-                      ((null r) nil)
-                    (when (eq r %open-menu) (return t)))))
+  (when (and %open-menu (not (%record-within-p target %open-menu)))
     (%close-menu)))
 
 ;;; Open a menu in VIEWER's tile: HEADING, then a button for each of
 ;;; CALLS, each a command and every argument it takes, `(command object
-;;; argument...)`.
-(defun %open-command-menu (viewer heading calls)
+;;; argument...)`, then EXTRA, buttons of the platform's own.
+(defun %open-command-menu (viewer heading calls &optional extra)
+  (let ((%record-drawer nil))
+    (%show-menu viewer heading
+                (append (mapcar (lambda (call)
+                                  (%command-button-record (first call) (second call)
+                                                          nil :ask nil (cddr call)))
+                                calls)
+                        extra))))
+
+;;; Show a menu in VIEWER's tile, closing any other: HEADING, then BUTTONS,
+;;; each of which closes the menu before it does what it does. PROPERTIES
+;;; are the menu's, such as an `:anchor`. Whoever makes the buttons binds
+;;; `%record-drawer` to nil, since no program drew them.
+(defun %show-menu (viewer heading buttons &optional properties)
   (%close-menu)
   (let* ((%record-drawer nil)
-         (menu (make-instance 'menu-record)))
-    (let ((title (make-instance 'text-record :properties (list :title t))))
-      (%extend-text title heading 0 (length heading))
-      (add-record menu title))
-    (dolist (call calls)
-      (let ((button (%command-button-record (first call) (second call) nil :ask nil (cddr call))))
-        (let ((run (%button-action button)))
-          (setf (slot-value button 'action)
-                (lambda () (%close-menu) (funcall run))))
-        (add-record menu button)))
+         (menu (make-instance 'menu-record :properties properties)))
+    (add-record menu (%text-record heading :title t))
+    (dolist (button buttons)
+      (let ((run (%button-action button)))
+        (setf (slot-value button 'action) (lambda () (%close-menu) (funcall run))))
+      (add-record menu button))
     (add-record (viewer-tile viewer) menu)
     (setq %open-menu menu)))
 
@@ -613,10 +656,7 @@
     (setq %open-dialog nil)))
 
 (defun %close-dialog-unless-in (target)
-  (when (and %open-dialog
-             (not (do ((r target (record-parent r)))
-                      ((null r) nil)
-                    (when (eq r %open-dialog) (return t)))))
+  (when (and %open-dialog (not (%record-within-p target %open-dialog)))
     (%close-dialog)))
 
 (defun %ask-to-confirm (command object arguments question)
@@ -631,10 +671,8 @@
                               (when (%command-enabled-p command object arguments)
                                 (%call-command command object arguments)))
                             :yes))
-         (title (make-instance 'text-record :properties (list :title t)))
          (text (if (stringp question) question (princ-to-string question))))
-    (%extend-text title text 0 (length text))
-    (add-record dialog title)
+    (add-record dialog (%text-record text :title t))
     (add-record dialog yes)
     (add-record dialog (%make-button "Cancel" t (lambda () (%close-dialog)) :no))
     (add-record (viewer-tile viewer) dialog)
@@ -644,21 +682,59 @@
 
 ;;; What the platform does with a press: a right press over a presentation
 ;;; opens the menu of what can be done with its object, and elsewhere in a
-;;; viewer the menu of the viewer's commands. Whether it did.
+;;; viewer the menu of the viewer's commands; either ends with *Show the
+;;; code that drew this* when a program drew what was pressed. Whether it
+;;; did.
 (defun %platform-pointer (event viewer)
   (when (and viewer (eql (event-button event) 2))
-    (let ((presentation (event-presentation event)))
+    (let ((presentation (event-presentation event))
+          (extra (let ((%record-drawer nil))
+                   (%show-code-buttons (event-target event)))))
       (if presentation
           (%open-command-menu viewer
                               (%type-heading (presentation-type presentation))
-                              (%presentation-calls presentation viewer))
+                              (%presentation-calls presentation viewer)
+                              extra)
           (%open-command-menu viewer (format nil "~A" (viewer-title viewer))
                               (mapcan (lambda (command)
                                         (if (%single-argument-p command)
                                             (list (list command viewer))
                                             nil))
-                                      (viewer-commands viewer))))
+                                      (viewer-commands viewer))
+                              extra))
       t)))
+
+;;; *Show the code that drew this* (design, *Point at anything*; decision 7
+;;; in `docs/display.md`): every record keeps the function that drew it,
+;;; and the menu offers that function's definition in the inspector, which
+;;; shows its source. A list of the one button, or none when nothing a
+;;; program defined drew RECORD: the platform's own records (a frame, a
+;;; menu) keep no function, and a function typed in before the world kept
+;;; definitions has none to show.
+(defun %show-code-buttons (record)
+  (let ((definition (%drawing-definition record)))
+    (if definition
+        (list (%make-button "Show the code that drew this" t
+                            (lambda () (%show-in-inspector definition))))
+        nil)))
+
+;;; The definition of the function that drew RECORD, or of the nearest
+;;; record around it that something drew, if the world has one. A method's
+;;; function is named as SBCL names it, `(:method name qualifier...
+;;; specializers)`, and its definition by `(name qualifiers specializers)`
+;;; (`definitions.lisp`).
+(defun %drawing-definition (record)
+  (cond ((null record) nil)
+        ((null (record-drawn-by record)) (%drawing-definition (record-parent record)))
+        (t (let ((name (%function-name (record-drawn-by record))))
+             (cond ((and (consp name) (eq (car name) :method) (consp (cdr name)))
+                    (find-definition (list (second name) (butlast (cddr name))
+                                           (car (last name)))
+                                     :method))
+                   ((or (symbolp name)
+                        (and (consp name) (eq (car name) 'setf)))
+                    (and name (find-definition name :function)))
+                   (t nil))))))
 
 (defun %type-heading (type)
   (let ((*package* (find-package "KEYWORD")))
@@ -696,8 +772,11 @@
           (:display-time (push `(defmethod viewer-display-time ((,v ,name)) ,value) methods))
           ((:documentation :default-initargs) (push option class-options))
           (t (error "~S is not an option of define-viewer" (car option))))))
+    ;; The value is the viewer's name, as `defclass` answers its class and
+    ;; `defun` its name, not whatever the last option's method was (#243).
     `(progn (defclass ,name (viewer ,@superclasses) ,slots ,@(nreverse class-options))
-            ,@(nreverse methods))))
+            ,@(nreverse methods)
+            ',name)))
 
 ;;; Open VIEWER, or a new viewer of class VIEWER made with INITARGS, on the
 ;;; surface: the tile with the focus is split along its longer side and the
@@ -858,10 +937,7 @@
         (row (make-block-record :layout :row))
         (prompt (make-block-record :ink +dim+ :style (make-text-style :fixed nil nil)))
         (answer (make-instance 'text-record :properties (list :ink +dim+ :note t))))
-    (let ((text "Command: ")
-          (run (make-text-record)))
-      (%extend-text run text 0 (length text))
-      (add-record prompt run))
+    (add-record prompt (%text-record "Command: "))
     (add-record row prompt)
     (add-record row editor)
     (add-record (viewer-record line) row)

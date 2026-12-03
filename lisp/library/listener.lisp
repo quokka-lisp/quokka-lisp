@@ -143,7 +143,7 @@
 ;;; A line of small text under an entry, such as where it ran again.
 (defun %note-entry (entry text)
   (let ((note (make-block-record :note t)))
-    (add-record note (let ((r (make-text-record))) (%extend-text r text 0 (length text)) r))
+    (add-record note (%text-record text))
     (add-record (listener-entry-block entry) note)
     (push note (listener-entry-notes entry))
     note))

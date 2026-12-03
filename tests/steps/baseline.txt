@@ -22,7 +22,7 @@ stored-setf-accessor 943
 make-stored-instance 2804
 make-instance-10-slots 1055
 make-structure 26
-make-text-record 1558
+make-text-record 1656
 class-of-instance 16
 class-of-structure 52
 typep-class 366
@@ -39,12 +39,12 @@ intern-found 2930
 vector-push-extend 10495
 extend-text-40 2865
 record-accessor 27
-draw-rectangle 3437
-redisplay-picture 102795
-redisplay-frame 5728
-redisplay-100-rows 3283967
-redisplay-100-button-rows 4845378
-redisplay-100-updating-rows 582971
+draw-rectangle 3532
+redisplay-picture 101178
+redisplay-frame 5742
+redisplay-100-rows 3244759
+redisplay-100-button-rows 4780270
+redisplay-100-updating-rows 581705
 ash-right 119
 ash-left 101
 logand 90

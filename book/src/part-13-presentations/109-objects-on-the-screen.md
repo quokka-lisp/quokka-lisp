@@ -130,10 +130,18 @@ is the class and one method per option, which the listener shows:
 
 ```
 HANOI> (macroexpand-1 '(define-viewer hanoi-viewer () ((disks :initform 4)) (:minimum-size 320 220)))
-(PROGN (DEFCLASS HANOI-VIEWER (VIEWER) ((DISKS :INITFORM 4))) (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)))
+(PROGN (DEFCLASS HANOI-VIEWER (VIEWER) ((DISKS :INITFORM 4))) (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)) (QUOTE HANOI-VIEWER))
 ```
 
 The tutorial prints it on two lines; Quokka has no pretty printer yet.
+
+The quoted name at the end is the value of the whole form, so
+`define-viewer` answers `HANOI-VIEWER`, as `defclass` answers its class and
+`defun` the function's name. At first the expansion ended with the last
+option's method, and the listener answered a definition with
+`#<STANDARD-METHOD VIEWER-MINIMUM-SIZE (HANOI-VIEWER)>`, which told a
+beginner nothing about what they had made; the review after phase 5 noticed
+it (#243).
 
 `open-viewer` makes the viewer where it is called, usually the listener's
 thread, and asks the command loop to place it (chapter 107's rule: only the

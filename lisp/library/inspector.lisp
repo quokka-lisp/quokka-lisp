@@ -147,10 +147,8 @@
           (add-record table row))))
     (let ((text (%inspector-text object)))
       (when text
-        (let ((block (make-block-record :style (make-text-style :fixed nil nil) :bar t))
-              (run (make-text-record)))
-          (%extend-text run text 0 (length text))
-          (add-record block run)
+        (let ((block (make-block-record :style (make-text-style :fixed nil nil) :bar t)))
+          (add-record block (%text-record text))
           (add-record (stream-container stream) block))))))
 
 ;;; "A list of 3", "An instance of POINT", "A FIXNUM".

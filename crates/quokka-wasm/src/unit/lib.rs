@@ -2107,6 +2107,42 @@ fn a_right_press_opens_a_menu() {
     );
 }
 
+/// A right press on what a program drew offers the code that drew it
+/// (design, *Point at anything*; #243). `draw-disk` presents a disk in tail
+/// position, so its frame is gone when the record is made, and the code
+/// found is the puzzle's `display-viewer` method, which calls it: a method
+/// of the system's generic function on the program's class is the
+/// program's. Its definition opens in the inspector. The frame, which the
+/// platform drew, offers no such thing.
+#[test]
+fn a_right_press_shows_the_code_that_drew_it() {
+    let (mut q, opened) = hanoi();
+    let disk = node_id(&opened, "PRESENTATION", " NIL (:SHAPE").expect("a disk");
+    q.post_event(&format!(
+        "(:pointer :target {disk} :action :down :x 1 :y 1 :button 2)"
+    ));
+    let menu = settle(&mut q);
+    let show = node_id(&menu, "BUTTON", " (:LABEL \"Show the code that drew this\"")
+        .unwrap_or_else(|| panic!("the menu offers the code: {menu}"));
+    q.post_event(&format!("(:click :target {show})"));
+    let shown = settle(&mut q);
+    assert!(
+        shown.contains(":METHOD (QUOKKA-UI:DISPLAY-VIEWER NIL (HANOI:HANOI-VIEWER T))"),
+        "the inspector shows the method: {shown}"
+    );
+    assert!(
+        shown.contains("(defmethod display-viewer ((v hanoi-viewer) stream)"),
+        "and its source: {shown}"
+    );
+    let back = node_id(&opened, "BUTTON", " (:LABEL \"Back\"").expect("Back");
+    q.post_event(&format!(
+        "(:pointer :target {back} :action :down :x 1 :y 1 :button 2)"
+    ));
+    let frame = settle(&mut q);
+    assert!(frame.contains("(:MENU "), "{frame}");
+    assert!(!frame.contains("Show the code"), "{frame}");
+}
+
 /// The keyboard alone reaches every tile (#241): F6 gives the focus to the
 /// next tile, here from the puzzle to the listener, whose form at the
 /// bottom takes it, and Shift-F6 back to the puzzle's tile.
@@ -2174,7 +2210,7 @@ fn define_viewer_expands_into_clos() {
             // tutorial's two lines come from. Then `macroexpand-1`'s second
             // value, which the console prints since #258.
             "(PROGN (DEFCLASS HANOI-VIEWER (VIEWER) ((DISKS :INITFORM 4))) \
-             (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)))\nT\n"
+             (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)) (QUOTE HANOI-VIEWER))\nT\n"
         ),
         "{out}"
     );

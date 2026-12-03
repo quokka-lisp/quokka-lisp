@@ -130,6 +130,10 @@
 (define-condition stream-error (error)
   ((stream :initarg :stream :reader stream-error-stream)))
 
+;;; What the reader signals for a package marker it cannot follow
+;;; (`reader.lisp`, `%reader-package-error`).
+(define-condition %reader-package-error (reader-error package-error) ())
+
 (define-condition file-error (error)
   ((pathname :initarg :pathname :reader file-error-pathname)))
 

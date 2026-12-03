@@ -202,20 +202,80 @@
               (t (%drawing-function-from (+ i 1)))))))
 
 ;;; Is CALLEE a function a person wrote or can browse: one named by a symbol
-;;; outside the machinery? A method counts by its generic function's name;
-;;; a generic function itself does not, since the method below it on the
-;;; stack is the code that drew. Local and anonymous functions do not: the
-;;; function they are inside is the definition to show.
+;;; outside the machinery? A generic function itself does not count, since
+;;; the method below it on the stack is the code that drew. Local and
+;;; anonymous functions do not: the function they are inside is the
+;;; definition to show.
 (defun %drawing-function-p (callee)
-  (let ((symbol (and (not (%funcallable-instance-p callee))
-                     (let ((name (%function-name callee)))
-                       ;; Most names are symbols: no call for those.
-                       (if (symbolp name) name (%drawing-name-symbol name))))))
-    (and symbol
-         (multiple-value-bind (answer found) (gethash symbol %drawing-names)
-           (if found
-               answer
-               (setf (gethash symbol %drawing-names) (%names-drawing-function-p symbol)))))))
+  (and (not (%funcallable-instance-p callee))
+       (let ((name (%function-name callee)))
+         ;; Most names are symbols, and the walk asks for every frame: the
+         ;; table is read here, with no call for those.
+         (if (symbolp name)
+             (and name
+                  (multiple-value-bind (answer found) (gethash name %drawing-names)
+                    (if found answer (%drawing-symbol-p name))))
+             (%drawing-compound-name-p name)))))
+
+(defun %drawing-symbol-p (symbol)
+  (multiple-value-bind (answer found) (gethash symbol %drawing-names)
+    (if found
+        answer
+        (setf (gethash symbol %drawing-names) (%names-drawing-function-p symbol)))))
+
+;;; A `(setf name)` function counts by its name. A method counts when its
+;;; generic function does, and also when it is a method on one of the
+;;; system's generic functions specialised on one of the program's
+;;; classes: the Tower of Hanoi's `display-viewer` method on `hanoi-viewer`
+;;; is the code that drew the puzzle, and counting it by `display-viewer`
+;;; alone made every record it drew name nothing (#243). The exception is a
+;;; Gray stream's method, which is how text arrives on a stream, not what
+;;; the text says (decision 7 in `docs/display.md`).
+(defun %drawing-compound-name-p (name)
+  (cond ((not (consp name)) nil)
+        ((eq (car name) 'setf)
+         (and (consp (cdr name)) (symbolp (cadr name)) (cadr name) (%drawing-symbol-p (cadr name))))
+        ((and (eq (car name) :method) (consp (cdr name)))
+         (let ((symbol (%drawing-name-symbol (cadr name))))
+           (and symbol
+                (let ((how (%drawing-method-kind symbol)))
+                  (if (eq how :specializers)
+                      (%program-specializer-p (%method-name-specializers (cddr name)))
+                      how)))))
+        (t nil)))
+
+;;; How a method of the generic function named SYMBOL counts, kept for each
+;;; name as `%drawing-names` keeps a function's: t, the program's; nil,
+;;; never (a Gray stream's); or `:specializers`, by its specializers. Asked
+;;; for every method on the stack of every record's walk, so the package's
+;;; name is compared once (#243).
+(defvar %drawing-method-kinds (make-hash-table :test 'eq))
+
+(defun %drawing-method-kind (symbol)
+  (multiple-value-bind (answer found) (gethash symbol %drawing-method-kinds)
+    (if found
+        answer
+        (setf (gethash symbol %drawing-method-kinds)
+              (cond ((%drawing-symbol-p symbol) t)
+                    ((and (symbol-package symbol)
+                          (string= (package-name (symbol-package symbol)) "QUOKKA-GRAY"))
+                     nil)
+                    (t :specializers))))))
+
+;;; The specializers in a method's name, its last element: REST is what
+;;; follows the generic function's name. Not `last`, a library function
+;;; that parses its optional count, on a path that runs for every method on
+;;; the stack.
+(defun %method-name-specializers (rest)
+  (if (consp (cdr rest)) (%method-name-specializers (cdr rest)) (car rest)))
+
+;;; Does a method's list of specializers name one of the program's
+;;; classes? An `(eql object)` specializer names none.
+(defun %program-specializer-p (specializers)
+  (and (consp specializers)
+       (or (and (car specializers) (symbolp (car specializers))
+                (%drawing-symbol-p (car specializers)))
+           (%program-specializer-p (cdr specializers)))))
 
 ;;; Whether a function named SYMBOL can be the one that drew, kept for each
 ;;; name: it is asked for every frame of every record's walk, and depends
@@ -362,6 +422,13 @@
     (%mark-shown child :pending)
     (push (list :add parent child) %display-queue)))
 
+;;; Is RECORD ANCESTOR, or inside it? What closes a menu, a question or
+;;; a list of names asks of a press: one inside it leaves it open.
+(defun %record-within-p (record ancestor)
+  (cond ((null record) nil)
+        ((eq record ancestor) t)
+        (t (%record-within-p (record-parent record) ancestor))))
+
 (defun remove-record (record)
   (%check-shown record "Removing a record")
   (let ((parent (record-parent record)))
@@ -449,6 +516,13 @@
   (%set-fill (record-text record) 0)
   (setf (%text-sent record) nil)
   (%extend-text record string 0 (length string)))
+
+;;; A new text record holding TEXT, with PROPERTIES: what the platform
+;;; makes for a title, a heading or a line of its own.
+(defun %text-record (text &rest properties)
+  (let ((record (apply #'make-text-record properties)))
+    (%extend-text record text 0 (length text))
+    record))
 
 ;;; The message for a text record whose text changed: the characters the
 ;;; page lacks, or all of them when what it has is not known.

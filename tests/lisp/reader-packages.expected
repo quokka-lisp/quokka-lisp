@@ -1,0 +1,10 @@
+=> T
+=> RPE-INSIDE::INSIDE
+=> READ-PACKAGE-ERROR
+=> (T T "RPE-NO-SUCH-PACKAGE")
+=> (T T "RPE-INSIDE")
+=> (T T "RPE-INSIDE")
+=> :READ
+=> :READ
+=> :READ
+=> (T T)

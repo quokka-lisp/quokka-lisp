@@ -193,10 +193,6 @@
   (when complaint
     (add-record container (%text-record complaint :ink :error :complaint t))))
 
-(defun %text-record (text &rest properties)
-  (let ((record (apply #'make-text-record properties)))
-    (%extend-text record text 0 (length text))
-    record))
 
 ;;; ------------------------------------------------------------------------
 ;;; Typing in a field

@@ -98,36 +98,78 @@ flush with nothing changed sends nothing at all.
 
 ## The code that drew it
 
-Phase 5 will offer *Show the code that drew this* on any output, and mock-up
-03 of the environment's design shows why: you right-click the listener's
-prompt and land in the method that prints it, change it, and the next
-prompt is different. That needs every record to remember which function
-made it, from the start; added later, it would mean going back through
-every record-making path.
+A right press on anything a program drew opens a menu that ends with *Show
+the code that drew this*, and mock-up 03 of the environment's design shows
+why that is worth having: you right-click the listener's prompt and land in
+the method that prints it, change it, and the next prompt is different.
+That needs every record to remember which function made it, from the
+start; added later, it would mean going back through every record-making
+path.
 
 The record looks for it when it is made, on the stack: the innermost
 function that is not part of the output machinery. Chapter 86 made every
 frame keep its call, and `%frames` reads them all, but as a list, one cons
-per frame, which is too much to pay per record. So there is a new primitive,
+per frame, which is too much to pay per record. So there is a primitive,
 `%frame-callee`, which returns what one frame called without making
 anything, and the record walks outwards with it:
 
 ```lisp
-(defun %drawing-function ()
-  (do ((i 1 (+ i 1)))
-      ((> i 64) nil)
-    (let ((callee (%frame-callee i)))
-      (cond ((null callee) (return nil))
-            ((%drawing-function-p callee) (return callee))))))
+(defun %drawing-function () (%drawing-function-from 1))
+
+(defun %drawing-function-from (i)
+  (if (> i 64)
+      nil
+      (let ((callee (%frame-callee i)))
+        (cond ((null callee) nil)
+              ((%drawing-function-p callee) callee)
+              (t (%drawing-function-from (+ i 1)))))))
 ```
 
 The machinery is anything named in the standard's package or in one of
 Quokka's own system packages. `format`, `write-string` and the record
 stream's methods are passed over, and the first function a person wrote,
-or the environment's own `listener-prompt`, is the one kept. A method
-counts by the name of its generic function; an anonymous function never
-counts, since the definition around it is the one to show. The walk stops
-at 64 frames, which keeps it bounded (rule 9) on a deep recursion.
+or the environment's own `listener-prompt`, is the one kept. An anonymous
+function never counts, since the definition around it is the one to show.
+A method counts when its generic function does, and also when it is a
+method on one of the system's generic functions specialised on one of the
+program's classes, such as the Tower of Hanoi's `display-viewer` method on
+`hanoi-viewer`. The exception is a method on a Gray stream's generic
+function, which is how text arrives on a stream rather than what the text
+says. The walk stops at 64 frames, which keeps it bounded (rule 9) on a
+deep recursion.
+
+The menu entry asks the record for its function, or the nearest record
+around it that has one, since the platform's own records (a frame, a menu)
+keep none, and shows that function's definition in the inspector, which
+shows its source (`%show-code-buttons` and `%drawing-definition` in
+`lisp/library/ui-commands.lisp`).
+
+We built the recording in phase 4 and left the menu entry for phase 5,
+which then did not build it: for two phases every record paid for the walk
+and nothing read what it found, and the speed work of chapters 111 and 117
+went round it twice. The review after phase 5 asked us to build the entry
+or stop recording (#243). Building it showed that the rule was wrong for
+the code that draws most of all. A method counted only by its generic
+function's name, so a viewer's `display-viewer` method counted as
+`display-viewer`, which is Quokka's, and the walk went past it. In the
+puzzle it found nothing at all: `draw-disk` presents each disk in tail
+position, so its own frame is gone by the time the record is made (a tail
+call reuses the caller's frame, chapters 10 and 86), and the next frame out was the
+`display-viewer` method. Every disk would have answered "nothing drew
+this". With the rule as it is now, a disk names the puzzle's
+`display-viewer` method, which is the code a person would want to change.
+The tail call still hides `draw-disk`, as it hides frames from SBCL's
+backtraces; a program that wants its helper named can call it in any
+position but the last.
+
+The rule costs a little on every record, since the walk asks it of every
+method on the stack. How a generic function's methods count is kept for
+each name, as a function's answer is, and a method's specializers are
+found by a small loop of its own rather than `last`, which parses an
+optional count. A bare record now costs 98 steps more than before, 1,656,
+and a viewer's redisplay costs one or two per cent less, because the walk
+stops at the viewer's own `display-viewer` method instead of looking at
+every frame to the bottom of the stack.
 
 ## Viewers that draw again
 

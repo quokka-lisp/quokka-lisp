@@ -344,20 +344,12 @@
 ;;; A menu of CHOICES, each `(label . thunk)`, put under the name at PLACE in
 ;;; EDITOR: a name with several definitions offers them.
 (defun %open-choice-menu (editor place heading choices)
-  (%close-menu)
-  (let* ((%record-drawer nil)
-         (viewer (record-viewer-of editor))
-         (menu (make-instance 'menu-record
-                              :properties (list :anchor (list (record-id editor) place)))))
+  (let ((%record-drawer nil)
+        (viewer (record-viewer-of editor)))
     (when viewer
-      (let ((title (make-instance 'text-record :properties (list :title t))))
-        (%extend-text title heading 0 (length heading))
-        (add-record menu title))
-      (dolist (choice choices)
-        (let ((thunk (cdr choice)))
-          (add-record menu (%make-button (car choice) t (lambda () (%close-menu) (funcall thunk))))))
-      (add-record (viewer-tile viewer) menu)
-      (setq %open-menu menu))))
+      (%show-menu viewer heading
+                  (mapcar (lambda (choice) (%make-button (car choice) t (cdr choice))) choices)
+                  (list :anchor (list (record-id editor) place))))))
 
 ;;; ------------------------------------------------------------------------
 ;;; Completion (#201)
@@ -669,15 +661,12 @@
         (return))
       (let ((row (make-instance 'presentation-record
                                 :object (first candidate) :type 'symbol
-                                :properties (if (eq i selected) (list :selected t) nil)))
-            (name (make-text-record)))
-        (%extend-text name (second candidate) 0 (length (second candidate)))
-        (add-record row name)
+                                :properties (if (eq i selected) (list :selected t) nil))))
+        (add-record row (%text-record (second candidate)))
         (when (third candidate)
-          (let ((kinds (make-text-record :ink +dim+))
-                (text (format nil "  ~(~{~A~^, ~}~)" (mapcar #'%kind-name (third candidate)))))
-            (%extend-text kinds text 0 (length text))
-            (add-record row kinds)))
+          (add-record row (%text-record (format nil "  ~(~{~A~^, ~}~)"
+                                                (mapcar #'%kind-name (third candidate)))
+                                        :ink +dim+)))
         (add-record record row))
       (setq i (+ i 1)))
     (let ((lambda-list (%name-lambda-list (first (nth selected candidates)))))
@@ -689,10 +678,8 @@
   (substitute #\Space #\- (symbol-name kind)))
 
 (defun %dim-line (text)
-  (let ((block (make-block-record :ink +dim+ :style (make-text-style :fixed nil :small)))
-        (run (make-text-record)))
-    (%extend-text run text 0 (length text))
-    (add-record block run)
+  (let ((block (make-block-record :ink +dim+ :style (make-text-style :fixed nil :small))))
+    (add-record block (%text-record text))
     block))
 
 ;;; A function's or macro's lambda list as text, `(member item list &key key
@@ -839,9 +826,7 @@
   (let ((state %open-completion))
     (when (and state
                (not (eq target (completion-state-editor state)))
-               (not (do ((r target (record-parent r)))
-                        ((null r) nil)
-                      (when (eq r (completion-state-record state)) (return t)))))
+               (not (%record-within-p target (completion-state-record state))))
       (%close-completion))))
 
 ;;; ------------------------------------------------------------------------

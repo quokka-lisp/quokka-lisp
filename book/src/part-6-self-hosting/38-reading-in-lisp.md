@@ -139,6 +139,19 @@ This is the whole reason the reader moved. Every case calls a package function
 from chapter 36, and they are Lisp functions, so a Lisp reader calls them like
 any other.
 
+A package marker the reader cannot follow is an error of a particular kind.
+SBCL signals a condition that is a `reader-error`, since the text could not
+be read, and a `package-error` too, since the trouble is a package, and its
+message names both the symbol and the package: "The symbol "INSIDE" is not
+external in the RPE-INSIDE package." Quokka signals the same pair, a
+`%reader-package-error`, with SBCL's three messages: a package that does
+not exist, a symbol that is not in the package, and one that is there but
+not external. The first version said only "that symbol is not external in
+its package", which left the person to work out which symbol and which
+package, and a missing symbol got the same words as an internal one; the
+review after phase 5 found it (#243), and `tests/lisp/reader-packages.lisp`
+now holds Quokka to SBCL's answers.
+
 `reader.lisp` comes *before* `packages.lisp` in the library, because
 `packages.lisp` must be the last file the Rust reader reads: its last form
 adopts every system symbol into a package. That works because a compiled call

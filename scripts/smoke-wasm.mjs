@@ -325,7 +325,19 @@ checkAnswer("(solve 3)", "((0 . 2) (0 . 1) (2 . 1) (0 . 2) (1 . 0) (1 . 2) (0 . 
 checkAnswer("(length (solve 10))", "1023");
 checkAnswer("(car (last (positions 3)))", "#(NIL NIL (1 2 3))");
 checkAnswer("(macroexpand-1 '(define-viewer hanoi-viewer () ((disks :initform 4)) (:minimum-size 320 220)))",
-  "(PROGN (DEFCLASS HANOI-VIEWER (VIEWER) ((DISKS :INITFORM 4))) (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)))");
+  "(PROGN (DEFCLASS HANOI-VIEWER (VIEWER) ((DISKS :INITFORM 4))) (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)) (QUOTE HANOI-VIEWER))");
+// The page names a key held with modifiers as the world does, in one order
+// (#243): keyName against %page-key-name, for every set of the four.
+{
+  const { keyName } = await import("../crates/quokka-wasm/www/renderer.js");
+  const sets = [...Array(16).keys()].map((m) => ["control", "alt", "shift", "meta"].filter((_, i) => m & (1 << i)));
+  const page = sets.map((set) => keyName({
+    ctrlKey: set.includes("control"), altKey: set.includes("alt"),
+    shiftKey: set.includes("shift"), metaKey: set.includes("meta"), key: "s", code: "KeyS",
+  }));
+  const keys = sets.map((set) => `(${[...set.map((m) => `:${m}`), ":s"].join(" ")})`).join(" ");
+  checkAnswer(`(mapcar #'quokka::%page-key-name '(${keys}))`, `(${page.map((n) => JSON.stringify(n)).join(" ")})`);
+}
 // Section 7: the tile opens beside the listener, with the focus, at move 0.
 checkAnswer("(open-viewer 'hanoi-viewer :disks 4)", "#<HANOI-VIEWER Tower of Hanoi · move 0 of 15>");
 if (screen5.focus !== tileNode()) failGate("the new tile should have the focus", screen5.dump());

@@ -148,7 +148,7 @@ what it means:
 
 ```
 HANOI> (macroexpand-1 '(define-viewer hanoi-viewer () ((disks :initform 4)) (:minimum-size 320 220)))
-(PROGN (DEFCLASS HANOI-VIEWER (VIEWER) ((DISKS :INITFORM 4))) (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)))
+(PROGN (DEFCLASS HANOI-VIEWER (VIEWER) ((DISKS :INITFORM 4))) (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)) (QUOTE HANOI-VIEWER))
 ```
 
 Quokka prints it on one line, since it has no pretty printer yet to break
@@ -157,6 +157,8 @@ it where the parts begin.
 A viewer is a class whose superclass is `viewer`, and each option is a
 method on one of the functions the window manager calls. Anything you can
 say with an option you could also say with a `defmethod` of your own.
+The quoted name at the end is the form's value: `define-viewer` answers the
+viewer's name, as `defun` answers the function's.
 
 ## 5. Drawing
 

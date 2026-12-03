@@ -120,6 +120,18 @@ error. A character is now the key that types it, as CLIM's gestures allow:
 `#\Newline`, `#\Escape`, `#\Tab`, `#\Space`, `#\Backspace` and
 `#\Rubout`, are the keys of those names.
 
+A key that is none of these is refused when the command is defined, with a
+message that says what a key is: a keyword, a character, or a list of the
+modifiers `:control`, `:alt`, `:shift` and `:meta` ending in one of those
+(`%check-command-keys`). Before the review after phase 5 (#243), a string
+such as `"n"` got through the definition and failed later, as "The value
+"n" is not of type SYMBOL" from the function that names keys for the page,
+which says nothing about where the mistake was. The page spells a key held
+with modifiers in one order, `Control+Alt+Shift+Meta+`, and the world
+builds that prefix in one function, `%modifier-prefix`, which a line of
+`smoke-wasm.mjs` holds to the page's own `keyName` for all sixteen sets of
+modifiers.
+
 ## What did it cost?
 
 No Rust. In `ui-commands.lisp`, a command keeps a `:confirm` function, its

@@ -484,8 +484,10 @@ it leaves alone an error inside a form the listener runs
 
 ### 7. Every record remembers the code that drew it
 
-Phase 5's right-click menu offers *Show the code that drew this* on any
-output (design, *Point at anything*), and phase 4 must keep what it needs.
+The menu a right press opens offers *Show the code that drew this* on
+anything a program drew (design, *Point at anything*; built in #243): the
+definition of the function the record, or the nearest record around it,
+keeps, shown in the inspector (`%show-code-buttons`, `%drawing-definition`).
 When a record is made, `%drawing-function` asks the machine for the
 innermost frame whose function is not part of the output machinery, one
 frame at a time through the primitive `%frame-callee`, which walks the
@@ -493,14 +495,18 @@ frame chain and allocates nothing; it looks at most 64 frames out, and the
 record keeps that function. A function counts as machinery when its name is
 in `COMMON-LISP`, `KEYWORD`, or one of Quokka's system packages (`QUOKKA`,
 `QUOKKA-GRAY`, `QUOKKA-UI`, `QUOKKA-MOP`, `QUOKKA-DEBUG`, `QUOKKA-THREAD`);
-a method counts by its generic function's name, and a local or anonymous
-function never counts, since the function around it is the definition to
-show. So the prompt's record names the environment's own `listener-prompt`
+a local or anonymous function never counts, since the function around it is
+the definition to show. A method counts when its generic function does,
+and also when it is a method on a system generic function specialised on a
+program's class: a viewer's `display-viewer` method is the program's code
+(#243; until then a method counted by its generic function's name alone,
+and every record Hanoi's puzzle drew named nothing). So the prompt's record names the environment's own `listener-prompt`
 (`QUOKKA-ENV`), and a line `dump-db` printed names `dump-db`. One
 consequence, noted in review: a program's own method on a Gray stream
 generic function, such as `stream-write-char`, is named in `QUOKKA-GRAY` and
 counts as machinery, so the record names the function that wrote to that
-stream; we think that is the right answer.
+stream; we think that is the right answer, and #243 kept it as an exception
+to the rule for methods.
 
 ### 8. Layout is part of the protocol
 
