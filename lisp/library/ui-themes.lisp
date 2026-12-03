@@ -63,8 +63,10 @@
 
 ;;; Show THEME from now on: the page is told, and draws everything in it.
 (defun use-theme (theme)
-  (setq *theme* theme)
-  (%queue-message (lambda () (%theme-message *theme*)))
+  (%in-command-loop
+   (lambda ()
+     (setq *theme* theme)
+     (%queue-message (lambda () (%theme-message *theme*)))))
   theme)
 
 ;;; The colours of INK, `(name light dark)`, or nil.
@@ -72,13 +74,16 @@
   (%assoc-eq ink (theme-inks theme)))
 
 ;;; Give INK these colours in the theme, telling the page.
+;;; In the command loop (#234), which `define-ink` and `shade` come to here.
 (defun %set-theme-ink (ink light dark)
-  (let ((entry (%theme-ink ink)))
-    (if entry
-        (setf (second entry) light (third entry) dark)
-        (setf (theme-inks *theme*) (append (theme-inks *theme*) (list (list ink light dark)))))
-    (%queue-message (lambda () (list :theme-inks (list (list ink light dark)))))
-    ink))
+  (%in-command-loop
+   (lambda ()
+     (let ((entry (%theme-ink ink)))
+       (if entry
+           (setf (second entry) light (third entry) dark)
+           (setf (theme-inks *theme*) (append (theme-inks *theme*) (list (list ink light dark)))))
+       (%queue-message (lambda () (list :theme-inks (list (list ink light dark))))))))
+  ink)
 
 ;;; `(define-ink +sky+ :light "#cfe8f7" :dark "#1d2b3a")`: a new ink, a
 ;;; constant whose value is its name, `:sky`, with a colour for a light page

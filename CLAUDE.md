@@ -40,7 +40,7 @@ winding down), #265 (a background debugger says one line before it waits),
   told inside it.
 
 Two numbers that are asserted in tests and change with the library: a warm
-rebuild reports `(:FORMS 3339 :REPLACED 2367)` (`differential.rs`), and the
+rebuild reports `(:FORMS 3343 :REPLACED 2370)` (`differential.rs`), and the
 image format is 14.
 
 **Where the history is.** This file holds what is standing. How each step
@@ -300,8 +300,9 @@ find out why** (dumps in `target/fixpoint/`).
 
 - **Output records belong to the command loop. Never touch a record from
   another process**: `post-to-command-loop`, `call-in-command-loop`, or build
-  detached and post the attach (#234 lists the exported functions that do not
-  yet obey this).
+  detached and post the attach. The exported functions that change the page
+  take themselves there (`%in-command-loop`), and a change to a record on
+  the page from another process signals (`%check-command-loop`, #234).
 - The environment waits only on `%await-event`.
 - A record's properties are names, never CSS.
 - **Anything new that puts a record on the page during a flush must drop the

@@ -319,6 +319,20 @@ Identities of records are taken with an atomic compare-and-swap, so a
 process may build records detached, as a drawing is built, and post only
 the attaching.
 
+The functions a person calls to change the page take themselves to the
+command loop (#234): `open-viewer` always; `close-viewer`, `set-layout`,
+`redisplay`, `use-theme`, `define-ink` and `shade` unless there is no page
+(a world at a terminal); and `(setf record-property)` and `focus-record`
+for a record that is on the page. Anything else that would change a record
+on the page, or on its way there, from another process (`add-record`,
+`insert-record`, `remove-record`, `replace-record`, writing text, an
+editor's text, a `flush-display` with something to send) signals an error
+before it changes anything, naming `post-to-command-loop` and
+`call-in-command-loop`, so the rule is enforced and not only written down. Until #234 half the exported functions obeyed
+it and half changed records in the caller's thread, and nothing noticed:
+a form adding 4,000 text records to a viewer on the page while keys were
+pressed left 3,995 on the page.
+
 **A listener form runs in a thread of its own** (#148). Enter starts one
 for the entry. Its standard streams are a listener stream that keeps what
 the thread writes and hands it to the command loop every `%lines-a-flush`

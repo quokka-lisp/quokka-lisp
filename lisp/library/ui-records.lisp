@@ -157,10 +157,15 @@
 (defun record-property (record name)
   (getf (record-properties record) name))
 
+;;; A record on the page is changed in the command loop, and a form's
+;;; thread that changes one is taken there (#234); one not on the page,
+;;; being built, is the builder's to change where it is.
 (defun %set-record-property (record name value)
-  (setf (getf (record-properties record) name) value)
-  (%note-change record (list :set name))
-  value)
+  (if (and (%record-shown record) (not (%process-main-p (%current-process))))
+      (call-in-command-loop (lambda () (%set-record-property record name value)))
+      (progn (setf (getf (record-properties record) name) value)
+             (%note-change record (list :set name))
+             value)))
 
 (defsetf record-property %set-record-property)
 
@@ -284,6 +289,23 @@
 
 (defvar %display-queue nil)
 
+;;; Only the command loop changes what is on the page (docs/display.md,
+;;; decision 6). A change from another process was queued all the same:
+;;; a form adding 4,000 text records to a viewer on the page from its
+;;; thread, while keys were pressed, left 3,995 on the page, and the
+;;; page's tree and the world's disagreed from the 3,138th on (#234). So it
+;;; is refused, saying how to do it, before anything is changed: every
+;;; function that changes a record asks first, when the record is on the
+;;; page or on its way there. The functions a person calls take themselves
+;;; to the command loop; this is what a forgotten one meets.
+(defun %check-command-loop (what)
+  (unless (%process-main-p (%current-process))
+    (error "~A changes the page from a process that is not the command loop: do it in a function given to ~S or ~S."
+           what 'post-to-command-loop 'call-in-command-loop)))
+
+(defun %check-shown (record what)
+  (when (%record-shown record) (%check-command-loop what)))
+
 (defun %note-change (record note)
   (when (eq (%record-shown record) t)
     (cond ((eq (car note) :text)
@@ -316,12 +338,14 @@
 ;;; that a record added and taken away again before the flush cannot throw
 ;;; the places of the others out.
 (defun add-record (parent child)
+  (%check-shown parent "Adding a record")
   (setf (record-parent child) parent)
   (vector-push-extend child (%record-children parent))
   (%note-added parent child)
   child)
 
 (defun insert-record (parent child index)
+  (%check-shown parent "Adding a record")
   (let* ((children (%record-children parent))
          (count (length children)))
     (setf (record-parent child) parent)
@@ -339,6 +363,7 @@
     (push (list :add parent child) %display-queue)))
 
 (defun remove-record (record)
+  (%check-shown record "Removing a record")
   (let ((parent (record-parent record)))
     (when parent
       (let* ((children (%record-children parent))
@@ -365,6 +390,7 @@
 
 ;;; Put NEW where OLD is, in OLD's parent.
 (defun replace-record (old new)
+  (%check-shown old "Replacing a record")
   (let ((parent (record-parent old)))
     (when parent
       (let* ((children (%record-children parent))
@@ -402,6 +428,7 @@
 ;;; characters stored: `vector-push-extend` for each one cost 3,300 steps a
 ;;; character (#166).
 (defun %extend-text (record string start end)
+  (%check-shown record "Writing text")
   (let* ((text (record-text record))
          (fill (fill-pointer text))
          (needed (+ fill (- end start)))
@@ -440,6 +467,7 @@
 ;;; Replace an editor's text, as the world sees it: the page is told only
 ;;; when NOTIFY, since an edit the page reported is already on it.
 (defun set-editor-text (editor text &key (start (length text)) (end start) (notify t))
+  (%check-shown editor "Changing an editor's text")
   (setf (editor-text editor) text
         (editor-start editor) start
         (editor-end editor) end)
@@ -466,10 +494,12 @@
 (defvar %focused-record nil)
 
 (defun focus-record (record)
-  (setq %focused-record record)
-  (when (%record-shown record)
-    (push (list :focus record) %display-queue))
-  record)
+  (if (and (%record-shown record) (not (%process-main-p (%current-process))))
+      (call-in-command-loop (lambda () (focus-record record)))
+      (progn (setq %focused-record record)
+             (when (%record-shown record)
+               (push (list :focus record) %display-queue))
+             record)))
 
 ;;; ------------------------------------------------------------------------
 ;;; Nodes and messages, as the renderer reads them (docs/display.md,
@@ -664,6 +694,7 @@
 ;;; `%wire-text`, so a binding of `*print-base*` or `*package*` in the
 ;;; program cannot change what the renderer reads.
 (defun flush-display ()
+  (when %display-queue (%check-command-loop "Sending what changed"))
   (let ((messages (%take-messages)))
     (when messages
       (%display (%wire-text messages)))

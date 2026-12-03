@@ -62,6 +62,40 @@ moment, the primitive leaves a mark instead, and the loop's next
 and for the same reason: a post that falls between the loop's look at its
 queue and its wait would otherwise be lost.
 
+A rule that only the documentation states is kept only by people who have
+read it. We wrote it down in phase 5 and used it in `open-viewer` and in
+the drawing functions, and the review after phase 5 found that half the
+exported functions did not obey it (#234). `close-viewer`, `redisplay`,
+`set-layout`, `use-theme`, `define-ink`, `shade`, `focus-record` and
+`(setf record-property)`, typed at the listener, ran in the form's thread
+and changed records there, and nothing noticed: a form that added 4,000
+text records to a viewer on the page while keys were being pressed left
+3,995 on the page, and from the 3,138th on the page and the world disagreed
+about what was where. The Hanoi tutorial's last exercise even tells the
+reader to call `redisplay` from a process of their own.
+
+Now those functions take themselves to the command loop. A small helper
+runs a function at once in the command loop, or where there is no page at
+all (a world at a terminal), and otherwise through `call-in-command-loop`:
+
+```lisp
+(defun %in-command-loop (thunk)
+  (if (or (null *surface*) (%process-main-p (%current-process)))
+      (funcall thunk)
+      (call-in-command-loop thunk)))
+```
+
+`(setf record-property)` and `focus-record` go there only for a record that
+is on the page, since a record being built, detached, is its builder's to
+change. And the rule is enforced: every function that changes a record
+(adding, inserting, removing or replacing one, writing text, setting an
+editor's text) first asks, when the record is on the page or on its way
+there, whether it runs in the command loop, and outside it signals an error
+that names `post-to-command-loop` and `call-in-command-loop`, before it has
+changed anything. So does a `flush-display` with something to send. Adding a record to the
+listener's transcript from a form now says so, in the debugger, where
+before it raced the command loop and sometimes lost.
+
 ## A form in its own thread
 
 Enter now makes the entry's records, in the command loop, and starts a

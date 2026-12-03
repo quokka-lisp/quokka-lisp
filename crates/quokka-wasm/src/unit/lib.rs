@@ -1583,6 +1583,40 @@ fn output_after_a_stop_stays_with_its_form() {
     );
 }
 
+/// Only the command loop changes the page (#234). A form at the listener
+/// runs in a thread of its own; `(setf record-property)` on a record that
+/// is on the page goes to the command loop and reaches the page, and adding
+/// a record there directly is refused with a message that says how.
+#[test]
+fn a_form_changes_the_page_only_through_the_command_loop() {
+    let (mut q, first) = listener();
+    let set = type_in(
+        &mut q,
+        focused(&first),
+        "(progn (setf (quokka-ui:record-property (quokka::%listener-transcript quokka-env:*listener*) :probe) 42) :set)",
+        "Enter",
+    );
+    assert!(set.contains("\":SET\""), "{set}");
+    assert!(set.contains(":PROBE 42"), "the page is told: {set}");
+    let added = type_in(
+        &mut q,
+        focused(&set),
+        "(quokka-ui:add-record (quokka::%listener-transcript quokka-env:*listener*) (quokka-ui:make-text-record))",
+        "Enter",
+    );
+    assert!(
+        added.contains(
+            "Adding a record changes the page from a process that is not the command loop"
+        ),
+        "{added}"
+    );
+    assert!(added.contains("POST-TO-COMMAND-LOOP"), "{added}");
+    // The debugger waits at the listener; its first restart goes back.
+    let left = type_in(&mut q, focused(&added), "0", "Enter");
+    let next = type_in(&mut q, focused(&left), "(+ 40 2)", "Enter");
+    assert!(next.contains("NIL \"42\")"), "{next}");
+}
+
 /// No form typed at the listener can take the listener away (#230), nor
 /// can a Stop or a reload afterwards. `*package*` left as something that is
 /// not a package goes back to the package before, with a line saying so; a

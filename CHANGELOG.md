@@ -318,6 +318,12 @@ What a stopped form printed last stays in its own entry, and output with no
 form running goes above the prompt, never under it
 ([#233](https://github.com/quokka-lisp/quokka-lisp/issues/233)).
 
+`close-viewer`, `redisplay`, `set-layout`, `use-theme`, `define-ink`,
+`shade`, `focus-record` and `(setf record-property)` take themselves to the
+command loop, and any other change to the page from another process
+signals an error naming `post-to-command-loop`
+([#234](https://github.com/quokka-lisp/quokka-lisp/issues/234)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

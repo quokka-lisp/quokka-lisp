@@ -732,6 +732,12 @@
 ;;; the commands that would close the viewer not apply (decided with #128:
 ;;; unsaved work is the application's policy, not the platform's).
 (defgeneric close-viewer (viewer))
+;;; In the command loop, whoever calls it (#234): the least specific
+;;; `:around`, so an application's primary methods run there; an `:around`
+;;; method of its own, being more specific, runs first, where it was
+;;; called.
+(defmethod close-viewer :around ((viewer viewer))
+  (%in-command-loop (lambda () (call-next-method))))
 (defmethod close-viewer ((viewer viewer))
   ;; A viewer in a layout's slot leaves the slot empty, which keeps the
   ;; focus; any other takes its tile away (#304).

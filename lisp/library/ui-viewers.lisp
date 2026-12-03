@@ -648,6 +648,18 @@
 ;;; zooming again puts every tile back where it was.
 
 (defvar *surface* nil)
+
+;;; Run THUNK where the page is changed (#234): at once in the command
+;;; loop, and where there is no page, a world at a terminal; from a form's
+;;; thread or any other process, in the command loop, waiting for it. The
+;;; functions a person calls to change the page go through this, as
+;;; `open-viewer` always did: the first thing anyone types after it is
+;;; `close-viewer`, and the Hanoi tutorial's last exercise calls `redisplay`
+;;; from a thread of its own.
+(defun %in-command-loop (thunk)
+  (if (or (null *surface*) (%process-main-p (%current-process)))
+      (funcall thunk)
+      (call-in-command-loop thunk)))
 (defvar %focused-viewer nil)
 (defvar %zoomed nil)
 ;;; The command line, docked under the tiles, and the viewer a command typed
@@ -745,10 +757,12 @@
 ;;; the page is marked as gone from it, so that it is sent whole when it
 ;;; comes back: the page forgets what a layout leaves out.
 (defun set-layout (layout)
-  (let ((before (visible-viewers)))
-    (setq *surface* layout)
-    (unless (member %zoomed (%layout-viewers layout)) (setq %zoomed nil))
-    (%relayout before))
+  (%in-command-loop
+   (lambda ()
+     (let ((before (visible-viewers)))
+       (setq *surface* layout)
+       (unless (member %zoomed (%layout-viewers layout)) (setq %zoomed nil))
+       (%relayout before))))
   layout)
 
 (defun %relayout (before)
@@ -798,8 +812,7 @@
 ;;; that keeps its identity keeps its node in the page, and so its caret.
 
 (defun redisplay (viewer)
-  (%redisplay-contents viewer)
-  (flush-display)
+  (%in-command-loop (lambda () (%redisplay-contents viewer) (flush-display)))
   viewer)
 
 ;;; ------------------------------------------------------------------------
