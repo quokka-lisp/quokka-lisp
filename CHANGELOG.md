@@ -413,6 +413,18 @@ kept by the snapshot and one by the journal. The test found that a world left ha
 made by a tab that died broke the start page for good; it is now left off
 the list ([#226](https://github.com/quokka-lisp/quokka-lisp/issues/226)).
 
+Two processes never take one journal number, which made replay skip the
+second entry; the data journal gives back a stored list that begins with
+`:stored` and a bit vector as they were, and refuses by name a circular
+structure, an uninterned symbol and a vector it would give back changed; a
+store prints as itself, where inside a transaction its printing never
+ended; a definition journalled in a package the world no longer has is not
+replayed, and replay says why; a transaction nested in one on another store
+is its own, as the design now says
+([#228](https://github.com/quokka-lisp/quokka-lisp/issues/228)). Weak
+tables for the stores' tables are
+[#312](https://github.com/quokka-lisp/quokka-lisp/issues/312).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

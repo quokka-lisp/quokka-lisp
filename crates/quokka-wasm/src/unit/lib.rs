@@ -3029,6 +3029,172 @@ fn replaying_the_journals_writes_none() {
     }
 }
 
+/// Two processes that take journal numbers at once never take the same one
+/// (#228): the listener's form, the command loop and a thread in a
+/// transaction each take them, and replay skips an entry whose number it
+/// has seen. Run in slices of a prime number of steps, so that each process
+/// is preempted at every point of the loop in turn.
+#[test]
+fn two_processes_never_take_one_journal_number() {
+    let mut q = world();
+    let (out, _) = pump(
+        &mut q,
+        "(let* ((theirs nil) \
+                (thread (quokka-thread:make-thread \
+                          (lambda () (dotimes (i 400) (push (quokka::%reserve-journal-number) theirs))))) \
+                (ours nil)) \
+           (dotimes (i 400) (push (quokka::%reserve-journal-number) ours)) \
+           (quokka-thread:join-thread thread) \
+           (let ((all (append ours theirs))) \
+             (list (length all) (length (remove-duplicates all)))))",
+        37,
+    );
+    assert_eq!(out, "(800 800)\n");
+}
+
+/// The data journal carries back every value it accepts as it was (#228),
+/// and refuses by name what it cannot carry. A list a program stored that
+/// begins with `:stored` was read back as a reference to a stored object,
+/// a bit vector came back a general vector, a circular list was never
+/// written at all (the encoder did not return), and an uninterned symbol
+/// came back as another symbol.
+#[test]
+fn the_data_journal_carries_back_what_it_accepts() {
+    let mut q = world();
+    pump(
+        &mut q,
+        "(defun round-trip (value) \
+           (let ((read (with-standard-io-syntax \
+                         (let ((*read-eval* nil) (*package* (find-package \"KEYWORD\"))) \
+                           (read-from-string (quokka::%journal-text (quokka::%journal-value value))))))) \
+             (quokka::%check-journal-value read nil nil) \
+             (quokka::%journal-object read))) \
+         (defun refused (value) \
+           (handler-case (progn (quokka::%journal-value value) :written) \
+             (error (c) (if (search \"cannot be written to the journal\" (princ-to-string c)) :refused c))))",
+        100_000,
+    );
+    let values = [
+        "(list :stored 1 1)",
+        "(list 1 :stored 2 3)",
+        "(list :quote 5)",
+        "(list :quote :quote :stored)",
+        "(vector 1 (list :stored 9 9) \"s\")",
+    ];
+    for value in values {
+        let form = format!("(let ((v {value})) (equalp (round-trip v) v))");
+        assert_eq!(pump(&mut q, &form, 100_000).0, "T\n", "{value}");
+    }
+    assert_eq!(
+        pump(
+            &mut q,
+            "(let ((b (round-trip #*101))) (list b (simple-bit-vector-p b)))",
+            100_000
+        )
+        .0,
+        "(#*101 T)\n"
+    );
+    pump(
+        &mut q,
+        "(defclass knob () ((n :initform 0)) (:metaclass quokka-stores:stored-class)) \
+         (defvar *knobs* (quokka-stores:make-store)) \
+         (defvar *knob* (quokka-stores:store-add *knobs* (make-instance 'knob)))",
+        100_000,
+    );
+    assert_eq!(
+        pump(
+            &mut q,
+            "(let ((v (round-trip (list *knob* (list :stored 1 1))))) \
+               (list (eq (first v) *knob*) (second v)))",
+            100_000
+        )
+        .0,
+        "(T (:STORED 1 1))\n"
+    );
+    let refused = [
+        "(let ((l (list 1 2))) (setf (cdr (cdr l)) l) l)",
+        "(let ((v (vector 1 2))) (setf (aref v 1) (list v)) v)",
+        "(make-symbol \"G\")",
+        "(list 1 (make-symbol \"G\"))",
+        "(make-array 2 :element-type '(unsigned-byte 8) :initial-element 0)",
+        "(make-array 2 :adjustable t :initial-element 0)",
+        "(make-array '(2 2) :initial-element 0)",
+    ];
+    for value in refused {
+        q.submit(&format!("(refused {value})")).expect("idle");
+        let mut out = String::new();
+        for _ in 0..1_000 {
+            if !q.run(100_000) {
+                break;
+            }
+        }
+        assert!(!q.busy(), "{value} never returned");
+        out.push_str(&q.take_output());
+        assert_eq!(out, ":REFUSED\n", "{value}");
+    }
+}
+
+/// A definition in the definitions journal whose package the world no
+/// longer has is not replayed, and replay says why (#228). It was read in
+/// whichever package was current, and so defined another symbol.
+#[test]
+fn a_definition_in_a_missing_package_is_not_replayed() {
+    let entry = |sequence: u32, package: &str, text: &str| {
+        let payload = format!("{sequence} {package}\n{text}");
+        format!("{}:{payload}", payload.chars().count())
+    };
+    let mut q = world();
+    q.set_journal(
+        "definitions",
+        &format!(
+            "{}{}",
+            entry(1, "NO-SUCH-PACKAGE", "(defvar *lost* 1)"),
+            entry(2, "COMMON-LISP-USER", "(defvar *kept* 2)")
+        ),
+    );
+    q.start("%RUN-ENVIRONMENT").expect("starts");
+    let shown = settle(&mut q);
+    let said = q.take_output();
+    assert!(
+        said.contains(
+            "the journal's entry 1 was not replayed: \
+             the definition is in package NO-SUCH-PACKAGE, which this world does not have"
+        ),
+        "{said}"
+    );
+    let answer = ask(&mut q, &shown, "(list (boundp '*lost*) *kept*)");
+    assert!(answer.contains("(NIL 2)"), "{answer}");
+}
+
+/// A store prints as itself, inside a transaction too (#228): printed as a
+/// structure, it printed every object it holds, and inside a transaction
+/// its transaction, whose store was the store, until the step allowance
+/// ran out.
+#[test]
+fn a_store_prints_inside_a_transaction() {
+    let mut q = world();
+    q.submit(
+        "(defvar *s* (quokka-stores:make-store :name \"Cards\" :journalled t)) \
+         (quokka-stores:with-transaction (*s*) \
+           (format t \"~S~%\" (list *s* (quokka::store-transaction *s*))))",
+    )
+    .expect("idle");
+    for _ in 0..1_000 {
+        if !q.run(100_000) {
+            break;
+        }
+    }
+    assert!(!q.busy(), "printing never ended");
+    let out = q.take_output();
+    assert!(
+        out.contains(
+            "(#<QUOKKA-STORES:STORE 1 \"Cards\", journalled, 0 objects> \
+             #<QUOKKA::TRANSACTION open on store 1>)"
+        ),
+        "{out}"
+    );
+}
+
 /// A form that does not end on replay cannot keep a world from opening
 /// (#223): Stop gives up the entry being replayed, says so, and replay
 /// goes on with the next, which runs. The entry is shown marked as not run

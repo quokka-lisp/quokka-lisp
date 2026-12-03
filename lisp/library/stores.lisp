@@ -135,6 +135,22 @@
 (defstruct (transaction (:constructor %make-transaction (store)) (:copier nil))
   store (log nil) (state :open))
 
+;;; A store prints as its number, its name and how many objects it has, and
+;;; a transaction as its state and its store's number. The printer's way
+;;; with a structure is to print every slot: a store's every object, and
+;;; inside a transaction the store's transaction, whose store is the store,
+;;; and so on without end (#228).
+(defmethod print-object ((store store) stream)
+  (print-unreadable-object (store stream :type t)
+    (format stream "~D~@[ ~S~]~:[~;, journalled~], ~D object~:P"
+            (store-id store) (store-name store) (store-journalled store)
+            (hash-table-count (store-numbers store)))))
+
+(defmethod print-object ((transaction transaction) stream)
+  (print-unreadable-object (transaction stream :type t)
+    (format stream "~(~A~) on store ~D" (transaction-state transaction)
+            (store-id (transaction-store transaction)))))
+
 (defmacro with-transaction ((store) &body body)
   `(%call-with-transaction ,store (lambda () ,@body)))
 
@@ -541,15 +557,55 @@
                          (list name))))
                  (class-slots (class-of object)))))
 
-;;; VALUE as the journal writes it; an error if it cannot be.
+;;; VALUE as the journal writes it; an error if it cannot be (#228).
+;;;
+;;; A stored object is written as `(:stored store number)`, so a list a
+;;; program stored that begins with `:stored` would be read back as a
+;;; reference: a cons whose car is `:stored` or `:quote` is written as
+;;; `(:quote car . rest)`, and only replay's reader takes the tag off. A
+;;; string, a simple bit vector and a simple vector are written as the
+;;; printer writes them, and are read back so; a vector of another element
+;;; type, one with a fill pointer or adjustable, and an array of more than
+;;; one dimension would come back a simple vector, or not at all, and are
+;;; refused. So are a circular structure, which the printer would never
+;;; finish, and an uninterned symbol, which would be read back as another.
+;;; A structure shared by two places is written twice and comes back as
+;;; two.
 (defun %journal-value (value)
-  (cond ((or (numberp value) (characterp value) (stringp value) (symbolp value)) value)
+  (if (or (consp value) (simple-vector-p value))
+      (%journal-structure value (make-hash-table :test 'eq))
+      (%journal-atom value)))
+
+(defun %journal-atom (value)
+  (cond ((and (symbolp value) (null (symbol-package value)))
+         (error "the uninterned symbol ~S cannot be written to the journal: it would be read back as another symbol"
+                value))
+        ((or (numberp value) (characterp value) (symbolp value) (stringp value)
+             (simple-bit-vector-p value))
+         value)
         ((object-store value)
          (list :stored (store-id (object-store value))
                (gethash value (store-numbers (object-store value)))))
-        ((consp value) (cons (%journal-value (car value)) (%journal-value (cdr value))))
-        ((vectorp value) (map 'vector #'%journal-value value))
+        ((arrayp value)
+         (error "~S cannot be written to the journal: of arrays, only a string, a simple bit vector and a simple vector can"
+                value))
         (t (error "~S cannot be written to the journal" value))))
+
+;;; A cons or a simple vector, whose parts are written in turn. SEEN holds
+;;; the conses and vectors VALUE is inside, to find one inside itself.
+(defun %journal-structure (value seen)
+  (cond ((not (or (consp value) (simple-vector-p value))) (%journal-atom value))
+        ((gethash value seen)
+         (error "a circular structure cannot be written to the journal"))
+        (t
+         (setf (gethash value seen) t)
+         (prog1 (if (consp value)
+                    (let ((rest (%journal-structure (cdr value) seen)))
+                      (if (or (eq (car value) :stored) (eq (car value) :quote))
+                          (list* :quote (car value) rest)
+                          (cons (%journal-structure (car value) seen) rest)))
+                    (map 'vector (lambda (v) (%journal-structure v seen)) value))
+           (remhash value seen)))))
 
 (defun %journal-text (entry)
   (with-standard-io-syntax
@@ -644,13 +700,17 @@
                         (class-slots (class-of object)))))
     (when gained (shared-initialize object gained))))
 
-;;; A journalled value as an object: a stored object found by its numbers.
-;;; `%check-entry` has made sure that every one is there.
+;;; A journalled value as an object: a stored object found by its numbers,
+;;; and a cons the journal tagged `:quote` with the tag taken off
+;;; (`%journal-value`). `%check-entry` has made sure that every stored
+;;; object is there. A journal written before #228 has no `:quote`.
 (defun %journal-object (value)
   (cond ((and (consp value) (eq (car value) :stored))
          (gethash (third value) (store-objects (gethash (second value) %stores))))
+        ((and (consp value) (eq (car value) :quote) (consp (cdr value)))
+         (cons (cadr value) (%journal-object (cddr value))))
         ((consp value) (cons (%journal-object (car value)) (%journal-object (cdr value))))
-        ((and (vectorp value) (not (stringp value))) (map 'vector #'%journal-object value))
+        ((simple-vector-p value) (map 'vector #'%journal-object value))
         (t value)))
 
 ;;; Check ENTRY whole and answer its store, or signal an error before
@@ -713,8 +773,10 @@
                        (and (eq other store) (assoc (third value) added)))
              (error "the journal refers to object ~S of store ~S, which this world does not have"
                     (third value) (second value)))))
+        ((and (consp value) (eq (car value) :quote) (consp (cdr value)))
+         (%check-journal-value (cddr value) store added))
         ((consp value)
          (%check-journal-value (car value) store added)
          (%check-journal-value (cdr value) store added))
-        ((and (vectorp value) (not (stringp value)))
+        ((simple-vector-p value)
          (map nil (lambda (v) (%check-journal-value v store added)) value))))

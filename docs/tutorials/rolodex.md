@@ -47,9 +47,11 @@ other; your program is where they meet.
 ## 2. A card, and a store to keep them in
 
 A card is a class with a slot for each thing you want to remember. Its
-superclass, `private-object`, is a promise: a card never leaves this world.
-If you export the Rolodex to give it to someone, it goes without your
-cards, and Quokka refuses to export a card it finds anywhere else.
+superclass, `private-object`, marks a card as yours, to stay in this world.
+Export arrives in phase 8: a Rolodex you export to give to someone will go
+without your cards, and Quokka will refuse to export a card it finds
+anywhere else. Until then the class is empty and nothing reads it, so your
+cards are marked before there is anything to keep them from.
 
 ```lisp
 (defclass card (private-object)
@@ -72,8 +74,8 @@ keep its contents safe:
   "Every card in the Rolodex.")
 ```
 
-`:private t` makes it a private store, which an export writes as an empty
-one. `:journalled t` means that every change to it is written to the
+`:private t` makes it a private store, which an export will write as an
+empty one (phase 8; for now nothing reads the flag). `:journalled t` means that every change to it is written to the
 world's journal the moment it happens, so a card you add survives a crash a
 second later, long before the next snapshot. `:name` is only for people: the
 store's messages call it by that name, and since the variable is the name

@@ -28,8 +28,34 @@
 ;;;; failure between the two the journals may still hold entries the
 ;;;; snapshot has.
 
-;;; The number of the last entry this world wrote, reserved or replayed.
+;;; The number of the last entry this world wrote, reserved or replayed,
+;;; until #228: a world rebuilt from one that has it goes on counting.
 (defvar %journal-sequence 0)
+
+;;; The number of the last entry this world wrote, reserved or replayed, in
+;;; a vector of one so that it is taken with `%compare-and-swap-svref`, as a
+;;; record's identity is (`%next-record-id`). The listener's form, the
+;;; command loop and a thread in a transaction all take numbers, and a read
+;;; and a write of a variable could be interleaved: two entries got one
+;;; number, and replay skipped the second (#228).
+(defvar %journal-counter (vector %journal-sequence))
+
+;;; Take the next journal number.
+(defun %next-journal-number ()
+  (let* ((old (aref %journal-counter 0))
+         (new (+ old 1)))
+    (if (eq old (%compare-and-swap-svref %journal-counter 0 old new))
+        new
+        (%next-journal-number))))
+
+;;; Raise the last journal number to NUMBER, if it is lower: replay's, as it
+;;; goes past each entry. A form's thread that a snapshot kept running
+;;; (#224) may take a number meanwhile.
+(defun %advance-journal-number (number)
+  (let ((old (aref %journal-counter 0)))
+    (when (and (< old number)
+               (not (eq old (%compare-and-swap-svref %journal-counter 0 old number))))
+      (%advance-journal-number number))))
 
 ;;; True while `%replay-journals` runs.
 (defvar %replaying-journals nil)
@@ -45,7 +71,7 @@
 (defun %reserve-journal-number ()
   (if %replaying-journals
       nil
-      (setq %journal-sequence (+ %journal-sequence 1))))
+      (%next-journal-number)))
 
 ;;; Write PAYLOAD to the journal of KIND as the next entry, or as entry
 ;;; SEQUENCE when one was reserved, and answer its number. A host with no
@@ -61,7 +87,7 @@
   ;; form's answers being given back, and not the main process's binding.
   (when (or %replaying-journals (%replaying-answers-p))
     (return-from %write-journal nil))
-  (let ((number (or sequence (setq %journal-sequence (+ %journal-sequence 1)))))
+  (let ((number (or sequence (%next-journal-number))))
     (%journal (%string-append kind
                               (%string-append (string #\Newline)
                                               (%string-append (%fixnum-text number)
@@ -124,9 +150,9 @@
     (dolist (entry entries replayed)
       (let ((sequence (cadr entry))
             (payload (cddr entry)))
-        (when (> sequence %journal-sequence)
-          (setq %journal-sequence sequence
-                %entry-being-replayed (list* sequence (car entry) payload))
+        (when (> sequence (aref %journal-counter 0))
+          (%advance-journal-number sequence)
+          (setq %entry-being-replayed (list* sequence (car entry) payload))
           (handler-case
               (progn
                 (case (car entry)
@@ -144,10 +170,16 @@
 ;;; definition has its text again. With the standard readtable and base
 ;;; (#267), not whichever are in force when the journal is replayed: a
 ;;; copy, since what is loaded could change the readtable it is read with.
+;;; A package the world no longer has is an error for that entry: read in
+;;; whichever package was current, the definition went silently to another
+;;; symbol (#228).
 (defun %replay-definition (payload)
   (let* ((newline (position #\Newline payload))
-         (package (find-package (subseq payload 0 newline))))
-    (let ((*package* (or package *package*))
+         (name (subseq payload 0 newline))
+         (package (find-package name)))
+    (unless package
+      (error "the definition is in package ~A, which this world does not have" name))
+    (let ((*package* package)
           (*readtable* (copy-readtable nil))
           (*read-base* 10))
       (load (make-string-input-stream (subseq payload (+ newline 1)))))))

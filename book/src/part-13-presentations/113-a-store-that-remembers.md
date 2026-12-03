@@ -9,7 +9,7 @@
 *Status: done, the second sub-step of step G of phase 5 (#209); the
 transaction log, the checked replay, the redefinition of a stored class
 and `change-class` came with step B of phase 6 (#212, #214, #216, #217,
-#218, #300).*
+#218, #300); the journal's values were made exact after phase 6 (#228).*
 
 ## Commands, not mutations
 
@@ -96,6 +96,16 @@ turns it into a transaction of its own, and *Change it anyway,
 unjournalled*. The rule is the library's, not the platform's: another kind
 of store could have other rules, and the platform would not know.
 
+A transaction belongs to one store. A `with-transaction` inside another on
+the same store joins it, so a function that makes its own transaction can
+be called from inside a bigger one. One on another store is a transaction
+of its own: it ends, is journalled and is kept for undo when its body
+returns, and stays so if the outer transaction is undone a moment later.
+Changing two stores as one would need one journal entry for both, or a
+*two-phase commit*, the protocol databases use to make two of them agree.
+Nothing in the system needs it yet, so we wrote the rule down instead
+(#228).
+
 ## When the class changes
 
 The Rolodex tutorial adds a `birthday` slot to `card` while the program
@@ -153,10 +163,19 @@ The store is named by its number in the world, and each object by its
 number in its store, so that replay after a snapshot finds them: a snapshot
 holds the store and its objects with their numbers, and the entries written
 since it name them. The changes are `:add`, `:remove`, `:set` and `:unset`,
-in the order the transaction made them. A value is anything that prints
-readably, or another stored object, written as its two numbers,
-`(:stored 1 2)`. Anything else cannot be journalled, and saying so is an
-error, which undoes the transaction.
+in the order the transaction made them. A value is a number, a character,
+a string, an interned symbol, a simple bit vector, or a list or simple
+vector of values, each written as the printer writes it, or another stored
+object, written as its two numbers, `(:stored 1 2)`. A list of the
+program's own that begins with `:stored` would be read back as such a
+reference, so a list beginning with `:stored` or `:quote` is written with
+a tag in front, `(:quote :stored 1 2)`, and replay takes the tag off.
+Anything else cannot be journalled, and saying so is an error, which undoes
+the transaction: a circular list, which the printer would never finish; an
+uninterned symbol, which would be read back as a new symbol; a vector of
+bytes, an adjustable one or one with a fill pointer, which would come back
+a simple vector. A list stored in two slots is written twice and comes
+back as two lists; nothing in the journal records that it was one.
 
 Replay applies an entry whole or not at all. The journal comes from the
 host's storage, so replay trusts none of it: it first checks the entry from
@@ -205,6 +224,20 @@ it", and each one taught something.
    update looked like a program's write (#212). The tutorial's section 10,
    the step the next phase's gate depends on, failed at the first redraw.
 
+The same review found that the journal did not always give back what was
+stored (#228). The first encoder wrote whatever it was given: a list that
+began with `:stored` came back as a reference to a stored object, or as an
+error because there was none; a bit vector came back a general vector,
+since the decoder took every vector apart; an uninterned symbol came back
+as a new one; and a circular list never came back at all, because the
+encoder walked it forever, inside the program's transaction. A store
+itself could not be printed inside a transaction. The printer prints a
+structure slot by slot, and a store's slot held its open transaction,
+whose slot held the store, so `(prin1 *cards*)` ran until the step
+allowance stopped it; outside a transaction it printed every object in
+the store. A store now prints as `#<STORE 1 "Cards", journalled, 2
+objects>`.
+
 ## What did it cost?
 
 No Rust. `lisp/library/stores.lisp`, a package, `QUOKKA-STORES`, and one
@@ -213,7 +246,10 @@ from the review, reproduced before it was fixed: a store that writes ahead
 and replays, a class that gains a slot, two cards that refer to each other,
 a transaction that adds and removes and unbinds, an undo that a program's
 method does not see and that says when it was cut short, entries that are
-refused whole, and a card that becomes a `vip` card. A store is named in messages by the `:name` it is given;
+refused whole, and a card that becomes a `vip` card. Three tests of the
+browser's world, also each a fault from the review, give values back
+through the journal's text, refuse what it cannot carry, and print a store
+inside a transaction. A store is named in messages by the `:name` it is given;
 finding the variable that holds it would need the package iterator, which
 the library defines only in its last file.
 

@@ -1237,6 +1237,8 @@ and delivered it again, which was *almost* right. ([23](part-2-reading-and-runni
 **Two's complement.** How machines store signed integers: the top bit counts as a large negative value. A fixed width therefore holds one more negative number than positive, so negating the most negative one overflows. Common Lisp's bit operations behave as if every integer were stored this way, infinitely wide; Quokka stores bignums as sign and magnitude and converts for `logand` and its relatives. ([39](part-6-self-hosting/39-printing-in-lisp.md), [47](part-6-self-hosting/47-bignums.md))
 
 <a id="type-specifier"></a>
+**Two-phase commit.** A protocol that makes several stores of data, each with its own log, change together or not at all: each first promises it can make its part of the change, and only when all have promised are they told to make it. Quokka's stores do not use one; a transaction belongs to one store. ([113](part-13-presentations/113-a-store-that-remembers.md))
+
 **Type specifier.** A Lisp object naming a set of objects: a symbol such as `integer`, a list such as `(integer 0 9)` or `(or string symbol)`, or a name a program gave one with `deftype`. `typep` asks whether one object is in the set, `subtypep` whether one set lies inside another. ([72](part-7-objects/72-what-is-a-type.md))
 
 <a id="unbound"></a>

@@ -10,7 +10,8 @@
 *Status: done. Built in the third sub-step of step G of phase 5 (#209),
 and rebuilt around the listener's forms in step B2 of phase 6 (#219, #220,
 #213, #223). The step allowance for a replayed form was added at the end
-of phase 6 (#223).*
+of phase 6 (#223), and the counter that numbers the entries was made safe
+for two processes after it (#228).*
 
 ## No Save button
 
@@ -50,6 +51,16 @@ snapshot taken while the form runs then has the number and skips the
 entry. That is the safe side: the snapshot holds what the form had done by
 then, and running the whole form again on top of it would do the first
 part twice.
+
+Three kinds of process take numbers: a listener form's thread, the command
+loop, and any thread a form starts that makes a transaction. The counter
+was first a variable that each one read, added one to and wrote back, and
+a process switch between the read and the write gave two entries one
+number. Replay then skipped the second, as one the snapshot already had. A
+test that takes 800 numbers in two threads, switched every 37 steps, got
+734 different ones. The counter is now a vector of one, changed by
+compare-and-swap (chapter 91), as a record's identity is (chapter 107): a
+process that finds the counter changed under it tries again (#228).
 
 The rest of the form is in the snapshot too, since its thread is a record
 in the heap like everything else. A form is caught that way most often
@@ -436,7 +447,10 @@ handling a form that asked the host something lost on the way: asking the
 host live during replay lets a reload hang on yesterday's question, and not
 replaying such a form loses a `defvar` that read the clock. The definitions
 journal is no longer written; one a world still has is replayed, so a world
-kept before phase 6 still opens.
+kept before phase 6 still opens. An entry names the package its text was
+read in, and one whose package the world no longer has is not replayed and
+says why. It was first read in whichever package was current, which
+quietly defined a different symbol (#228).
 
 ## What did it cost?
 
