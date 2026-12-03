@@ -1326,7 +1326,11 @@
          (editor (and (typep target 'editor-record) target)))
     ;; An error in what the event does is the viewer's it was for.
     (setq %erring-viewer viewer)
-    (when (typep event '(or click pointer-press pointer-release key-press key-down editor-point))
+    ;; A release dismisses nothing: the press it ends has done whatever
+    ;; dismissing there was, and the release of the right press that just
+    ;; opened a menu, over the presentation and not the menu, closed it
+    ;; before the page drew it (#319).
+    (when (typep event '(or click pointer-press key-press key-down editor-point))
       (%close-menu-unless-in target)
       (%close-dialog-unless-in target)
       (%close-completion-unless-in target))

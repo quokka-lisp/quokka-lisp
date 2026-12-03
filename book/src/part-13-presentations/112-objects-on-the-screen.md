@@ -216,6 +216,25 @@ vectors, hash tables and symbols; a program adds one for its own objects.
 `cl:inspect` opens the same viewer in the environment, and at a terminal
 prints the parts, as SBCL's does.
 
+## A press and its release
+
+A menu closes when you press anywhere outside it, and the release of the
+press that opened it leaves it open, as in every desktop toolkit. For a
+while it did not: from phase 5, when this chapter's menus were built, until
+4 Dec 2026, a right press opened the menu and its release closed it again, before the page had drawn it, so a person saw no
+menu at all, and the page had already cancelled the browser's own. The
+world closed an open menu on any press or release outside it, and the
+release of a right press happens over the presentation, which is outside
+the menu. The menu key, which sends a press alone (chapter 122), always
+worked.
+
+The tests did not see it, because every one of them sent the world a right
+press as one event, `(:pointer ... :action :down ... :button 2)`, and a
+mouse sends two. We found it by using the environment rather than by
+testing it (#319). A release now dismisses nothing, and
+`a_right_press_opens_a_menu` in `crates/quokka-wasm` sends the press and
+its release together, as the page does.
+
 ## What did it cost?
 
 No Rust. Three library files, `ui-presentations.lisp`, `ui-commands.lisp`

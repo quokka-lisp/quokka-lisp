@@ -2148,8 +2148,10 @@ fn keys_and_buttons_run_commands() {
 }
 
 /// A right press on a disk opens a menu of what can be done with a disk;
-/// on the tile elsewhere, of the viewer's commands. Any other press closes
-/// it.
+/// on the tile elsewhere, of the viewer's commands. Releasing the button
+/// leaves it open; any other press closes it. The page sends a press and
+/// its release together, and until #319 the release, over the disk and
+/// not the menu, closed the menu before the page drew it.
 #[test]
 fn a_right_press_opens_a_menu() {
     let (mut q, opened) = hanoi();
@@ -2157,8 +2159,15 @@ fn a_right_press_opens_a_menu() {
     q.post_event(&format!(
         "(:pointer :target {disk} :action :down :x 1 :y 1 :button 2)"
     ));
+    q.post_event(&format!(
+        "(:pointer :target {disk} :action :up :x 1 :y 1 :button 2)"
+    ));
     let menu = settle(&mut q);
     assert!(menu.contains("(:MENU "), "{menu}");
+    assert!(
+        !menu.contains("(:REMOVE "),
+        "the release kept it open: {menu}"
+    );
     assert!(menu.contains("\"disk\""), "headed by the type: {menu}");
     let tile = node_id(&opened, "TILE", " (:KEYS").expect("tile");
     q.post_event(&format!(
