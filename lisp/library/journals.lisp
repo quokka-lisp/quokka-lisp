@@ -141,11 +141,15 @@
 
 ;;; A definition from the definitions journal a world kept before #219: the
 ;;; package, a line, and the text, loaded as a file is, so that the
-;;; definition has its text again.
+;;; definition has its text again. With the standard readtable and base
+;;; (#267), not whichever are in force when the journal is replayed: a
+;;; copy, since what is loaded could change the readtable it is read with.
 (defun %replay-definition (payload)
   (let* ((newline (position #\Newline payload))
          (package (find-package (subseq payload 0 newline))))
-    (let ((*package* (or package *package*)))
+    (let ((*package* (or package *package*))
+          (*readtable* (copy-readtable nil))
+          (*read-base* 10))
       (load (make-string-input-stream (subseq payload (+ newline 1)))))))
 
 ;;; A listener entry from the listener journal: eight fields, read with the

@@ -427,7 +427,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3333 :REPLACED 2361)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3338 :REPLACED 2366)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -576,6 +576,61 @@ fn definitions_keep_their_source() {
          => T\n=> \"(defvar *bounded* 1)\"\n=> NIL\n=> T\n\
          => (\"(defun nl-a () 1)\" \";; About nl-b.\n(defun nl-b () 2)\")\n\
          => T\n=> (\"(defun 1- (number) (- number 1))\")\n"
+    );
+}
+
+/// A definition's text (#267, found by the review after phase 5): a block
+/// comment `#|...|#` is a comment like `;`, directly above a definition its
+/// own and at the end of the line before the previous one's; a form the
+/// reader skipped (`#+(or)`) is no part of the next definition; and a
+/// system definition's text, or a journalled one, is read back with the
+/// standard syntax whatever readtable and base are in force.
+#[test]
+fn definition_text_knows_block_comments_and_skipped_forms() {
+    let out = run_compiled(
+        "(load (make-string-input-stream \"(defun bc-a () 1) #| about bc-a |#
+#| About bc-b. |#
+(defun bc-b () 2)
+
+#| Forgotten. |#
+
+#+(or) (defun bc-skipped () 0)
+(defun bc-c () 3)
+;; About bc-d.
+#| and #| nested |# more |#
+(defun bc-d () 4)
+#+(or) (defun bc-skipped-2 () 0) (defun bc-e () 5)
+#+(or) (defun bc-skipped-3 () 0) ; the skipped one's
+(defun bc-f () 6)
+\")) \
+         (mapcar (lambda (n) (let ((d (quokka::find-definition n))) \
+                               (and d (quokka::definition-text d)))) \
+                 '(bc-a bc-b bc-c bc-d bc-e bc-f bc-skipped)) \
+         (load (make-string-input-stream (concatenate 'string \
+                 \"#| crlf |#\" (string #\\Return) (string #\\Newline) \
+                 \"(defun bc-crlf () 7)\" (string #\\Return) (string #\\Newline)))) \
+         (quokka::definition-text (quokka::find-definition 'bc-crlf)) \
+         (let ((*readtable* (copy-readtable nil))) \
+           (setf (readtable-case *readtable*) :preserve) \
+           (first (quokka::definition-form (quokka::find-definition '1+)))) \
+         (let ((*read-base* 16)) \
+           (equal (quokka::definition-form (quokka::find-definition 'parse-integer)) \
+                  (let ((*read-base* 10)) \
+                    (quokka::definition-form (quokka::find-definition 'parse-integer))))) \
+         (let ((*readtable* (copy-readtable nil))) \
+           (setf (readtable-case *readtable*) :preserve) \
+           (quokka::%replay-definition \
+            (format nil \"COMMON-LISP-USER~%(defun rp-f () 7)\"))) \
+         (rp-f)",
+    );
+    assert_eq!(
+        out,
+        "=> T\n\
+         => (\"(defun bc-a () 1) #| about bc-a |#\" \"#| About bc-b. |#\n(defun bc-b () 2)\" \
+         \"(defun bc-c () 3)\" \";; About bc-d.\n#| and #| nested |# more |#\n(defun bc-d () 4)\" \
+         \"(defun bc-e () 5)\" \"(defun bc-f () 6)\" NIL)\n\
+         => T\n=> \"#| crlf |#\r\n(defun bc-crlf () 7)\"\n\
+         => DEFUN\n=> T\n=> T\n=> 7\n"
     );
 }
 

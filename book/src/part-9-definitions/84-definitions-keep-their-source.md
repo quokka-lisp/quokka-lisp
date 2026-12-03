@@ -133,11 +133,31 @@ of a few hundred `setq`s loaded at half the speed. The place a form was read
 from is now passed along, and its text is cut only once the form is known to
 define something. It also found that a file with Windows line ends, a
 return before each newline, broke the blank-line rule, since a line holding
-only a return did not look blank. Two things the rule does not do, we left:
-a `#|...|#` block comment, or a form a `#+` conditional skipped, above a
-definition becomes part of its text, since the rule is about line comments;
-and the host loop is handed one typed line at a time, so a comment typed on
-the line above a definition is not part of it.
+only a return did not look blank. One thing the rule does not do, we left:
+the host loop is handed one typed line at a time, so a comment typed on the
+line above a definition is not part of it.
+
+The rule was first written for line comments only, and the review after
+phase 5 found what that missed (#267). A `#|...|#` block
+comment directly above a definition was taken for the start of the form, so
+it joined the text even with a blank line between, and one at the end of a
+definition's last line went to the next definition. A block comment is now
+a comment like any other: its own above a definition when no blank line
+comes between, however many lines it takes, and the previous definition's
+when it begins on that one's last line. The scanner follows nested block
+comments as the reader does. The other miss was a form the reader skipped:
+
+```lisp
+#-quokka (defun helper () (sbcl-only))
+(defun helper () (portable))
+```
+
+`read` passes over the first form and returns the second, so the second's
+text began at `#-quokka`. Only reading knows where a skipped form ends, so
+when a line starts with `#+` or `#-` the scanner asks the reader to read
+that much again (`%skipped-form-end`, with `#.` turned off so nothing runs
+twice); if the reader returns no object, the form was skipped, and the
+comments above it and the one ending its line go with it.
 
 ## Versions
 

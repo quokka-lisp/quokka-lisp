@@ -304,6 +304,11 @@ and `(mod N)` at once instead of asking `subtypep` five questions: with the
 memo bounded, ansi-test's PRINT.VECTOR.2 had come to fifteen million steps
 and timed out ([#308](https://github.com/quokka-lisp/quokka-lisp/issues/308)).
 
+A definition's text knows block comments and the forms `#+` and `#-` skip,
+and a system definition's text, or a journalled one, is read back with the
+standard readtable and base
+([#267](https://github.com/quokka-lisp/quokka-lisp/issues/267)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

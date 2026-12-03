@@ -41,12 +41,17 @@
    (number :initarg :number :initform 0 :reader definition-number)))
 
 ;;; The form a definition was made from: kept for a person's, read again
-;;; from the text for the system's, which keep only their text (#151).
+;;; from the text for the system's, which keep only their text (#151). With
+;;; the standard syntax, which the system's files are written in (#267):
+;;; under the readtable or the base a person has set, `(defun 1+ ...)` read
+;;; as `(|defun| 1+ ...)`.
 (defun definition-form (definition)
   (or (%definition-form definition)
       (let ((text (definition-text definition)))
         (and text
              (let ((*package* (or (definition-package definition) *package*))
+                   (*readtable* %standard-readtable)
+                   (*read-base* 10)
                    (*read-eval* nil))
                (ignore-errors (read-from-string text)))))))
 
@@ -142,41 +147,39 @@
 ;;; their own (those of the whole are not any one of theirs).
 (defun %record-definition (form place source &optional references)
   (when %recording-definitions
-    ;; The definitions inside a `progn` or an `eval-when` are recorded as
-    ;; each is evaluated, with its references (`%eval-part` in `eval.lisp`).
-    (cond (t (multiple-value-bind (kind name) (%definition-key form)
-               (when kind
-                 (multiple-value-bind (text position) (%place-text place)
-                 (let* ((key (cons kind name))
-                        ;; A system definition redefined becomes the
-                        ;; new one's first version, with its text.
-                        (old (or (gethash key %definitions)
-                                 (gethash key %system-definitions)))
-                        (new (make-instance 'definition
-                                            :kind kind :name name :form form :text text
-                                            :source source :position position
-                                            :package *package*
-                                            :object (%definition-object kind name)
-                                            :macros (reverse (car references))
-                                            :calls (reverse (car (cdr references)))
-                                            :number (setq %definition-count
-                                                          (+ %definition-count 1))
-                                            ;; A form evaluated again as
-                                            ;; it was (a file loaded twice,
-                                            ;; a recompile) is no new
-                                            ;; version: kept as one, each
-                                            ;; reload of a small `defun`
-                                            ;; added 5 KB to the world, for
-                                            ;; good (#185).
-                                            :versions (cond ((null old) nil)
-                                                            ((%same-source-p old form text)
-                                                             (definition-versions old))
-                                                            (t (cons old (definition-versions old)))))))
-                   ;; The old definition is a version now; its own versions
-                   ;; are the new one's, so the history is one list.
-                   (when old (setf (definition-versions old) nil))
-                   (setf (gethash key %definitions) new)
-                   (when (eq kind :macro) (%mark-stale name))))))))))
+    (multiple-value-bind (kind name) (%definition-key form)
+      (when kind
+        (multiple-value-bind (text position) (%place-text place)
+          (let* ((key (cons kind name))
+                 ;; A system definition redefined becomes the
+                 ;; new one's first version, with its text.
+                 (old (or (gethash key %definitions)
+                          (gethash key %system-definitions)))
+                 (new (make-instance 'definition
+                                     :kind kind :name name :form form :text text
+                                     :source source :position position
+                                     :package *package*
+                                     :object (%definition-object kind name)
+                                     :macros (reverse (car references))
+                                     :calls (reverse (car (cdr references)))
+                                     :number (setq %definition-count
+                                                   (+ %definition-count 1))
+                                     ;; A form evaluated again as
+                                     ;; it was (a file loaded twice,
+                                     ;; a recompile) is no new
+                                     ;; version: kept as one, each
+                                     ;; reload of a small `defun`
+                                     ;; added 5 KB to the world, for
+                                     ;; good (#185).
+                                     :versions (cond ((null old) nil)
+                                                     ((%same-source-p old form text)
+                                                      (definition-versions old))
+                                                     (t (cons old (definition-versions old)))))))
+            ;; The old definition is a version now; its own versions
+            ;; are the new one's, so the history is one list.
+            (when old (setf (definition-versions old) nil))
+            (setf (gethash key %definitions) new)
+            (when (eq kind :macro) (%mark-stale name))))))))
 
 ;;; Would evaluating FORM, read from TEXT, make what DEFINITION already
 ;;; is? The same source, and nothing it was compiled with has changed
@@ -246,37 +249,95 @@
       (%same-line-comment-end string end limit)))
 
 (defun %same-line-comment-end (string end limit)
-  (let ((i end))
-    (do () ((or (>= i limit) (not (member (char string i) '(#\Space #\Tab)))))
-      (setq i (+ i 1)))
-    (if (and (< i limit) (char= (char string i) #\;))
-        (or (position #\Newline string :start i :end limit) limit)
-        end)))
+  (let ((i (%past-spaces string end limit)))
+    (cond ((>= i limit) end)
+          ((char= (char string i) #\;)
+           (or (position #\Newline string :start i :end limit) limit))
+          ;; A block comment begun on the line is the line's (#267), and so
+          ;; is a line comment after it.
+          ((%block-comment-p string i limit)
+           (let ((after (%block-comment-end string i limit)))
+             (max after (%same-line-comment-end string after limit))))
+          (t end))))
+
+(defun %past-spaces (string i limit)
+  (or (position-if-not (lambda (c) (member c '(#\Space #\Tab))) string :start i :end limit)
+      limit))
+
+;;; Does a block comment, `#|`, begin at I?
+(defun %block-comment-p (string i limit)
+  (and (< (+ i 1) limit) (char= (char string i) #\#) (char= (char string (+ i 1)) #\|)))
+
+;;; Past the block comment that begins at I, the ones nested in it too, as
+;;; the reader reads it; LIMIT if it does not end.
+(defun %block-comment-end (string i limit)
+  (let ((depth 0) (j i))
+    (do () ((>= (+ j 1) limit) limit)
+      (cond ((%block-comment-p string j limit) (setq depth (+ depth 1) j (+ j 2)))
+            ((and (char= (char string j) #\|) (char= (char string (+ j 1)) #\#))
+             (setq depth (- depth 1) j (+ j 2))
+             (when (eq depth 0) (return j)))
+            (t (setq j (+ j 1)))))))
+
+;;; Past the form the reader skips at I, a `#+` or `#-` whose feature is
+;;; not there, or nil if there is none: asked of the reader itself, which
+;;; returns no object for it, because only reading knows where it ends.
+;;; Without `#.`, which reading this a second time must not run.
+(defun %skipped-form-end (string i limit)
+  (and (< (+ i 1) limit) (char= (char string i) #\#)
+       (member (char string (+ i 1)) '(#\+ #\-))
+       (ignore-errors
+         (let ((stream (make-string-input-stream string i limit))
+               (*read-eval* nil))
+           (and (null (%read-maybe-nothing stream (read-char stream)))
+                (%string-input-stream-position stream))))))
 
 ;;; Where a definition's text begins, at or after START.
 (defun %own-comments-start (string start limit)
-  (let ((i start) (own nil))
+  (let ((i start))
     ;; START in the middle of a line is the end of the previous form: a
     ;; comment ending that line is the previous definition's. Another form
     ;; may follow on the same line, and then that is where this one starts.
     (when (and (> i 0) (< i limit) (not (char= (char string (- i 1)) #\Newline)))
-      (let ((next (or (position-if-not (lambda (c) (member c '(#\Space #\Tab)))
-                                       string :start i :end limit)
-                      limit)))
-        (if (and (< next limit) (char= (char string next) #\;))
-            (setq i (let ((newline (position #\Newline string :start next :end limit)))
-                      (if newline (+ newline 1) limit)))
-            (setq i next))))
-    ;; Line by line: a blank line forgets the comments above it; the first
-    ;; line that is neither blank nor a comment is where the form begins.
-    (do () ((>= i limit) (or own i))
+      (setq i (%past-spaces string (%same-line-comment-end string i limit) limit))
+      (when (and (< i limit) (char= (char string i) #\Newline))
+        (setq i (+ i 1))))
+    (%own-comments-from string i limit nil)))
+
+;;; Line by line from I, the start of a line or of a form on it: a blank
+;;; line forgets the comments above it, OWN being where the first of those
+;;; still remembered begins; the first line that is neither blank nor a
+;;; comment is where the form begins. A block comment is a comment however
+;;; many lines it takes, and a form the reader skipped belongs to no
+;;; definition and forgets the comments above it, as a blank line does
+;;; (#267: it was the next definition's text).
+(defun %own-comments-from (string i limit own)
+  (if (>= i limit)
+      (or own i)
       (let* ((line-end (or (position #\Newline string :start i :end limit) limit))
              (first (position-if-not (lambda (c) (member c %blank-characters)) string
                                      :start i :end line-end)))
-        (cond ((null first) (setq own nil))
-              ((char= (char string first) #\;) (unless own (setq own i)))
-              (t (return (or own first))))
-        (setq i (+ line-end 1))))))
+        (cond ((null first) (%own-comments-from string (+ line-end 1) limit nil))
+              ((char= (char string first) #\;)
+               (%own-comments-from string (+ line-end 1) limit (or own i)))
+              ((%block-comment-p string first limit)
+               ;; Past a return too, which ends a line of a file with CRLF
+               ;; line ends before its newline.
+               (let ((after (or (position-if-not (lambda (c) (member c %blank-characters)) string
+                                                 :start (%block-comment-end string first limit)
+                                                 :end limit)
+                                limit)))
+                 (cond ((>= after limit) (or own i))
+                       ((char= (char string after) #\Newline)
+                        (%own-comments-from string (+ after 1) limit (or own i)))
+                       ;; Another comment, or a form, after it on its last line.
+                       (t (%own-comments-from string after limit (or own i))))))
+              (t (let ((skipped (%skipped-form-end string first limit)))
+                   ;; A comment ending its line is the skipped form's.
+                   (if skipped
+                       (%own-comments-from string (%same-line-comment-end string skipped limit)
+                                           limit nil)
+                       (or own first))))))))
 
 (defun %stream-position (stream)
   (if (%string-input-stream-p stream) (%string-input-stream-position stream) nil))

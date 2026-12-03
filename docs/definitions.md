@@ -104,8 +104,10 @@ system's text as the first version of the new definition.
 - A form evaluated again with the same form and text is no new version,
   unless the definition was stale (#185). Recompiling what is stale does
   macros first, until none is stale, then everything else.
-- Text is cut by line comments. A `#|...|#` block comment, or a form a `#+`
-  reader conditional skipped, before a definition becomes part of its text.
+- Text is cut by line and block comments (#267): a `#|...|#` block is a
+  comment like `;`, and a form a `#+` or `#-` conditional skipped, found by
+  reading it again, belongs to no definition. A system definition's text,
+  and a journalled one, is read back with the standard readtable and base.
 - The host loop is handed what a person types one line at a time, so a
   comment typed on the line above a definition is not part of its text.
 - Definitions and their versions are kept for ever, as #126 decided (only

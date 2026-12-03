@@ -72,7 +72,11 @@ A system definition keeps its text but not its form: keeping both would put
 the library in the image twice. `definition-form` reads the form back from
 the text, in the package it was read in, on the rare occasion someone asks
 for it, which is how `function-lambda-expression` and `documentation` now
-answer for `mapcar`.
+answer for `mapcar`. It reads with the standard readtable and base, the
+syntax the library is written in. At first it used whatever was in force,
+and the review after phase 5 found that under a readtable whose case is
+`:preserve` the definition of `1+` came back as `(|defun| 1+ ...)` (#267);
+replaying a journalled definition had the same fault and the same fix.
 
 The first full test run found one more thing. `who-calls`, `all-definitions`
 and the marking of stale definitions after a `defmacro` walk every
