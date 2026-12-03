@@ -427,7 +427,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3322 :REPLACED 2352)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3327 :REPLACED 2356)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -1194,6 +1194,66 @@ fn a_proper_list_is_any_length_and_never_circular() {
                  (quokka::%proper-list-p nil)))",
     );
     assert_eq!(out, "=> (T NIL NIL NIL T)\n");
+}
+
+/// LOOP checks its own variables where SBCL's compiler checks their
+/// declarations (#261): the step, once, as a positive real; a variable the
+/// program gave a type, when bound and after each assignment. CLHS leaves a
+/// value of the wrong type undefined, so this is a Rust test and not in
+/// `tests/lisp/loop.lisp`; every answer here is SBCL's. A `repeat` bounds
+/// each case that ran for ever before. The forms go through `eval` with
+/// warnings muffled, since a constant step of 0 warns as it expands, as in
+/// SBCL.
+#[test]
+fn loop_checks_its_step_and_its_typed_variables() {
+    let out = run_compiled(
+        "(let ((h (make-hash-table))) \
+           (setf (gethash 1/2 h) t) \
+           (mapcar (lambda (form) \
+                     (handler-case \
+                         (handler-bind ((warning #'muffle-warning)) (eval form)) \
+                       (type-error () :type-error))) \
+                   `((loop for i from 0 to 10 by 0 repeat 5 collect i) \
+                     (loop for i from 5 to 1 by -1 collect i) \
+                     (let ((s 0)) (loop for i from 0 to 10 by s repeat 5 collect i)) \
+                     (let ((s -2)) (loop for i from 0 to 10 by s repeat 5 collect i)) \
+                     (let ((s 1/2)) (loop for i from 0 below 2 by s collect i)) \
+                     (loop for i of-type float from 1 to 3 collect i) \
+                     (loop for i of-type fixnum from 0 to 5/2 collect i) \
+                     (loop for i of-type float from 1.0 to 3.0 by 1 collect i) \
+                     (loop for i of-type (integer 0 5) from 0 to 5 collect i) \
+                     (loop for i of-type (integer 0 5) from 0 below 5 collect i) \
+                     (loop for i of-type fixnum downfrom 3 to 0 collect i) \
+                     (loop for x of-type fixnum in '(1 1/2 3) collect x) \
+                     (loop for x of-type fixnum across #(1 1/2) collect x) \
+                     (loop for (a b) of-type (fixnum fixnum) in '((1 1/2)) collect a) \
+                     (loop for x of-type fixnum being the hash-keys of ,h collect x) \
+                     (loop for x of-type fixnum = 1 then 1/2 repeat 3 collect x) \
+                     (loop with x of-type fixnum = 1/2 repeat 1 collect x) \
+                     (loop with x of-type (integer 1 5) repeat 1 collect x) \
+                     (loop for x of-type (integer 1 5) in '(1 6) collect x) \
+                     (loop for x of-type (integer 1 5) in '(1 0) collect x) \
+                     (let ((f 0)) (loop for x in '(1 2 3) by f collect x)) \
+                     (loop for i from 0 below 10 by 3 collect i))))",
+    );
+    assert_eq!(
+        out,
+        "=> (:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR (0 1/2 1 3/2) \
+         :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR (0 1 2 3 4) (3 2 1 0) \
+         :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR \
+         (0) :TYPE-ERROR (1 0) :TYPE-ERROR (0 3 6 9))\n"
+    );
+    // `type-of` as SBCL answers it, which is what the widening above is made of.
+    let out = run_compiled("(mapcar #'type-of (list 0 1 2 -1 (expt 2 62) (- -1 (expt 2 62))))");
+    assert_eq!(
+        out,
+        "=> (BIT BIT (INTEGER 0 4611686018427387903) FIXNUM (INTEGER 4611686018427387904) BIGNUM)\n"
+    );
+    let out = run_compiled(
+        "(handler-case (let ((s 0)) (loop for i from 0 to 10 by s repeat 5 collect i)) \
+           (type-error (c) (list (type-error-datum c) (type-error-expected-type c))))",
+    );
+    assert_eq!(out, "=> (0 (AND NUMBER (REAL (0))))\n");
 }
 
 /// A cache keeps nothing worked out before a concurrent `defmethod` (#254).

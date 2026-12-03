@@ -265,6 +265,14 @@ fifty years back. `check-type` writes its message when the error happens,
 so a library file compiled before the printer can use it
 ([#260](https://github.com/quokka-lisp/quokka-lisp/issues/260)).
 
+`loop` signals a `type-error` for a step that is not a positive number,
+`by 0` included, which ran for ever, and for a value of the wrong type in a
+variable the program gave a type, `(loop for i of-type float from 1 ...)`,
+when it is bound or stepped, as SBCL's compiler does with the declarations
+SBCL's `loop` makes. `type-of` of 0 and 1 is `bit`, as in SBCL. An untyped
+loop costs what it did
+([#261](https://github.com/quokka-lisp/quokka-lisp/issues/261)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

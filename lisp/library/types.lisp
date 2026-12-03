@@ -412,8 +412,13 @@
         ((keywordp object) 'keyword)
         ((symbolp object) 'symbol)
         ((consp object) 'cons)
+        ;; SBCL's answers, measured (#261): LOOP widens a typed variable's
+        ;; declaration with the type of its default 0, so `(or bit (integer
+        ;; 1 5))` and not every fixnum.
         ((integerp object)
-         (cond ((not (%fixnump object)) 'bignum)
+         (cond ((not (%fixnump object))
+                (if (> object 0) (list 'integer (+ most-positive-fixnum 1)) 'bignum))
+               ((or (eq object 0) (eq object 1)) 'bit)
                ((>= object 0) (list 'integer 0 most-positive-fixnum))
                (t 'fixnum)))
         ((%ratiop object) 'ratio)

@@ -8,7 +8,7 @@
 > tutorials. This chapter brings in `loop`, ported from the implementation
 > SBCL uses, and says what porting cost.
 
-*Status: done, issue #146, step C of phase 5.*
+*Status: done, issue #146, step C of phase 5; the checks of #261 after phase 6.*
 
 ## A macro that is a small compiler
 
@@ -73,6 +73,73 @@ plain text now, and says the same as SBCL's.
 The build helped with the first. When a library form failed, the message
 said "prelude form 25 failed", for any of forty files; it now names the
 file, `loop.lisp, form 25`.
+
+## The checks SBCL leaves to its compiler
+
+A newcomer who writes `(loop for i from 0 to 10 by 0 collect i)` gets a
+`type-error` from SBCL. Our port gave them a loop that never ended and
+filled the heap with zeros: the review after phase 5 (#211) watched it
+reach 3.8 GB before it was killed. The two systems were running the same
+macro, so the difference was not in `loop` at all.
+
+SBCL's `loop` never checks the step. It binds it to a variable and
+declares that variable's type, a positive real, and the expansion of the
+loop above begins like this:
+
+```lisp
+(let ((i 0) (#:step0 0))
+  (declare (type (and number (real (0))) #:step0)
+           (type (and real number) i))
+  ...)
+```
+
+A [declaration](../glossary.md#declaration) is a statement about the
+program, and CLHS lets an implementation ignore all of them except
+`special`. SBCL instead treats a type declaration as an assertion: in safe
+code it checks the value every time the variable is bound or assigned. So
+the binding of `#:step0` to 0 fails, and so does `(loop for i of-type float
+from 1 ...)`, where `i` is declared a float and bound to the integer 1. The
+same check catches a variable declared `(integer 0 5)` as it steps to 6.
+Quokka's compiler checks no declaration, so in our world the declarations
+were there and nothing read them. CLHS calls a value of the wrong type in a
+declared variable undefined, so neither answer is wrong, but SBCL's is the
+kind one.
+
+We considered making every type declaration an assertion, as SBCL does.
+That would change the cost and behaviour of every `let` in every program,
+and it is a decision for the whole system that this fix did not need. So
+`loop` checks its own variables, at the points where SBCL's compiler would.
+While it expands, it keeps a list, `%loop-checked-variables`, of the
+variables to check:
+
+1. The step, when it is not a constant, and the function given to `by` in
+   `for x in list by f`. Each is checked once, when it is bound.
+2. A variable the program gave a type with `of-type` or a type keyword,
+   such as `fixnum`. It is checked when it is bound and after every
+   assignment, before the end test that follows.
+3. The limit of such a variable, `to n`, which is checked once.
+
+A constant step of the right kind, `by 3`, is not a variable, and an
+untyped loop has no listed variables, so the loops in the library and in the
+tutorials cost what they did. A constant step that is not positive, `by 0`,
+already made the port warn as it expanded, as SBCL warns; it now becomes a
+variable like any other step and fails its check.
+
+A variable is checked against the declaration `loop` made for it, not
+against the type the program wrote. This matters for `(loop with x of-type
+(integer 1 5) ...)` with no starting value: `loop` binds `x` to 0, and to
+keep that legal it widens the declaration with the type of 0, `(or bit
+(integer 1 5))`. SBCL checks the widened type, and so do we. Measuring it
+showed that the widening is only as narrow as `type-of`: ours answered
+`(integer 0 4611686018427387903)` for 0, which let any non-negative fixnum
+through `for x of-type (integer 1 5) in '(1 6)`, where SBCL signals. Our
+`type-of` now gives SBCL's answers for an integer: `bit` for 0 and 1, and
+`(integer 4611686018427387904)` for a bignum above the fixnums.
+
+Since CLHS leaves these cases undefined, `tests/lisp/loop.lisp` does not
+hold them: every file there tests only what the standard defines. They are
+a Rust test, `loop_checks_its_step_and_its_typed_variables`, with
+twenty-two forms, each answering as SBCL does.
 
 ## What it bought
 

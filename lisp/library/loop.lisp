@@ -32,6 +32,11 @@
 ;;;;   compares printed forms a line at a time.
 ;;;; - The token comparisons use `%string-mismatch` directly, and a few
 ;;;;   other helpers are written for Quokka's costs (`loop-name=`).
+;;;; - Quokka checks no declaration, where SBCL's compiler checks each one
+;;;;   at a binding or assignment, so LOOP checks its own variables:
+;;;;   the step, the step function and a typed variable's limit when bound,
+;;;;   and a variable the program gave a type when bound and after each
+;;;;   assignment (`%loop-checked-variables`, #261).
 
 ;;;; This software was part of the SBCL system.
 
@@ -570,6 +575,55 @@
 ;;; If this is true, we are in some branch of a conditional. Some
 ;;; clauses may be disallowed.
 (defvar *loop-inside-conditional*)
+
+;;; Quokka: the variables LOOP checks itself (#261). SBCL's LOOP declares
+;;; each variable's type and leaves the rest to SBCL's compiler, which
+;;; checks a declaration whenever the variable is bound or assigned: that
+;;; is what turns `by 0` into a type-error there instead of a loop that
+;;; never ends. Quokka checks no declaration, so LOOP checks its own
+;;; variables where SBCL's compiler would: the step, the step function and
+;;; the limit when bound, and a variable the program gave a type when
+;;; bound and after each assignment. An alist from a variable to the
+;;; `(type T var)` declaration LOOP made for it (nil until it makes one, and
+;;; nil for type T): checked against that declaration, so a type LOOP widened
+;;; for its default value, `(or bit (integer 1 5))`, is checked as widened,
+;;; as SBCL does. Untyped variables are not listed, and cost
+;;; nothing.
+(defvar %loop-checked-variables nil)
+
+(defun %loop-note-checked (var)
+  (cond ((null var) nil)
+        ((symbolp var) (push (list var) %loop-checked-variables))
+        ((consp var)
+         (%loop-note-checked (car var))
+         (%loop-note-checked (cdr var)))))
+
+(defun %loop-check-type (value type)
+  (if (typep value type)
+      value
+      (error 'type-error :datum value :expected-type type)))
+
+;;; The checks for every listed variable in VARS, each a variable or a
+;;; destructuring pattern.
+(defun %loop-checks (vars)
+  (let ((checks nil))
+    (labels ((walk (var)
+               (cond ((null var) nil)
+                     ((symbolp var)
+                      (let ((decl (cdr (assoc var %loop-checked-variables :test #'eq))))
+                        (when decl
+                          (push `(%loop-check-type ,var ',(cadr decl)) checks))))
+                     ((consp var) (walk (car var)) (walk (cdr var))))))
+      (dolist (var vars) (walk var)))
+    (nreverse checks)))
+
+;;; The checks after a list of steps, `(var value var value ...)`, as one
+;;; form, or nil.
+(defun %loop-step-checks (pairs)
+  (let ((vars nil))
+    (do ((tail pairs (cddr tail))) ((null tail)) (push (car tail) vars))
+    (let ((checks (%loop-checks (nreverse vars))))
+      (if checks `(progn ,@checks) nil))))
 
 ;;;; code analysis stuff
 
@@ -676,7 +730,8 @@
 
 (defun loop-translate (loop &aux (*loop* loop))
   (let ((*loop-body* nil)
-        (*loop-inside-conditional* nil))
+        (*loop-inside-conditional* nil)
+        (%loop-checked-variables nil))
     (loop-iteration-driver loop)
     (loop-bind-block)
     (let ((answer (gen-loop-body
@@ -691,12 +746,18 @@
           (dolist (w wrappers)
             (setq answer (append w (list answer))))
           (when (or vars dcls desetq)
-            (let ((forms (list answer)))
+            ;; Quokka: the bound values are checked first (#261).
+            (let ((forms (append (%loop-checks
+                                  (do ((tail desetq (cddr tail)) (names nil))
+                                      ((null tail) names)
+                                    (push (car tail) names)))
+                                 (list answer))))
               (when desetq-decls
                 (push `(declare ,@desetq-decls) forms))
               (setq answer `(,(if vars 'let 'locally)
                              ,vars
                              (declare ,@dcls)
+                             ,@(%loop-checks (mapcar #'car vars))
                              ,@(loop-build-destructuring-bindings desetq
                                                                   forms)))))))
       (do () (nil)
@@ -994,7 +1055,9 @@
            (let ((dtype `(type ,(if initialization
                                     dtype
                                     (type-for-default-init dtype step-var-p))
-                               ,name)))
+                               ,name))
+                 (checked (assoc name %loop-checked-variables :test #'eq)))
+             (when checked (setf (cdr checked) dtype))
              (if desetq
                  (push dtype (desetq-declarations loop))
                  (push dtype (declarations loop))))))
@@ -1258,6 +1321,7 @@
                      (loop-pop-source)
                      (loop-get-form))
                     (t nil)))
+    (when (and dtype (neq dtype t)) (%loop-note-checked var)) ; Quokka (#261)
     (loop-make-var var val dtype)
     (if (loop-tequal (car (source-code loop)) :and)
         (loop-pop-source)
@@ -1307,15 +1371,21 @@
       (setq pre-loop-pseudo-steps
             (nconc pre-loop-pseudo-steps (copy-list (cadr tem))))
       (unless (loop-tequal (car (source-code loop)) :and)
+        ;; Quokka: each assignment is followed by its checks (#261), before
+        ;; the test after it, as SBCL checks a declaration at the setq.
         (setf (before-loop loop)
-              (list* (loop-make-desetq pre-loop-pseudo-steps)
+              (list* (%loop-step-checks pre-loop-pseudo-steps)
+                     (loop-make-desetq pre-loop-pseudo-steps)
                      (make-endtest pre-loop-post-step-tests)
+                     (%loop-step-checks pre-loop-steps)
                      (loop-make-psetq pre-loop-steps)
                      (make-endtest pre-loop-pre-step-tests)
                      (before-loop loop)))
         (setf (after-body loop)
-              (list* (loop-make-desetq pseudo-steps)
+              (list* (%loop-step-checks pseudo-steps)
+                     (loop-make-desetq pseudo-steps)
                      (make-endtest post-step-tests)
+                     (%loop-step-checks steps)
                      (loop-make-psetq steps)
                      (make-endtest pre-step-tests)
                      (after-body loop)))
@@ -1339,6 +1409,7 @@
                              (loop-universe-for-keywords (universe *loop*)))))
       (loop-error "~S is an unknown keyword in FOR or AS clause in LOOP."
                   keyword))
+    (when (and data-type (neq data-type t)) (%loop-note-checked var))
     (apply (car tem) var first-arg data-type (cdr tem))))
 
 (defun loop-when-it-var (&aux (loop *loop*))
@@ -1398,8 +1469,10 @@
           ((and (consp stepper) (eq (car stepper) 'function))
            (list (cadr stepper) listvar))
           (t
-           `(funcall ,(loop-make-var (gensym "F") stepper 'function)
-                     ,listvar)))))
+           (let ((f (gensym "F")))
+             (push (list f) %loop-checked-variables) ; Quokka (#261)
+             `(funcall ,(loop-make-var f stepper 'function)
+                       ,listvar))))))
 
 (defun loop-for-on (var val data-type)
   (multiple-value-bind (list constantp list-value)
@@ -1642,15 +1715,24 @@
               (loop-constant-fold-if-possible form `(and ,indexv-type real)))
             (setq endform (if limit-constantp
                               `',limit-value
-                              (loop-make-var
-                                 (gensym "LIM") form
-                                 `(and ,indexv-type real)))))
+                              (let ((limit (gensym "LIM")))
+                                ;; Quokka (#261): a typed variable's limit
+                                ;; is checked.
+                                (when (assoc indexv %loop-checked-variables :test #'eq)
+                                  (push (list limit) %loop-checked-variables))
+                                (loop-make-var
+                                   limit form
+                                   `(and ,indexv-type real))))))
            (:by
             (multiple-value-setq (form stepby-constantp stepby)
               (loop-constant-fold-if-possible form
                                               `(and ,indexv-type (real (0)))))
             (unless stepby-constantp
-              (loop-make-var (setq stepby (gensym "STEP"))
+              (setq stepby (gensym "STEP"))
+              ;; Quokka (#261): a step that is not a positive constant is
+              ;; checked when bound, or `by 0` never ends.
+              (push (list stepby) %loop-checked-variables)
+              (loop-make-var stepby
                  form
                  `(and ,indexv-type (real (0)))
                  t)))
