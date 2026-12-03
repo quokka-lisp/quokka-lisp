@@ -1,8 +1,8 @@
 //! Tagged words: how every Lisp value is represented.
 //!
 //! Every Lisp object in Quokka is exactly one 64-bit word. A word either *is*
-//! the data — a small integer, a character, `nil` — or it *refers* to an object
-//! in the heap. Which of the two, and what kind, is recorded in the low bits.
+//! the data — a small integer or a character — or it *refers* to an object in
+//! the heap. Which of the two, and what kind, is recorded in the low bits.
 //! This is the scheme Symbolics' Ivory used, and `docs/design.md` specifies it:
 //!
 //! | Low bits | Meaning | Payload |
@@ -10,7 +10,7 @@
 //! | `xx0` | Fixnum | a 63-bit signed integer, in the upper 63 bits |
 //! | `001` | Cons | where the cons cell is |
 //! | `011` | Heap object | where the object is; its header says what type |
-//! | `101` | Immediate | characters, `nil`, `t`, the unbound marker |
+//! | `101` | Immediate | characters, and the two markers `UNBOUND` and `NO_CELL` |
 //! | `111` | Forwarding | where an object moved to, during a collection |
 //!
 //! # Why the fixnum tag is a single zero bit
@@ -85,7 +85,8 @@ pub const TAG_CONS: u64 = 0b001;
 /// Tag `011`: a reference to a heap object whose header gives its type.
 pub const TAG_OBJECT: u64 = 0b011;
 
-/// Tag `101`: an immediate — a character, `nil`, `t`, the unbound marker.
+/// Tag `101`: an immediate — a character, or one of the markers `UNBOUND` and
+/// `NO_CELL`. `nil` and `t` are symbols in the static area, tag `011`.
 pub const TAG_IMMEDIATE: u64 = 0b101;
 
 /// Tag `111`: a forwarding pointer, left behind by a moved object during a
@@ -165,7 +166,7 @@ pub enum Kind {
     Cons,
     /// A reference to a heap object; its header word gives the type.
     Object,
-    /// A character, `nil`, `t` or the unbound marker.
+    /// A character, or one of the markers `UNBOUND` and `NO_CELL`.
     Immediate,
     /// A forwarding pointer. Only during a collection.
     Forwarding,
@@ -384,7 +385,7 @@ impl<'h> Value<'h> {
 
     // ---- immediates ------------------------------------------------------
 
-    /// Is this an immediate — a character, `nil`, `t` or the unbound marker?
+    /// Is this an immediate — a character, or the marker `UNBOUND` or `NO_CELL`?
     pub const fn is_immediate(self) -> bool {
         self.0 & TAG_MASK == TAG_IMMEDIATE
     }

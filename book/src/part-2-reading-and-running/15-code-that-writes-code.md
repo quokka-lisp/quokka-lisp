@@ -82,18 +82,32 @@ Adding macros to it is three lines in the apply path and one new frame kind:
 // evaluated in place of the call. Nothing is evaluated on the way in,
 // so there is no argument-collecting frame — just the expansion.
 if closure::is_macro(self.mc, function) {
+    ...
     let f = frame::make_marked(self.mc, frame::EXPAND, env);
     self.push(f);
-    return self.apply_closure(function, argument_forms);
+    // An expander is a function of the form and the environment
+    // (#76), and the interpreter's environment is the null one.
+    let nil = self.mc.cons(Value::NIL, Value::NIL);
+    let arguments = self.mc.cons(form, nil);
+    return self.apply_closure(function, arguments);
 }
 ```
 
 Compare this to the ordinary call just below it in the same function. An
 ordinary call pushes an `ARGS` frame and starts evaluating the first argument.
 A macro call pushes an `EXPAND` frame and goes straight to applying the
-closure, handing it `argument_forms`, the forms themselves, untouched. The
-*absence* of the argument-evaluating step is the whole of what makes a macro a
-macro.
+closure, handing it two arguments: the whole form, untouched, and `nil` for
+the environment. The *absence* of the argument-evaluating step is the whole of
+what makes a macro a macro.
+
+When this chapter was written the closure was handed `argument_forms`, the
+forms after the macro's name, and nothing else, so a macro's parameters were
+bound to its arguments the way a function's are. Common Lisp defines an
+expander differently, as a function of two arguments, the whole macro form and
+an environment (CLHS 3.1.2.1.2.2), and the macro's own parameter list is taken
+apart from the form by code the expander runs. Chapter 64 changed Quokka to
+the standard's convention, in the interpreter and the compiler at once, when
+`&whole`, which names the whole form, turned out to have no way to reach it.
 
 When the macro body finishes, its value arrives at the `EXPAND` frame:
 
@@ -379,11 +393,10 @@ stack, which is the same wall chapter 18's default forms ran into, and refused
 for the same reason (rule 4).
 
 So two small things went into Rust and the rest went into Lisp.
-`%macro-function` fetches a symbol's expander, and `apply` calls a function
-with a list of arguments. `apply`, like `funcall` before it, is *intercepted by
-the evaluator* rather than implemented as a primitive, precisely because making
-a call is the machine's business. With those two, the whole of `macroexpand-1`
-is:
+`%macro-function` fetches a symbol's expander, and `funcall` calls it.
+`funcall`, like `apply`, is *intercepted by the evaluator* rather than
+implemented as a primitive, precisely because making a call is the machine's
+business. With those two, the whole of the prelude's `macroexpand-1` is:
 
 ```lisp
 (defun macroexpand-1 (form)
@@ -392,25 +405,49 @@ is:
         (if (symbolp head)
             (let ((expander (%macro-function head)))
               (if expander
-                  (apply expander (cdr form))
-                  form))
-            form))
-      form))
+                  ;; An expander is a function of the form and the
+                  ;; environment (#76); here the environment is the null
+                  ;; one. Two values, as CLHS says: the expansion, and
+                  ;; whether anything happened.
+                  (values (funcall expander form nil) t)
+                  (values form nil)))
+            (values form nil)))
+      (values form nil)))
 ```
 
 The `%` on `%macro-function` is doing real work. Common Lisp has a
-`macro-function`, and it returns something else: a function of two arguments,
-the whole form and an environment. Giving the standard's name to something with
-a different contract would be worse than not having the name, so the
-Quokka-specific one is marked as Quokka's.
+`macro-function`, which takes an environment as well as a name, so that it
+finds a macro defined locally with `macrolet`, and returns a function.
+`%macro-function` knows only global macros and returns the macro object
+itself, which `funcall` can call but `functionp` does not count as a function.
+Giving the standard's name to something with a different contract would be
+worse than not having the name, so the Quokka-specific one is marked as
+Quokka's. The library defines the standard `macro-function` over it
+(`lisp/library/symbols.lisp`).
 
-One divergence is on purpose. The standard's `macroexpand` returns two values,
-the form and whether anything was expanded, and loops on the second. Quokka has
-no multiple values yet, so it loops while the form keeps *changing*, compared
-with `eq`. The two differ only for a macro that returns the identical form
-object it was handed: the standard says that counts as an expansion, so a
-conforming implementation loops forever, and this one stops. Diverging towards
-terminating seemed the better way to be wrong.
+### How it was first written
+
+When this chapter was written an expander took the macro's arguments, not the
+form, and there were no multiple values. So `macroexpand-1` called the
+expander with `(apply expander (cdr form))` and returned one value, the
+expansion or the form itself. Multiple values came a few chapters later, in
+chapter 23, and chapter 64 gave expanders the form and the environment.
+
+`macroexpand` diverged from the standard on purpose then. The standard's
+returns two values, the form and whether anything was expanded, and loops on
+the second. With no multiple values, Quokka's looped while the form kept
+*changing*, compared with `eq`. The two differ only for a macro that returns
+the identical form object it was handed: the standard says that counts as an
+expansion, so a conforming implementation loops forever, and the first
+version stopped. Diverging towards terminating seemed the better way to be
+wrong. Now both the prelude's `macroexpand` and the library's loop on the
+second value, as the standard says.
+
+The library also defines `macroexpand-1` again, in
+`lisp/library/operators.lisp`, with the standard's optional environment: it
+sees local macros and symbol macros, and calls an expander through
+`*macroexpand-hook*`. The prelude's stays for the cold build, which runs
+before any library exists.
 
 ## What is still missing
 
@@ -429,8 +466,8 @@ Status, as of this chapter:
 `flet` and `labels`, which differ from it in two bits, and
 [Lambda lists](18-lambda-lists.md) builds the full parameter syntax, defaults,
 `&key`, destructuring and all. Multiple values arrived too, in
-[More than one answer](23-more-than-one-answer.md), though `macroexpand` kept
-its one-value loop until the library rewrote it. Nested backquote is still
+[More than one answer](23-more-than-one-answer.md), and `macroexpand` has
+looped on its second value since. Nested backquote is still
 wrong, in both readers: the Lisp one counts backquote depth only to catch a
 comma outside every backquote, exactly as the Rust one does.*
 

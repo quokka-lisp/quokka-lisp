@@ -8,6 +8,9 @@
 > here, which is why it comes first, and it is the one part of the system where
 > complete confidence is cheap, because nothing moves yet.
 
+*Status: built in phase 0. Chapter 11 moved `nil` and `t` out of the
+immediates and into the heap; this chapter tells both.*
+
 Every Lisp object in Quokka, whether it is a number, a character, a symbol, a
 list or a function, is represented by exactly one 64-bit word.
 
@@ -70,8 +73,11 @@ We spend three bits on it, the lowest three:
 | `xx0` | Fixnum | a 63-bit signed integer |
 | `001` | Cons | where the cons cell is |
 | `011` | Heap object | where the object is; its header says what type |
-| `101` | Immediate | characters, `nil`, `t`, the unbound marker |
+| `101` | Immediate | characters, the unbound marker |
 | `111` | Forwarding | where an object moved to, during a collection |
+
+When this table was first drawn, `nil` and `t` were immediates too. They are
+symbols in the heap now, which is a story of its own, told below.
 
 "Fixnum" is the traditional Lisp word for an integer small enough to live in a
 machine word, as opposed to a *bignum*, an arbitrarily large integer that needs
@@ -215,12 +221,18 @@ Two of the tests in this module are not checking for bugs. They are pinning
 down facts that other parts of the system will quietly assume.
 
 `the_encoding_is_stable` asserts the literal bit patterns, that `nil` is
-`0b101` and that the fixnum 1 is the word `2`. Nothing is likely to break these
-by accident today. But an image file saved by one build will be loaded by
-another, possibly compiled for a different target, and the bytes in that file
-*are* these bit patterns, so changing the encoding has to be a deliberate act
-accompanied by a format version bump, and a failing test is how it gets
-noticed.
+`0b011`, a reference to the heap object at index 0, and that the fixnum 1 is
+the word `2`. Nothing is likely to break these by accident. But an image file
+saved by one build will be loaded by another, possibly compiled for a
+different target, and the bytes in that file *are* these bit patterns, so
+changing the encoding has to be a deliberate act accompanied by a format
+version bump, and a failing test is how it gets noticed.
+
+The test has done that job more than once. When it was written it said that
+`nil` was `0b101`, the immediate of the first design, and it changed when
+`nil` became a symbol (chapter 11). It also asserts where `t` is, one symbol
+past `nil`, and that number has moved twice since, each time a symbol gained
+a slot. Each move was a format change, and each was noticed here first.
 
 `raw_word_order_matches_numeric_order` asserts that comparing two tagged words
 gives the same answer as comparing the numbers they represent. That is true by

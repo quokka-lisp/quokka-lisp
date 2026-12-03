@@ -33,8 +33,10 @@
 //! quote nests as surely as a parenthesis does: until #101 only `(` was
 //! counted, and sixty thousand quote marks were a dead process. The
 //! alternative — an explicit stack, as the evaluator must use — is better and
-//! is not worth building here, because this reader is temporary: tier 1 moves
-//! the reader into Lisp and this code is deleted.
+//! is not worth building here, because this reader reads only the system's
+//! own sources, during the cold build. A world reads with the reader in
+//! `lisp/library/reader.lisp` (chapter 38 of the book), which has no such
+//! limit to keep.
 //!
 //! # Allocation
 //!

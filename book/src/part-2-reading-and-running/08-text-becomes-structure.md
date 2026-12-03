@@ -75,6 +75,34 @@ made, and reading a name that is already there returns the existing object. The
 table has a traditional name, the **obarray**, from "object array", a 1960s MIT
 detail that stuck.
 
+The obarray is a list of every symbol, and `intern` finds a name through an
+index kept beside it (`crates/quokka-vm/src/heap.rs`):
+
+```rust
+fn intern_in(&mut self, name: &str, home: i64) -> Value<'h> {
+    if let Some(symbol) = self.find_system_symbol(name, home == home::KEYWORD) {
+        return symbol;
+    }
+    let symbol = self.new_symbol(name);
+    ...
+    let entry = self.cons(symbol, Value::from_bits(self.storage.obarray));
+    self.storage.obarray = entry.bits();
+    self.index_symbol(symbol);
+    symbol
+}
+```
+
+`find_system_symbol` hashes the name, picks one of the index's buckets, and
+compares the name against the few symbols in that bucket. This is **separate
+chaining**, the hash table of every algorithms textbook: a vector of short
+lists, one per hash value. A name that is not there costs a hash and a handful
+of comparisons, however many symbols the world has.
+
+### The list it was first
+
+When this chapter was written there was no index. The obarray was the list,
+and interning walked it:
+
 ```rust
 pub fn intern(&mut self, name: &str) -> Value<'h> {
     let mut cursor = Value::from_bits(self.storage.obarray);
@@ -89,23 +117,42 @@ pub fn intern(&mut self, name: &str) -> Value<'h> {
 }
 ```
 
-The obarray here is a list, so interning walks it and is O(n) in the number of
-symbols. That is slow and it is deliberate. A hash table is the right answer
-eventually, and the right time to write it is when something measures that it
-matters, rather than now, when the alternative is five lines anyone can read.
+That is O(n) in the number of symbols, and it was deliberate. A hash table was
+the right answer eventually, and the right time to write it was when something
+measured that it mattered, rather than then, when the alternative was five
+lines anyone could read. What made it safe to defer was that nothing outside
+this function knew. It was the opposite of the rooting decision in chapter 4:
+contained, so it could wait.
 
-What makes that safe to defer is that nothing outside this function knows. The
-obarray could become a hash table tomorrow and no other file would change. It is
-the opposite of the rooting decision in chapter 4: contained, so it can wait.
+It waited until the review of November 2026 (#102). By then the Lisp reader of
+chapter 38 asked for every keyword it met, and each new symbol walked the whole
+list to find it was not there, every symbol in the world inside one step of the
+machine, which rule 9 says must be short. An earlier measurement (#16) had
+found the walk costing 50 µs a call for a symbol the machine looked up on
+every call with an optional parameter, and that one had been given a cache of
+its own. So the index arrived, and as this chapter had said, it went into the
+heap module beside `intern` and nothing that calls `intern` changed. The list
+stayed. It is still what an image saves and what the library adopts into
+packages (chapter 36). The index is a cache of it, dropped before an image is
+saved and rebuilt from the list the first time a loaded world needs it, so the
+image format did not change. Each bucket keeps its symbols newest first, the
+order the list had, because a symbol that lost its home stays in the table
+beside the one made to replace it, and the newer has to win.
 
-### A symbol's four slots
+### A symbol's seven slots
 
-Common Lisp gives a symbol a name, a value, a function and a property list. All
-four are here, and one detail matters:
+Common Lisp gives a symbol a name, a value, a function and a property list.
+All four are here, and three more that the machine needs: `SPECIAL`, which
+marks a special operator for the evaluator (chapter 9); `HOME`, which says
+where the symbol belongs, a small integer for the two namespaces of the first
+system, ordinary symbols and keywords, and a package since chapter 36; and
+`CELL`, which says where each process keeps its own value of the symbol as a
+special variable (chapter 105). When this chapter was written a symbol had
+the four. One detail of making one matters:
 
 ```rust
-self.set_slot(symbol, symbol::VALUE, Value::UNBOUND);
-self.set_slot(symbol, symbol::FUNCTION, Value::UNBOUND);
+self.set_slot(s, symbol::VALUE, Value::UNBOUND);
+self.set_slot(s, symbol::FUNCTION, Value::UNBOUND);
 ```
 
 Not `nil` but **unbound**, the marker from chapter 1 that no value can be
@@ -233,12 +280,22 @@ if depth > MAX_DEPTH {
 Two hundred, which is far beyond anything hand-written and far below trouble.
 
 The better answer is an explicit stack, the same move the evaluator is forced
-into for different reasons in chapter 2. It is not built here, because this
-reader is temporary: tier 1 of the language moves the reader into Lisp itself,
-at which point this file is deleted. Building the careful version of code with a
-known deletion date is a poor trade, and building the version that cannot kill
-the process is not optional. Knowing which of those two you are doing is most of
-engineering judgement.
+into for different reasons in chapter 2. We did not build it, because we
+expected this reader to be temporary: tier 1 of the language would move the
+reader into Lisp, and this file would be deleted. Building the careful version
+of code with a known deletion date seemed a poor trade, while building the
+version that cannot kill the process was not optional.
+
+That prediction missed. Tier 1 did write a reader in Lisp (chapter 38), and
+since chapter 40 a built world reads everything with it. But the Rust reader
+was never deleted, because something has to read the prelude and the compiler
+before any Lisp can run, and the cold build, the build of a world from nothing
+(chapters 32 and 41), still reads every system file with it, the library
+included. So the reader this chapter built is permanent after all, and it
+still counts depth to two hundred where an explicit stack would have no
+limit. Nothing has needed
+more: what it reads is Quokka's own source, the bootstrap REPL's input and the
+interpreted leg of the differential tests.
 
 ## Reading allocates, and contains no rooting code
 

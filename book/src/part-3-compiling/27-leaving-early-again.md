@@ -12,7 +12,9 @@
 > and what does not is not what you would guess.
 >
 > *Status: built.* These are the last of the opcodes the specification
-> listed, and the VM now implements all of them.
+> listed, and the VM now implements all of them. Chapter 35 added a record
+> for special bindings, and chapter 80 moved the choice of handler into the
+> library's `signal`; this chapter tells both.
 
 ## The problem, restated for a stack
 
@@ -42,12 +44,20 @@ happened to be:
 | | |
 | --- | --- |
 | `PREV` | where the next record down is |
-| `KIND` | block, catch, tag, protect, handler |
-| `DATUM` | the marker, the tag, the clause list, the cleanup's address |
+| `KIND` | block, catch, tag, protect, handler, paused, special |
+| `DATUM` | the marker, the tag, the clause list, the cleanup's address, the symbol |
 | `FP` `PC` `FUNCTION` `ENV` | enough to carry on from |
 
 Pushing one allocates nothing, which is the whole reason for the contiguous
 stack.
+
+The first five kinds are this chapter's. `PAUSED` is an unwind that has
+stopped for a cleanup, and comes later in this chapter. `SPECIAL` came in
+phase 2, when chapter 35 bound special variables on the same chain: its
+datum is the symbol, and the value the symbol had before is kept in the
+`FP` slot, which the code calls `SAVED` for that kind, since a binding has
+no frame to go back to. Putting bindings on this chain was what later let
+the condition system find its handlers in the right order (chapter 80).
 
 The last four slots deserve a name: they are a **frame**. A record is a frame
 plus a reason, and that is no coincidence, because "carry on from here" is the
@@ -138,7 +148,10 @@ and the reason Common Lisp has both.
 
 ### `handler-case`, and a decision about where judgement lives
 
-A `HANDLER` record stops **any** condition. It does not look at its clauses.
+The machine never looks at a `HANDLER` record's clauses. In a world with no
+library yet, which is where this chapter's code first ran and where the cold
+build still runs, a `HANDLER` record stops **any** condition the machine
+unwinds with.
 
 The obvious design is the other one: put the clause list in the record, and
 have the unwinder check whether this handler wants this condition. That is
@@ -161,6 +174,30 @@ further out because this record has already been popped.
 
 The VM got smaller and the language got more changeable. That trade is
 available surprisingly often once you are looking for it.
+
+Phase 3 collected on it. When chapter 80 wrote `signal` in Lisp, with
+`handler-bind` beside `handler-case`, the choice of handler moved up into
+the library without the machine learning anything about clauses. In a world
+with the library, `signal` walks the `HANDLER` records and the
+`handler-bind` bindings together, innermost first, asks `typep` of each
+clause, and unwinds to the one record whose clause wants the condition,
+naming that record as its target. So a `HANDLER` record there stops only an
+unwind that names it, and every other unwind passes it as a `throw` passes a
+`catch` with another tag. The compiled clause dispatch still runs when the
+record is reached, and asks `typep` too, so the two cannot disagree about
+which clause wanted the condition:
+
+```lisp
+(list 'if (list '%fboundp (list 'quote 'class-of))
+      (list 'typep condition (list 'quote type))
+      (%lattice-test condition type))
+```
+
+The other branch is the test the compiler made before phase 3, and still
+makes for a world being built, where every condition is the machine's own
+and an error: a clause for `error` takes everything, and any other compares
+the condition's type with `eq` against the clause's type and its subtypes,
+listed from the prelude's table of the standard condition types.
 
 ## `unwind-protect`, which is the hard one
 

@@ -3,8 +3,15 @@
 > *Where this fits.* Reading the prelude, you keep meeting names like
 > `%set-aref` and `%macro-function`, and nothing has explained them. This
 > chapter is that explanation. By the end you will know what the prefix means,
-> what each of the thirty-one names is doing there, and why a back door that
-> size is a sign of something missing rather than something clever.
+> what each of the thirty-one names tier 0 had when this chapter was written
+> was doing there, and why a back door that size is a sign of something
+> missing rather than something clever.
+>
+> *Status: a census of tier 0, the prelude and the primitives it called,
+> taken before the compiler and the library existed. The prefix has spread
+> far beyond these names since, chapter 36 put every one of them in a
+> package, and some of the entries below have changed; each is told where
+> it stands.*
 
 ## What the prefix does and does not mean
 
@@ -15,20 +22,30 @@ prefix says nothing at all about *what kind of thing* a name is. It says one
 thing only, which is that this is Quokka's rather than Common Lisp's, and you
 should not write it in a program.
 
-Underneath that single meaning sit four quite different kinds of thing.
+When this chapter was written, tier 0 had thirty-one `%` names, and
+underneath that single meaning they were four quite different kinds of
+thing.
 
 | Kind | How many |
 | --- | --- |
 | Primitives, written in Rust | 15 |
 | Functions and macros written in Lisp, in the prelude | 15 |
 | Special operators | **1** |
-| Symbols with names nothing can type | 3 |
+| Symbols with names the bootstrap reader cannot type | 3 |
 
-So one of the thirty-one `%` names is a special operator. The rest are
+So one of the thirty-one `%` names was a special operator. The rest were
 ordinary functions; it is just that half of them happen to be implemented in
 Rust and half in Lisp, and from a program's point of view there is no
 difference, since `(aref v 0)` and `(elt v 0)` are both just calls and only
 one of them is a primitive.
+
+The count is that census and no more. The compiler and the library are
+written with the same prefix, and the `%` names now number well over a
+thousand: about a hundred primitives, and the helpers of every macro and
+function in the prelude, the compiler and the library. `%handler-case` is
+still the only one that `special-operator-p` calls a special operator. The
+kinds have not changed, and the sections below are still a fair guide to
+why a name has a `%` on it.
 
 ## Why the convention exists at all
 
@@ -96,8 +113,8 @@ which is how `(make-array 3 :initial-element 'x)` works.
 
 | | Why not the standard name |
 | --- | --- |
-| `%macro-function` | CL's returns a function of two arguments — the form and an environment. This returns the macro's own closure. |
-| `%gethash` | CL's returns **two values**: the value, and whether the key was present. Quokka has no multiple values. |
+| `%macro-function` | CL's returns a function, and looks in an environment for local macros first. This returns the macro object itself, from the symbol alone. |
+| `%gethash` | CL's returns **two values**: the value, and whether the key was present. This takes the value to give back for a missing key, and returns one. |
 | `%sequence-length` | Only handles vectors and strings; the list case is in Lisp, and `length` dispatches. |
 
 This is the group where taking the standard name would have been worse than
@@ -105,6 +122,28 @@ not having it. A `macro-function` that returns the wrong shape of thing is a
 trap, because code written against Common Lisp would compile, run, and do
 something subtly wrong. A name with a `%` on it cannot be mistaken for the
 standard's.
+
+Two of the three rows said something else when this chapter was written.
+Then a macro's expander was a closure that took the argument forms, where
+CL's takes the whole form and an environment; chapter 64 gave Quokka's
+expanders CL's two arguments. The difference left is smaller and still
+real: the macro object is not a function, `functionp` says no, so the
+library's `macro-function` hands back a function that calls it, and looks
+for a `macrolet` macro in the environment it is given before it asks
+`%macro-function` for the global one. And when this chapter was written
+Quokka had no multiple values, so `gethash` could not be CL's; chapter 23
+built them, and the prelude's `gethash` is now CL's, over the primitive:
+
+```lisp
+(defun gethash (key table &optional default)
+  (let ((found (%gethash key table %hash-missing)))
+    (if (eq found %hash-missing)
+        (values default nil)
+        (values found t))))
+```
+
+`%hash-missing` is a gensym made when the prelude loads, so no program can
+have stored it as a value, and finding it means the key was not there.
 
 ### Things that need the class system
 
@@ -114,9 +153,14 @@ standard's.
 | `%condition-message` | CL uses readers like `simple-condition-format-control` |
 | `%conditionp` | CL uses `typep` against the `condition` class |
 
-All three are placeholders for phase 3. And one of them has no caller at all,
-which writing this chapter is what found out, and which is a decent argument
-for writing it.
+All three were written as placeholders for phase 3. And one of them had no
+caller at all, which writing this chapter is what found out, and which is a
+decent argument for writing it. They stayed when phase 3 built the class
+system. The cold build's conditions are still the machine's own objects,
+and the compiler reads any condition through the prelude's
+`%condition-type-of` and `%condition-message-of`, which call the first two,
+so that the library can define everything above them without the compiler
+changing (chapter 80).
 
 ### One that exists because calling is the machine's job
 
@@ -130,8 +174,9 @@ same division as `macroexpand`.
 `%handler-case` (chapter 20).
 
 `handler-case` **is a macro** in Common Lisp, over `handler-bind` and `block`.
-Quokka has no `handler-bind`, so the machinery of pushing a frame that a
-signal can unwind to has to be an operator. But calling that operator
+The prelude has no `handler-bind` (the library defines one, in chapter
+80), so the machinery of pushing a frame that a signal can unwind to has to
+be an operator. But calling that operator
 `handler-case` would have made chapter 13's "twenty-five special operators" a
 lie, so the operator is `%handler-case` and the name people write is a
 one-line prelude macro over it. The count of special operators is a claim
@@ -183,9 +228,13 @@ used instead. A rule that can be followed needs discipline, and a rule that
 cannot be broken needs none.
 
 A built world reads with its own reader, written in Lisp, which has `|...|`
-because Common Lisp requires it, so there the space no longer stops anyone.
-The backquote markers do not mind: only the bootstrap reader makes them, and
-nothing in a built world gives a symbol of that name any meaning.
+because Common Lisp requires it, so there the space no longer stops anyone:
+`quokka::|UNQUOTE MARKER|` reads as the symbol of that name. The backquote
+markers do not mind: only the bootstrap reader makes them, and nothing in a
+built world gives a symbol of that name any meaning. The Lisp reader's
+backquote has markers of its own, and they are kept safe another way: they
+are made with `make-symbol` (`lisp/library/reader.lisp`), so they are in no
+package, and no name a program can type finds them.
 
 The table had a third row until the review after phase 5. The unsupplied
 marker, the value a lambda list gives a parameter that got no argument

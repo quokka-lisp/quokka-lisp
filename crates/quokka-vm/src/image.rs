@@ -39,7 +39,7 @@
 //! yield, so **execution state lives in the heap, never on the Rust call
 //! stack.** The evaluator's registers, the frame list, the bytecode VM's
 //! program counter and operand stack are all either heap objects or numbers
-//! in the image header's *scalars* — the nineteen fields listed below.
+//! in the image header's *scalars* — the twenty-two fields listed below.
 //!
 //! So there is no such thing as "the part of the computation that is in Rust
 //! and cannot be saved". An image written between two instructions reloads

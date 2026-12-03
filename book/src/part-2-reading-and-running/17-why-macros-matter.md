@@ -94,9 +94,14 @@ time, and expand into direct output calls. A state machine can be computed
 during expansion and emitted as a jump table. A unit-conversion macro can do
 the arithmetic on constants and leave a literal.
 
-Quokka does not exploit this yet, since there is nothing to exploit it with
-until the compiler exists, but it is the reason macros are not merely
-syntactic sugar. They are the user's access to compile time.
+Quokka's own library makes little use of this. When this chapter was written
+there was nothing to use it with, since there was no compiler. There has been
+one since phase 1 (chapter 28), and a built world compiles every form it
+evaluates, so every macro runs at compile time; but `formatter`, the
+standard's own example of the idea, still expands into a closure that reads
+its control string each time it runs (`format.lisp`). It is still the reason
+macros are not merely syntactic sugar. They are the user's access to compile
+time.
 
 ## The bill
 
@@ -120,10 +125,14 @@ nobody can read anyone else's".
 
 And they can capture, which is the rest of this chapter.
 
-*Later: this chapter was written before chapter 15 gained its last section,
-so "without `macroexpand`" reads oddly now. `macroexpand-1` and `macroexpand`
-are in the prelude, written in Lisp over `%macro-function` and `apply`, and
-chapter 15 shows the whole of the first one.*
+Quokka has `macroexpand-1` and `macroexpand`, so you need not guess. The
+prelude writes both in Lisp, calling a macro's expander with the form and the
+null environment, as Common Lisp does (chapter 15 shows the first one, and
+[What a macro is given](../part-6-self-hosting/64-what-a-macro-is-given.md)
+tells why the expander gets the whole form). The library replaces them with
+versions that take a lexical environment and honour `*macroexpand-hook*`.
+This chapter was written before chapter 15 gained its last section, when
+neither existed.
 
 ## The disagreement
 
@@ -192,8 +201,12 @@ keeps working for a caller who has locally rebound `list` to something else.
 The second half is the one Common Lisp's `gensym` does not even attempt. In
 CL, a macro that expands into `(list ...)` is at the mercy of whatever `list`
 means at the call site, and the defence is social: do not rebind standard
-names. That is why Quokka has `scripts/check-cl-names.lisp` (chapter 12),
-since the language cannot enforce it and a script can.
+names. The standard makes rebinding them undefined, and implementations
+enforce it as far as they choose. SBCL refuses it with a package lock. Quokka
+refuses a person's top-level definition of a `COMMON-LISP` name (#253) but
+allows a local one, so `(flet ((list (x) x)) (list 1))` returns 1. That is
+why our test files are checked by `scripts/check-cl-names.lisp` (chapter 14),
+which catches the local bindings too.
 
 The mechanism is not simple. The expander tracks, for every identifier, which
 expansion introduced it, through arbitrarily nested macro uses. Early
@@ -261,10 +274,11 @@ weight:
 2. Size. Tracking identifier provenance through nested expansions is a
    substantial piece of machinery for a problem one call to `gensym` closes,
    and rule 7 asks for a system small enough for one person to read. There
-   are things in Quokka's future, a condition system, a bytecode compiler, a
-   GUI, with a better claim on that reader's attention. When we decided this,
-   rule 7 also gave the Rust a budget of 15,000 lines, and this reason was
-   argued from it; chapter 4 tells why the number was later dropped.
+   were things in Quokka's future then, a condition system, a bytecode
+   compiler, a GUI, with a better claim on that reader's attention, and all
+   three have been built since (chapters 79 to 83, chapter 28, and Part
+   XII). When we decided this, rule 7 also gave the Rust a budget of 15,000
+   lines, and this reason was argued from it; chapter 4 tells why the number was later dropped.
 
 3. Comprehensibility, which is rule 7 again and also the point of this book.
    `mc.gensym()` is five lines of Rust and can be explained in a paragraph, as
@@ -276,8 +290,8 @@ So Quokka lets you write this bug, and that is the cost, stated plainly. The
 defence is that it is a known bug with a known cure, demonstrated in
 `tests/lisp/macros.lisp`, which keeps both versions of `or2` side by side so
 the difference stays visible rather than becoming folklore. The prelude's own
-`cond` and `or` call `gensym`, and the test file checks that a caller with a
-variable named `once`, `value` or `tmp` is unharmed.
+`cond` and `or` call `gensym`, and `tests/lisp/prelude.lisp` checks that a
+caller with a variable named `once`, `value` or `tmp` is unharmed.
 
 ## What to take away
 

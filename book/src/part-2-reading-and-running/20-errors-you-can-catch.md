@@ -7,6 +7,11 @@
 > run its cleanups on the way out, and carry on. It is short, because the
 > claim was true.
 
+*Status: built, and still all the condition system the cold build's
+interpreter has. Chapters 79 to 83 built the rest of Common Lisp's in the
+library, and the review after phase 4 made a full heap a
+`storage-condition` (chapter 102); this chapter says where each begins.*
+
 ## What an error has been until now
 
 An error has been a Rust value. `EvalError::UndefinedFunction("FOO")` goes
@@ -42,8 +47,13 @@ inspect a corpse.
 
 None of that is in this chapter. `handler-case` *does* unwind, so it is the
 exception-shaped half of the condition system, and it is what tier 0 needs.
-Restarts and `handler-bind` are phase 3, where the debugger lives. It is worth
-knowing that the thing being built here is the small half.
+The other half came in phase 3, on the way to the debugger, and it is in the
+library: `handler-bind`, whose handlers run where the condition was signalled
+with the frames that signalled it still on the stack (chapter 80), and
+restarts, the ways out that the code near an error offers to whoever handles
+it (chapter 82). The thing being built here is the small half, and it is
+still all the prelude has: the cold build's interpreter knows `handler-case`
+and nothing else.
 
 ## A catch that matches on type
 
@@ -125,25 +135,48 @@ else wanted the one they were sharing.*
 
 ## What a condition is here, and what it is not
 
-Three slots: a type (a symbol), a message (a string or nil), and some data.
+The condition this chapter built is the machine's own object, with three
+slots: a type (a symbol), a message (a string or nil), and some data
+(`crates/quokka-vm/src/condition.rs`). The interpreter still makes it, and
+so does the machine in a world that has no library yet.
 
-Matching is **flat**. A clause naming `error`, `condition` or `t` catches
-everything; any other clause catches a condition whose type symbol is `eq` to
-it. There is no hierarchy, because a hierarchy means classes and classes are
-phase 3.
+The interpreter's matching is **flat**. A clause naming `error`, `condition`
+or `t` catches everything; any other clause catches a condition whose type
+symbol is `eq` to it. There is no hierarchy, because a hierarchy means
+classes, and when this chapter was written classes were phase 3. (Compiled
+code does a little better, with the prelude's table of the standard types;
+chapter 27 tells it.)
 
-Common Lisp's are CLOS instances, and `handler-case` matches by *subtype*:
-`simple-error` is an `error` is a `serious-condition` is a `condition`, and a
-program defines its own with `define-condition` and inherits from any of them.
-Quokka has none of that, which means a program cannot define a condition type
-at all. `(error 'my-error)` works, but `my-error` is just a symbol, and in a
-real Common Lisp it would have to name a class.
+Common Lisp's conditions are CLOS instances, and `handler-case` matches by
+*subtype*: `simple-error` is an `error` is a `serious-condition` is a
+`condition`, and a program defines its own with `define-condition` and
+inherits from any of them. A world with the library has all of that.
+Chapter 79 made each condition an instance of a class whose metaclass is
+`condition-class`, as in SBCL, and gave the library `define-condition`, so a
+program can define a condition with slots of its own and catch it by any of
+its superclasses:
 
-That has a consequence worth noticing, which is that the differential tests
-cannot check that half. `(error 'boom)` is not portable, because SBCL requires
-`boom` to be a defined condition class. The portable subset is `(error "text")`
-and the condition types the evaluator signals by itself, which is what
-`tests/lisp/conditions.lisp` sticks to. The rest is Rust tests again.
+```lisp
+(define-condition my-error (error) ((file :initarg :file :reader my-file)))
+(handler-case (error 'my-error :file "a")
+  (simple-error () 'wrong)
+  (serious-condition () 'serious))          ; => SERIOUS
+```
+
+Chapter 81 sent the machine's own errors, such as `(car 5)`, through the
+same signalling, so that a `type-error` in a built world is an instance too,
+and knows its datum and expected type. The three-slot object is what the
+cold build has before any of that is loaded.
+
+Until then there was a consequence worth noticing: the differential tests
+could not check the half a program defines. `(error 'boom)` is not portable,
+because SBCL requires `boom` to be a defined condition class, and Quokka had
+no way to define one. The portable subset was `(error "text")` and the
+condition types the evaluator signals by itself, which is what
+`tests/lisp/conditions.lisp` sticks to; the rest was Rust tests. Now
+`tests/lisp/condition-objects.lisp` checks `define-condition`, the readers
+and the reports against SBCL, and `(error 'boom)` signals a `type-error`,
+as it does in SBCL, since `boom` names no condition class.
 
 ### The evaluator's errors use the standard's names
 
@@ -182,7 +215,9 @@ runaway is a worse outcome than stopping.
 
 `BudgetExhausted` is still that way. A full heap is not, any more. Common
 Lisp has a condition for it, `storage-condition`, and since the review
-after phase 4 (#159) Quokka signals it. It is a *serious condition* but not
+after phase 4 (#159, chapter 102) a world with the library signals it, the
+way chapter 81 signals every error the machine finds; without the library
+the computation still stops. It is a *serious condition* but not
 an `error`, so the handler above still does not take it, while a program
 that names it can let go of something and carry on. Signalling a condition
 needs memory, though, and the heap has just run out. So when an allocation

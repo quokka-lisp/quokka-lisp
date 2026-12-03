@@ -8,7 +8,9 @@
 > assumption nobody checked, and the four things that break afterwards, none
 > of them in the new code.
 
-*Status: decided and implemented, issue #7.*
+*Status: decided and implemented, issue #7. The static area it made holds a
+third object since #248, the unsupplied marker of chapter 18; this chapter
+says so where it predicted otherwise.*
 
 ## One value, three jobs
 
@@ -157,9 +159,13 @@ hundred-odd call sites changed.
 
 The static objects are still *scanned*, because a property list set on `nil` can
 point into collected space, so they are roots that happen not to move. And the
-mechanism is not about `nil`: `t` came with it, and the keyword package and the
-standard readtable will use it later. A decision that looked like special
-pleading for one value turned out to be a missing category.
+mechanism is not about `nil`: `t` came with it. We expected the keyword package
+and the standard readtable to move there later, and neither did; both are
+ordinary objects, reached through symbols like everything else. The third
+object in the static area turned out to be one nobody predicted, the marker
+that stands for an argument nobody passed (chapter 18), put there in #248 so
+that no name could reach it. A decision that looked like special pleading for
+one value turned out to be a missing category.
 
 ## Four things broke, and none was in the new code
 

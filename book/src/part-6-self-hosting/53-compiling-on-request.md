@@ -9,7 +9,8 @@
 > the first time since the fixpoint (chapter 42) was established, which is
 > the part worth following.
 
-*Status: done, issue #65. Step R of phase 2.*
+*Status: done, issue #65. Step R of phase 2. Chapter 64 changed what the
+compiler hands an expander; the code below is today's.*
 
 ## What is left for `compile` to do?
 
@@ -126,12 +127,23 @@ written for:
 ```lisp
 (t (let ((expander (if (symbolp head) (%macro-function head) nil)))
      (if expander
-         (%compile (%expand expander (cdr form) env %local-macros) env tail)
+         (progn (%note-reference ':macro head)
+                (%compile (%expand expander form env) env tail))
          (let ((rewritten (%apply-compiler-macro form env)))
            (if (eq rewritten form)
                (%compile-call form env tail)
                (%compile rewritten env tail))))))
 ```
+
+When this step was done, the global-macro line was `(%compile (%expand
+expander (cdr form) env %local-macros) env tail)`: a macro's expander took
+the forms after its name, and the local macros were kept in a variable of
+their own. Chapter 64 gave every expander the whole form and the environment,
+a compiler macro's as well as a macro's, and #111 put the local macros into
+the compiler's environment, `env` (chapter 44 tells both). The
+`%note-reference` before it records that the code being compiled uses the
+macro, for chapter 85's record of who uses what, and changes nothing the
+compiler produces.
 
 A call written `(funcall #'square 5)` is offered to the compiler macro too,
 as the standard says it should be; `define-compiler-macro` then matches its

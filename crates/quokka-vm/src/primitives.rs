@@ -341,10 +341,12 @@ const TABLE: &[(Prim, &str, Arity)] = &[
     // The macro expander stored in a symbol's function cell, or nil.
     //
     // Named with a `%` because it is **not** Common Lisp's `macro-function`:
-    // that returns a function of two arguments, the form and an environment,
-    // and this returns the macro's own closure, which takes the argument forms
-    // directly. `macroexpand-1` is built on it in the prelude and does obey the
-    // standard. Giving the CL name to something with a different contract
+    // that takes an environment as well and returns a function, and this
+    // ignores environments and returns the `Macro` object itself. The
+    // expander inside is a function of two arguments, the whole form and an
+    // environment, as in Common Lisp. `macroexpand-1` is built on it in the
+    // prelude, and `macro-function` in `lisp/library/symbols.lisp`, and both
+    // obey the standard. Giving the CL name to something with a different contract
     // would be worse than having no CL name at all.
     (Prim::MacroFunction, "%MACRO-FUNCTION", Arity::Exactly(1)),
     // ---- vectors and strings ------------------------------------------

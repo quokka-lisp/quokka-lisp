@@ -1,11 +1,10 @@
 ;;; error, handler-case and ignore-errors.
 ;;;
-;;; Only conditions **Common Lisp already defines** appear here. Quokka can
-;;; signal a condition named by any symbol — `(error 'boom)` — but in a real
-;;; Common Lisp that symbol has to name a condition class defined with
-;;; `define-condition`, which Quokka does not have. So the portable subset is
-;;; `(error "text")`, which makes a `simple-error`, and the condition types
-;;; the evaluator itself signals when a program does something wrong.
+;;; Only conditions **Common Lisp already defines** appear here: `(error
+;;; "text")`, which makes a `simple-error`, and the condition types the
+;;; evaluator itself signals when a program does something wrong. The file
+;;; was written before Quokka had `define-condition`; conditions a program
+;;; defines are tested in `condition-objects.lisp` and `signalling.lisp`.
 ;;;
 ;;; That is the interesting half anyway: the point of group E is that an
 ;;; *evaluator* error stops being a Rust value that halts the machine and

@@ -7,7 +7,10 @@
 > of anything, and the same file loads in a browser and on a laptop. Two
 > decisions made chapters ago are what make that possible at all.
 
-*Status: designed in phase 0, built in phase 1.*
+*Status: designed in phase 0, built in phase 1. The one root the design
+drew became twenty-two scalars in the image's header, and the question of
+versions was decided in #145; chapter 30 tells the format as built, and
+this chapter tells both.*
 
 A Lisp machine did not start by running a build. It started by loading an image,
 the entire contents of memory, written to a file and read back, with every
@@ -17,49 +20,68 @@ Quokka works the same way, and two decisions already made are what allow it.
 
 ## What is in an image
 
-An image file is a heap and one reference:
+An image file is a short header and the heap's words:
 
 ```text
 image file
-┌──────────────────────────────────────┐
-│ magic "QUOKKA\0"  ·  format version  │
-│ heap size in words                   │
-│ root: →1024                          │ ← the one persistent root
-├──────────────────────────────────────┤
-│ heap words 0 .. n                    │
-│   every reference inside is an       │
-│   offset into this same array        │
-└──────────────────────────────────────┘
+┌───────────────────────────────────────────┐
+│ magic "QUOKKA\0\0"  ·  format version     │
+│ heap size in words  ·  checksum           │
+│ 22 scalars: the obarray, the registers,   │ ← everything that persists
+│   the program counter, ...                │   is reached from these
+│ how many primitives and opcodes           │
+├───────────────────────────────────────────┤
+│ heap words 0 .. n                         │
+│   every reference inside is an            │
+│   offset into this same array             │
+└───────────────────────────────────────────┘
 ```
 
-Index 1024 holds the root object, and everything meant to survive hangs off it:
+The *scalars* are everything about the heap that is not one of its words.
+Two of them carry most of the world. The obarray is the list of every
+interned symbol, and through the symbols every global value, every function
+and every package is reached. The register that names the running process
+reaches the ring of processes, each holding its saved registers and its own
+stack. The rest are the running process's registers, its program counter and
+stack pointers, and a few counters.
+[Saving the world](../part-5-the-image/30-saving-the-world.md) lists all
+twenty-two and tells how each arrived.
 
-```text
-root object
- ├── obarray      → every symbol → every global value and function
- ├── packages     → namespaces
- ├── processes    → each process holds its registers and its frame stack
- └── ...
-```
+Loading is: read the words into a fresh array, read the scalars, carry on.
 
-Loading is: read the words into a fresh array, read the root, carry on.
+That is not what this chapter first drew. The design of phase 0 had one
+reference in the header, a root at index 1024, and a root object in the heap
+with everything meant to survive hanging off it: the obarray, the packages,
+the processes. Phase 1 built a header of scalars instead. The machine's
+registers live beside the heap's words rather than in an object among them,
+and the image writes them out as they stand, with the obarray beside them,
+so no root object is needed to gather them. A `root` scalar is still among
+them, but no world puts anything there; only the tests use it, to keep a
+value alive across a collection.
 
-## Two different root sets
+## Two root sets that turned out to be one
 
-It is easy to confuse the roots of chapter 3 with the root in that diagram, and
-they are different things:
+The roots of chapter 3, what the collector starts from, and the root in the
+design's diagram looked like different things when this chapter was written:
 
 | | GC roots | The image root |
 | --- | --- | --- |
 | Purpose | what is live *right now* | what persists |
 | Lifetime | transient; meaningless after a restart | permanent |
-| How many | about a dozen slots | **one** |
+| How many | about a dozen slots (fifteen now, chapter 3) | **one** |
 | Saved? | no | yes — it *is* the save |
 
-Saving happens between slices, when the shadow stack is empty and no Rust code
-is mid-way through anything. The evaluator's registers get written into the
-process object, which is a heap object like any other, and what remains is one
-root and a block of words.
+As built they are nearly the same set. The collector starts from the
+scalars that hold references, the obarray, the registers and the root, and
+from two caches that help find symbols quickly. The image saves the same
+scalars, and empties the two caches before it saves, since they are not part
+of the world and are made again as they are needed. So what is live right now
+and what persists are found from the same words.
+
+Saving happens between slices, when no Rust code is mid-way through anything.
+By the brand of chapter 4 no Rust variable can hold a heap value then, so
+everything the computation is using is in the registers or reachable from
+them, and what remains is the scalars and a block of words.
 
 ## Why the same file loads in a browser
 
@@ -91,17 +113,20 @@ A few other things have to hold, and do:
   should say so clearly rather than truncating, which is why
   `Value::word_index` documents that case rather than silently narrowing.
 
-## Why one root is enough
+## Why a few words are enough
 
 The phase 1 gate is that an image "saves, reloads and resumes where it left
 off", not that it resumes at a fresh prompt but that it continues the
-computation that was in progress. For a single root to be enough, that
-computation has to be reachable from it.
+computation that was in progress. For a handful of words in the header to be
+enough, that computation has to be reachable from them.
 
 It is, because of chapter 2. The evaluator's state is not on the Rust call
-stack; it is explicit frames in the heap, hanging off a process object, hanging
-off the process list, hanging off the root. What the VM was doing is just more
-heap data, and gets saved like anything else.
+stack. The running computation's frames are on its operand stack, a vector in
+the heap that a register names, and every other process keeps its registers
+and its stack in its process object, on the ring the running process's
+register reaches. What the VM was doing is just more heap data, and gets saved
+like anything else. The design said the same with one root in place of the
+scalars, and the argument did not change when the root did.
 
 In a recursive-evaluator design this would be impossible. The live computation
 would be spread across the Rust call stack, which cannot be serialised. You
@@ -115,9 +140,10 @@ images. Three chapters, one constraint.
 
 ## The idea underneath
 
-"Offsets, not addresses" and "one root object" are the same idea applied at two
-scales: make the heap self-contained, so that its meaning does not depend on
-anything outside itself. Once that is true, saving is `write(bytes)`, loading is
+"Offsets, not addresses" and "everything reached from a few words in the
+header" are the same idea applied at two scales: make the heap
+self-contained, so that its meaning does not depend on anything outside
+itself. Once that is true, saving is `write(bytes)`, loading is
 `read(bytes)`, and portability is free rather than earned.
 
 Most language runtimes cannot do this. CPython, V8 and the JVM are not missing
@@ -134,18 +160,35 @@ images possible were made then and the reasoning belonged next to them. Phase 1
 implemented it and the prediction held: saving is `to_le_bytes` over the heap's
 words and loading is the inverse, with no pointer patching and no second
 representation. [Saving the world](../part-5-the-image/30-saving-the-world.md)
-is the working version, including the one thing this chapter did not foresee,
-that the collector's torture padding has to be switched off before a heap is
-written.
+is the working version. Its header holds scalars where this chapter drew one
+root, as told above, and it found one more thing this chapter did not
+foresee, that the collector's torture padding has to be switched off before a
+heap is written.
 
-## What is still undecided
+## What was undecided, and what still is
 
-- Versioning. A magic number and a format version are in the sketch above, but
-  what happens when a newer VM meets an older image is not designed yet: refuse,
-  or migrate?
-- Growing and shrinking. A copying collector has two semispaces, and an image
-  presumably saves only the live half, compacted, so the loader has to decide
-  how much space to allocate on the way in.
-- Sharing. `docs/design.md` notes that opening someone else's image means
-  running their code. That is a security model rather than a detail, and it has
-  not been worked out.
+This chapter ended with three open questions. Two have been answered since.
+
+Versioning was the first: what happens when a newer VM meets an older image,
+refuse or migrate? Both, in a sense. The loader refuses any format but its
+own, and says to rebuild the image from source. And a world is to move to a
+new format through its source (#145, decided 28 Nov 2026): it writes out
+its definitions, whose text it keeps, and its data, and a fresh world of the
+new format reads them in. We chose that over a reader in Rust for each old
+format, because those readers would grow with every layout the heap has had,
+and the format is at version 14. The path is decided and not yet built, so a
+change of format still loses a stored world, and the browser's start page
+says so (chapter 117).
+
+Growing and shrinking was the second. Phase 1 answered it as this chapter
+guessed: saving collects first, so the image is exactly the live data,
+compacted, and the loader takes its heap limits from the host that loads it
+rather than from the image (chapter 30).
+
+Sharing is still open. `docs/design.md` notes that opening someone else's
+image means running their code. Part of that has been settled since: loading
+checks every object, every register and every compiled function, so no image
+can break the machine (chapter 30), and the design keeps credentials out of
+images altogether. What
+a world you did not write may do once it runs is a security model rather than
+a detail, and it has not been worked out.

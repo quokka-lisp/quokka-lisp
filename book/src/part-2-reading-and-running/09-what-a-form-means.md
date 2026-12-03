@@ -7,6 +7,10 @@
 > between any two steps and resumed tomorrow, which is what chapter 2 promised
 > and could not yet show.
 
+*Status: built in phase 0. This evaluator is the cold build's interpreter
+now; a built world runs bytecode (chapter 25), and its errors became
+conditions in phase 3 (chapters 79 to 83). This chapter tells both.*
+
 ## The rules of evaluation
 
 Here is the whole of it:
@@ -91,6 +95,9 @@ value    // the result the last step produced
 stack    // frames: what to do once that result arrives
 ```
 
+Chapters 14 and 23 add two more, `Unwind` for leaving a form early and
+`Values` for returning more than one value, and the four here are unchanged.
+
 The machine alternates between two half-steps. In an eval step it looks at
 `control`, and either produces a value directly or pushes a frame and starts on
 a sub-form. In a return step a value is sitting in `value`, and it hands that to
@@ -98,9 +105,12 @@ the top frame, which decides what happens next.
 
 A frame answers one question: "I was in the middle of something; when you give
 me a value, how do I continue?" That has a name, a **continuation**, and here it
-is not an abstraction but a heap object with slots you can print. Which is
-exactly what will make the debugger possible in phase 3, because showing someone
-their call stack means showing them these.
+is not an abstraction but a heap object with slots you can print. We expected
+these frames to be what the debugger of phase 3 would show. The idea held and
+the frames did not: by phase 3 a world ran compiled code and carried no
+interpreter, so the debugger (chapter 89) shows the frames of the bytecode
+machine, which keep their calls for it (chapter 86). They are heap data you
+can look at, for the same reason as these.
 
 ## A computation, step by step
 
@@ -216,17 +226,22 @@ argument count, bad syntax or integer overflow, is a value the machine returns
 rather than a panic.
 
 ```
-quokka> (nope 1)
+boot> (nope 1)
 ; the function NOPE is undefined
-quokka> (* 2432902008176640000 21)
+boot> (* 2432902008176640000 21)
 ; integer overflow, and bignums do not exist yet
 ```
 
-That matters more than it sounds. A REPL that dies on a typo is not a REPL, and
-"errors are conversations" is one of the project's stated principles. In phase 3
-these become Lisp **conditions**, which do not unwind the stack but stop and ask,
-at which point the frames the machine is holding become the thing the debugger
-shows you, and the whole design pays off a fourth time.
+That is still how this evaluator answers. It lives on as the cold build's
+interpreter, in `crates/quokka-bootstrap` (chapter 25), and you can talk to it
+with `quokka bootstrap`, whose prompt is `boot>`. A built world has bignums
+(chapter 47) and answers the second form with `51090942171709440000`.
+
+An error that is a value matters more than it sounds. A REPL that dies on a
+typo is not a REPL, and "errors are conversations" is one of the project's
+stated principles. In phase 3 the errors of a world became Lisp **conditions** (chapters 79 to 83), which do
+not unwind the stack but stop and ask, and the frames the machine is holding at
+that moment are what the debugger shows you (chapter 89).
 
 ## Where this leaves us
 

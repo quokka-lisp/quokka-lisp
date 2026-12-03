@@ -8,6 +8,10 @@
 > All seven rest on one mechanism, and that same mechanism is what a condition
 > system needs, so chapter 20 gets most of its work done for free.
 
+*Status: built in tier 0. Markers have their own object type since chapter 20,
+and the restarts and handlers this chapter looked ahead to came in phase 3
+(chapters 80 and 82); this chapter tells both.*
+
 ## The thing that cannot be built out of what exists
 
 Here is a search that gives up as soon as it finds what it wants:
@@ -38,7 +42,8 @@ body is being abandoned. None of them is expressible as "return a value".
 Chapter 9's machine alternates between two halves. **Eval** looks at a form,
 **Return** hands a value to the top frame. This chapter adds a third, **Unwind**,
 which discards frames until one matches, running any cleanups it passes on the
-way. It needs one more register, saying what to match:
+way. It needs one more register, saying what to match. With it the machine's
+registers were these, as this chapter left them:
 
 ```rust
 pub enum Register {
@@ -52,9 +57,11 @@ pub enum Register {
 
 That is the entire addition: seven operators, one new mode, one new register.
 
-*Later: the enum has six variants now. Multiple values added a `Values`
-register, for the same reason, which
-[More than one answer](23-more-than-one-answer.md) tells.*
+The interpreter has one register more today, `Values`, which multiple values
+added for the same reason ([More than one answer](23-more-than-one-answer.md)).
+The `Register` enum in `heap.rs` has eleven variants: the other five belong to
+the bytecode machine (chapter 25), its requests to the host (chapter 31) and
+its processes (chapters 90 and 105).
 
 ## Three ways in, one way through
 
@@ -135,7 +142,7 @@ block it is lexically inside, and unwinds to the frame holding *that* object.
 
 ```rust
 fn fresh_marker(&mut self) -> Value<'h> {
-    self.mc.alloc(ObjectType::Instance, 0)
+    self.mc.alloc(ObjectType::Marker, 0)
 }
 ```
 
@@ -146,11 +153,11 @@ Had the name been the target, the recursion above would have returned to the
 wrong frame, and only when the names collided, which is to say in recursive
 functions, which is rare enough that it could have shipped.
 
-*Later: allocating markers as `Instance` was itself a mistake, found when
-conditions arrived and turned out to be `Instance` objects too, so every block
-marker looked like a condition.
-[Errors you can catch](20-errors-you-can-catch.md) tells that story; markers
-have their own object type now.*
+A marker has an object type of its own, `Marker`, and that was a correction.
+We first allocated markers as `Instance` objects, the nearest type to hand,
+and that held until conditions arrived and turned out to be `Instance`
+objects too, so every block marker looked like a condition.
+[Errors you can catch](20-errors-you-can-catch.md) tells that story.
 
 ## `tagbody` and `go`: the primitive loop
 
@@ -201,17 +208,20 @@ carrying. So the unwind pauses.
 if kind == frame::PROTECT {
     self.pop();
     let cleanup = self.mc.slot(f, frame::PROTECT_CLEANUP);
-    let value = self.mc.register(Register::Value);
-    let resume = frame::make_cleanup(self.mc, value, target);  // ← remembers
+    let env = self.mc.slot(f, frame::PROTECT_ENV);
+    let value = self.all_values();
+    let resume = frame::make_cleanup(self.mc, value, target);
     self.push(resume);
-    return self.begin(cleanup, env);                           // ← ordinary Eval
+    return self.begin(cleanup, env);
 }
 ```
 
-The `CLEANUP` frame holds both the value being carried and the target being
-sought. When the cleanup finishes and returns to it, it restores them and
-restarts the unwind. Without that frame, `unwind-protect` would be a comment:
-the cleanup would run and the unwind would have forgotten where it was going.
+`make_cleanup` builds the frame that remembers, and `begin` is ordinary Eval.
+The `CLEANUP` frame holds both the values being carried and the target being
+sought. (It first held one value, read from the `Value` register; chapter 23
+made it keep all of them.) When the cleanup finishes and returns to it, it
+restores them and restarts the unwind. Without that frame, `unwind-protect`
+would be a comment: the cleanup would run and the unwind would have forgotten where it was going.
 
 Two details fall out of this arrangement. Cleanups nest innermost first, because
 the unwind meets the inner frame first; a test pins that, since it is the only
@@ -308,13 +318,17 @@ needs a lookup:
 
 ```lisp
 (defun cl-symbol-p (s)
-  (multiple-value-bind (found status) (find-symbol (symbol-name s) :cl)
-    (and found (eq status :external) (eq found s))))
+  (and (symbolp s)
+       (not (null s))
+       (not (eq s t))
+       (multiple-value-bind (found status) (find-symbol (symbol-name s) :cl)
+         (and found (eq status :external) (eq found s)))))
 ```
 
-A script that walks every test file and fails with the offending name. It lives
-in the SBCL job because SBCL is the only thing here that knows what is in the
-package, which is a better answer than approximating the list by hand.
+A script, `scripts/check-cl-names.lisp`, that walks every test file and fails
+with the offending name. It runs under SBCL, before the oracle
+(`scripts/oracle.sh`), because SBCL knows what is in the package, which is a
+better answer than approximating the list by hand.
 
 A rule that can be followed needs discipline, and a rule that cannot be followed
 reliably needs a machine. Telling them apart is the skill, and they look
@@ -328,20 +342,26 @@ meant to detect. It is a walk over car and cdr now, total by construction.
 
 ## What this unlocks
 
-Seven operators, and the thing they were really for arrives later.
+Seven operators, and the thing they were really for came after them.
 
 A **condition system**, meaning `error`, `handler-case`, `signal`, and the
 restarts that make "errors are conversations" true, is built from exactly this
-machinery. `handler-case` is a `block` plus a dynamically found handler. A
-restart is `catch` with a protocol. And a handler that runs *during* an unwind,
-with the option to resume rather than continue, is `unwind-protect`'s pause with
-a decision attached.
+machinery. When this chapter was written none of it existed, and we predicted
+its shape: `handler-case` would be a `block` plus a dynamically found handler,
+a restart would be `catch` with a protocol, and a handler that runs *during*
+an unwind, with the option to resume rather than continue, would be
+`unwind-protect`'s pause with a decision attached. All of it had something to
+be built from, which is why group B came before the rest of tier 0 rather than
+after it.
 
-None of that is built yet. All of it now has something to be built from, which
-is why group B came before the rest of tier 0 rather than after it.
-
-*Later: most of it came sooner than this expected.
+The first part came sooner than we expected.
 [Errors you can catch](20-errors-you-can-catch.md), six chapters on and still
 in tier 0, builds `error`, `signal` and `handler-case` out of the unwinder
-without adding a mode to it. Restarts, and handlers that run before the stack
-is discarded, still wait for phase 3.*
+without adding a mode to it, and `handler-case` is the `block` and handler we
+predicted. The rest came in phase 3 and took a different shape. A handler
+bound by `handler-bind` runs where the condition was signalled, before any
+frame is discarded, with the frames that signalled it still on the stack
+(chapter 80), so it is not a pause inside an unwind at all. And a restart made
+by `restart-case` leaves by `go` to a tag in a `tagbody`, as the standard
+describes it (chapter 82): the lexical exits were enough, and `catch` was not
+needed.

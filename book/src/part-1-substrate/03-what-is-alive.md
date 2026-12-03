@@ -2,11 +2,16 @@
 
 > *Where this fits.* A running program makes values it then stops needing, and
 > the memory has to come back. Working out automatically which values those are
-> is **garbage collection**, and doing it turns out to need about a dozen
+> is **garbage collection**, and doing it turns out to need about fifteen
 > starting points, called **roots**, however much data the system holds. It
 > fails in exactly one place, the implementation language's own local
 > variables, which is the hole the next chapter exists to close. Chapter 6
 > builds the collector itself.
+
+*Status: built in phase 0. The machine has more registers since, and
+processes (chapters 14, 23, 25, 31, 90 and 105), so the table of roots has
+grown; chapter 8 gave the reader its nesting limit. This chapter tells
+both.*
 
 A program that runs for a while makes things it later stops needing. The space
 those things occupy has to come back, or the program eventually runs out of
@@ -185,22 +190,35 @@ them a root the collector cannot see. That is where hand-written runtimes drown.
 
 Quokka's evaluator cannot be recursive, for reasons that had nothing to do with
 garbage collection: it has to be able to stop and hand control back to the
-browser. Its state lives in four registers and a frame stack, in the heap. So
-the root set is tiny:
+browser. Its state lives in a few registers and a stack, in the heap. So the
+root set is small. These are the roots the collector forwards today, each by
+name, in `collect_with_padding` in `heap.rs`:
 
-| Root | Lives in | Slots |
+| Root | Holds | Words |
 | --- | --- | --- |
-| Evaluator registers (`control`, `env`, `value`, `stack`) | the long-lived `Vm` struct | 4 |
-| The obarray — every interned symbol | one slot in `Vm` | 1 |
-| The package table | one slot in `Vm` | 1 |
-| The process list (later) | one slot in `Vm` | 1 |
+| The registers: `Control`, `Env`, `Value`, `Stack`, `Unwind`, `Values`, `Function`, `Operands`, `Request`, `Process`, `Bindings` | the running process's computation | 11 |
+| The obarray | every interned symbol | 1 |
+| The image root | whatever a host wants kept; only tests use it | 1 |
+| The symbol cache and the obarray's index | symbols the machine looks up by name; dropped before an image is saved | 2 |
+| The static area | `nil`, `t` and the unsupplied marker, scanned but never moved (chapter 11) | |
 | Rust temporaries | chapter 4's problem | a handful |
 
-And it stays tiny however big the heap gets, because a root is a door rather
+When this chapter was written the table had four registers, `control`, `env`,
+`value` and `stack`, a slot for the package table, and one for a process list
+marked "later". The registers grew with the machine: `Unwind` for leaving
+early (chapter 14), `Values` for multiple values (chapter 23), `Function` and
+`Operands` for the bytecode machine (chapter 25), `Request` for asking the
+host (chapter 31) and `Bindings` for each process's special variables
+(chapter 105). The package table never needed a slot of its own: the packages
+are a list in the value of a symbol, `%all-packages`, which the obarray
+already reaches. The processes arrived in chapter 90 as a ring, reached from
+the `Process` register.
+
+The set stays small however big the heap gets, because a root is a door rather
 than a room. One root pointing at the obarray gives the collector every symbol
 in the system, and through each symbol's value and function cells every global
 binding, and through those essentially all your data. Ten million live objects,
-still about a dozen roots. The root set does not scale with the data; it scales
+still about fifteen roots. The root set does not scale with the data; it scales
 with how many independent places the VM can start looking from, which is a
 design constant. The Lisp call stack is itself one heap object, so the entire
 chain of pending Lisp calls traces from a single root, however deep the Lisp
@@ -215,7 +233,11 @@ The reader is the first. A recursive-descent reader handling `((((((...))))))`
 recurses in Rust once per level of nesting, so deeply nested input overflows the
 Rust stack and kills the process, and that input is attacker-controlled the
 moment a file comes from anywhere but us. It needs an explicit stack, or a hard
-nesting limit that signals a Lisp condition rather than panicking.
+nesting limit that reports an error rather than panicking. Chapter 8's reader
+took the limit: it counts its depth and stops at two hundred levels with a
+read error. That reader is now only the cold build's. The reader a built world
+uses is written in Lisp (chapter 38), and its recursion is on the Lisp stack,
+in the heap, so deep nesting costs heap rather than Rust stack.
 
 The second is WebAssembly, which has a smaller stack than native: typically
 about 1 MiB, fixed at link time, against 8 MiB for a native thread. A recursion

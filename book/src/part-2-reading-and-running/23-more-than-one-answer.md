@@ -8,6 +8,10 @@
 > allocating anything, and why adding that touched almost every operator in
 > the system.
 
+*Status: built in tier 0. The three operators tier 0 left out came in
+phase 2 (chapter 44), and the differential files have multiplied since; the
+end of this chapter tells both.*
+
 ## The problem with returning one thing
 
 ```lisp
@@ -199,9 +203,9 @@ person who could act on it.
 ## Tier 0 is finished
 
 Twenty-two of Common Lisp's twenty-five special operators, which is what
-`docs/design.md` asked for. The missing three are `progv`, `load-time-value`
-and `symbol-macrolet`, excluded on purpose because an interpreter can add them
-later at little cost.
+`docs/design.md` asked for. The missing three were `progv`, `load-time-value`
+and `symbol-macrolet`, excluded on purpose because, the design said, an
+interpreter could add them later at little cost.
 
 Macros with full lambda lists. Keywords. Vectors, strings, hash tables,
 structures. `setf`. A condition system. Tail calls. A collector that survives
@@ -216,15 +220,17 @@ pointing at since [The thing that builds itself](../the-bootstrap.md): a
 compiler, written in Lisp, interpreted once by the machine Part II built, to
 produce an image containing a compiler that never needs interpreting again.
 
-*Later: the three excluded operators were added in phase 2, and the estimate
-that an interpreter could have them cheaply was never tested, because by then
-the interpreter was not the thing that needed them.
+The three excluded operators were added in phase 2, and the estimate that an
+interpreter could have them cheaply was never tested, because by then the
+interpreter was not the thing that needed them.
 [The last three](../part-6-self-hosting/44-the-last-three.md) builds all of
 them for the compiler instead: `progv` over a new instruction,
 `load-time-value` as a macro that calls `eval` while expanding, and
 `symbol-macrolet` as a kind of scope the compiler steps over without
-counting. The seventeen test files are forty-four now, and they run on four
-legs rather than three.*
+counting. The seventeen test files still run on every leg, interpreted and
+compiled, natively and under wasmtime, and on SBCL; the files
+added since run compiled only, since the interpreter stays tier 0, and are
+listed apart, in `tier1_cases!` in `tests/differential.rs`.
 
 ---
 

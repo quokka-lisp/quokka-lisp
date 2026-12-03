@@ -20,7 +20,10 @@
 > itself before anything could run it (chapter 29); and the hardest problem of
 > the phase would be none of this, but the fact that a garbage collection
 > cannot happen inside a mutation (chapter 28's interlude). Phase 2 later took
-> it to forty, for dynamic binding.
+> it to forty, for dynamic binding. Since then chapter 37 stopped
+> `symbol-name` copying, one of the tests named here was replaced, and the
+> two questions this plan left open were decided; each is told where it
+> comes up.
 >
 > The decisions below *are* settled. They were argued out in #25 and #26
 > before a line of the compiler existed, which is the point of writing a plan
@@ -407,12 +410,20 @@ the primitive table*, which quietly makes that table's order part of the image
 format, so an image saved by one build and loaded by another must agree about
 what primitive 21 is.
 
-There are already tests called `the_table_order_is_pinned` and
-`the_intercepted_indices_are_still_right`, written after a bug where `apply`
-was assumed to be at index 25 and was at 21. They were unit tests about an
-internal detail. Phase 1 promotes them to a compatibility contract, which is a
-nice illustration of a thing this book keeps running into: a rule in prose is
-a hope, so put it where it fails the build.
+When this chapter was written there were already two tests about it,
+`the_table_order_is_pinned` and `the_intercepted_indices_are_still_right`,
+written after a bug where `apply` was assumed to be at index 25 and was at
+21. They were unit tests about an internal detail. Phase 1 promoted them to a
+compatibility contract, which is a nice illustration of a thing this book
+keeps running into: a rule in prose is a hope, so put it where it fails the
+build.
+
+The first still stands in `crates/quokka-vm/src/unit/primitives.rs`, listing
+every primitive's name in table order. The second checked five indices that
+had been counted by hand, and it went when the table became the Rust enum
+`Prim` (#30, chapter 25): each variant's number is its row, so there was
+nothing left to miscount. `the_table_is_in_enum_order` replaced it, and
+checks that each variant and its row still agree.
 
 ## Two evaluators that must agree
 
@@ -487,9 +498,13 @@ standard allows the sharing, it does not make the result debuggable.
 ### Immutability is what makes sharing sound
 
 There are two ways to protect a shared string, and the system was already
-using one. `SYMBOL-NAME` hands back a **copy**, so `(eq (symbol-name 'foo)
-(symbol-name 'foo))` is false here. Safe, conforming, and it protects a shared
+using one. `SYMBOL-NAME` handed back a **copy**, so `(eq (symbol-name 'foo)
+(symbol-name 'foo))` was false. Safe, conforming, and it protected a shared
 thing by refusing to share it, which is the opposite of what interning is for.
+It does not copy any more: chapter 37 found every name in the package tables
+stored twice because of it, and since then `symbol-name` hands back the name
+itself, a constant string of the kind described next, so the two calls are
+`eq`.
 
 The other way composes, because *sharing is only unsound when something can
 write*. So a literal became a heap type of its own:
@@ -547,10 +562,11 @@ That list is becoming one of the more interesting documents in the repository,
 since each entry is a place where "agrees with SBCL" stops being the
 definition of correct.
 
-## What is deliberately not decided
+## What was deliberately not decided
 
-Two questions remain, and [#23](https://github.com/quokka-lisp/quokka-lisp/issues/23)
-holds them rather than this chapter:
+Two questions remained when this plan was written, and
+[#23](https://github.com/quokka-lisp/quokka-lisp/issues/23) held them rather
+than this chapter:
 
 1. What the image format guarantees across versions.
 2. Where macroexpansion happens, once there are two evaluators that both need
@@ -558,9 +574,26 @@ holds them rather than this chapter:
 
 Neither changes the instruction encoding, which is why they could be left.
 
-Each becomes a `decision` issue when it is reached, and closes when the
-reasoning is written into `docs/design.md` and into the chapter that describes
-it, which is the rule that makes this book possible to write at all.
+Each was to be decided when it was reached, and the reasoning written into
+`docs/design.md` and into the chapter that describes it, which is the rule
+that makes this book possible to write at all. Both are decided now.
+
+An image guarantees nothing across versions. It carries the number of its
+format, 14 today, and `load` refuses one with any other number, because a
+reader built for one layout of the heap would misread another. There is no
+reader for an older format, and there will not be one: a world is to move
+to a new format through its source, writing out its definitions and data
+for a fresh world of the new format to read in (#145). Chapter 30 tells the
+formats and why each changed; moving a world through its source is decided
+and not yet built.
+
+Macroexpansion happens in each evaluator separately. The interpreter
+expands a macro when it meets one. The compiler expands macros itself,
+asking the primitive `%macro-function` for the expander and calling it,
+and never calls `macroexpand-1` (chapter 44), so the library can redefine
+`macroexpand-1` to take an environment without changing how the compiler
+compiles itself. Chapter 29 tells the one place the two meet: an expander
+the compiler calls must exist before the forms that use it are compiled.
 
 Two figures in this plan moved after it was written, and one prediction was
 overtaken. The instruction set has forty opcodes, since phase 2 added dynamic

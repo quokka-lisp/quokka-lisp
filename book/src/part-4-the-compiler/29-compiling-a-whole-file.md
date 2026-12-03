@@ -230,7 +230,10 @@ less circularity to think about.
 So where does installing happen, if not here? In the image, in chapter 30.
 The sequence is:
 
-1. Start an empty heap and interpret the prelude, as every boot does today.
+1. Start an empty heap and interpret the prelude, as every boot did when this
+   chapter was written. Today a world starts by loading a saved image, and
+   only the cold build and the bootstrap REPL (`quokka bootstrap`) still
+   interpret the prelude.
 2. Interpret the compiler on top of it.
 3. Compile every prelude form and every compiler form, and this time keep the
    results, writing them into the function cells.

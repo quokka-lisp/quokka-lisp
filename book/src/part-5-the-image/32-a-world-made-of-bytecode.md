@@ -68,8 +68,11 @@ A **macro**, underneath, is a `Macro` object: the same three slots as a
 closure, meaning parameters, body and captured environment, and a different
 type, so that the evaluator can tell "call this" from "expand this". The
 prelude's `macroexpand-1` fetches one with `%macro-function` and calls it with
-`apply` on the argument forms. So an expander is just a function, and a
-compiled macro is a `Macro` whose body is compiled code.
+`funcall` on the whole form and an environment, `(funcall expander form
+nil)`. When this chapter was written it called it with `apply` on the
+argument forms; chapter 64 gave expanders Common Lisp's two arguments. So an
+expander is just a function, and a compiled macro is a `Macro` whose body is
+compiled code.
 
 A compiled `defmacro` therefore does by instructions what the interpreter did
 by hand:
@@ -85,8 +88,8 @@ may be dotted, using the same Rust the interpreter's `defmacro` uses, so the
 two take a call apart identically. `%make-macro` turns a compiled closure into
 a `Macro`.
 
-And the VM had to learn to *call* one. `macroexpand-1` calls an expander with
-`apply`, and the interpreter has always allowed that, because its test for
+And the VM had to learn to *call* one. `macroexpand-1` calls an expander as a
+function, and the interpreter has always allowed that, because its test for
 "callable" accepts closures and macros alike. The VM's only accepted
 closures. Once a compiled `macroexpand-1` met a compiled macro, the two would
 have disagreed, so now they do not.

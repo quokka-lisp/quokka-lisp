@@ -205,7 +205,9 @@ been built:
   conditions became objects with slots (chapter 79), a package error keeps
   its message and reports it, so `(princ-to-string c)` of the error from
   `(find-symbol "X" "NO-SUCH-PKG")` is `there is no package with that name:
-  "NO-SUCH-PKG"`.
+  "NO-SUCH-PKG"`. The differential format has printed the condition type
+  since 25 November 2026 (chapter 12 tells why), so a test tells a
+  `package-error` from any other error.
 - Everything on demand, listed above. Chapter 54 added it, all but full
   package locks, which Quokka still does not have.
 

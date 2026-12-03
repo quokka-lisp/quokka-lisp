@@ -19,10 +19,13 @@ one cost that never goes away:
 
 For most of what a program does that is fine. For three things it is not.
 
-The obarray is the first. Every symbol the reader produces is looked up by
-name, in a list (chapter 8). `intern` compares names one at a time, so reading
-a file of *n* symbols costs *n²* comparisons. It works today because the
-prelude has about sixty symbols in it, and it will not work for a compiler.
+The obarray, the table of every symbol, is the first. Every symbol the reader
+produces is looked up by name (chapter 8), and when this chapter was written
+the table was a list. `intern` compared names one at a time, so reading a file
+of *n* symbols cost *n²* comparisons. That worked because the prelude had about
+sixty symbols in it, and it would not work for a compiler. The list is still
+there, but since the review of November 2026 (#102) `intern` looks a name up
+in an index beside it, a vector of buckets of the kind this chapter builds.
 
 The compiler's own tables are the second. A compiler maps variables to stack
 slots, labels to addresses, forms to the code they produced. All of those are
@@ -234,8 +237,11 @@ an object's address, and chapter 6's collector moves objects.
 `defstruct`, which is a macro that writes accessors over a vector, and which
 is how the compiler will represent nearly everything it works with.
 
-An obarray that is not a list, which turns `intern` from a linear scan into a
-lookup, and which the reader will need long before a compiler does.
+An index for the obarray, which turns `intern` from a linear scan into a
+lookup. We expected the reader to need it long before the compiler did. In
+the end nothing measured a need until the Lisp reader of chapter 38 was
+reading the library, and the code review of November 2026 built the index as
+a vector of buckets beside the list (#102, told in chapter 8).
 
 ---
 

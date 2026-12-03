@@ -7,6 +7,10 @@
 > usable at all. The answer to that one turns out to have been built already,
 > by a decision made for another reason entirely.
 
+*Status: built in phase 0. `defun` became a macro in chapter 16, and the
+compiler of chapters 25 and 26 brought the lexical addressing this chapter
+could only plan for; this chapter tells both.*
+
 ## Three operators that are easy to confuse
 
 `lambda`, `defun` and `progn` turn up together constantly, and a newcomer could
@@ -42,8 +46,10 @@ This makes exactly the same function and then puts it in the symbol `SQUARE`'s
 ```
 
 In Common Lisp `defun` really is defined that way: it is a *macro* that expands
-into the longer form. Quokka has no macros yet, so for now it is a special
-operator, with a comment saying it should stop being one.
+into the longer form, and in Quokka it is one too, in the prelude
+(chapter 16). When this chapter was written Quokka had no macros yet, so
+`defun` was a special operator, with a comment saying it should stop being
+one.
 
 Note what `defun` returns, which is the name rather than the function. That is a
 small thing and a deliberate one, because it is what makes a file of definitions
@@ -150,12 +156,15 @@ It is not available here, and the reason is worth understanding. Assigning those
 slot numbers requires walking the function body *before* running it and
 recording the answer somewhere, which is a compiler. A tree-walking interpreter
 re-reads the source list on every evaluation and has nowhere to put the result.
-Quokka's compiler arrives in phase 1.
+Quokka's compiler arrived in phase 1.
 
 So we chose the frame chain for a forward-looking reason rather than a
-performance one: it is the layout lexical addressing uses. When the compiler
-lands, the name scan becomes an index and the data structure does not change. An
-association list would have had to be thrown away.
+performance one: it is the layout lexical addressing uses. We expected that
+when the compiler landed, the name scan would become an index and the data
+structure would not change, and that is what happened. Compiled code's `LREF`
+instruction (chapter 26) reads the same scope objects, built by the same
+`env::make`, by position instead of by name. An association list would have
+had to be thrown away.
 
 ### A note on the question, not the answer
 
@@ -195,10 +204,12 @@ This distinction decides what happens when a recursion goes wrong, which is not
 obvious until you see it. `(fact -1)` never reaches its base case, and because
 the `*` is still waiting it is *not* a tail call, so every level keeps its
 frames and the heap fills. The same mistake in a tail-recursive function spins
-forever in constant space. Both are bugs; only one of them takes the process
-with it, which is why
+forever in constant space. Both are bugs. Left alone, the first would grow the
+heap until it took the process with it, which is why
 [Objects in the heap](../part-1-substrate/05-objects-in-the-heap.md) ends on a
-ceiling.
+ceiling: a heap that reaches it stops the computation with a report, and the
+world carries on. The second runs until the host's step budget stops it
+(chapter 2).
 
 ### Why this matters more in Lisp
 
@@ -260,19 +271,30 @@ A tail call is a claim about **stack depth**, so the test measures depth rather
 than inferring it from the fact that nothing crashed:
 
 ```rust
-let mut machine = Machine::start(mc, call, Value::NIL);
-while run_slice(&mut machine, 50) == Status::Yielded {
+let mut machine = Machine::start(mc, form, Value::NIL);
+while run_slice(&mut machine, slice) == Status::Yielded {
     deepest = deepest.max(machine.stack_depth());
 }
-assert!(max_depth < 20, "the stack reached {max_depth} frames");
+// ...
+assert!(
+    max_depth < 50,
+    "the stack reached {max_depth} frames; a tail call grew it"
+);
 ```
 
-Twenty thousand iterations, fewer than twenty frames.
+Twenty thousand iterations, fewer than fifty frames. The test first allowed
+twenty. It allows fifty since it began measuring every form in the source,
+the `defun` included, and expanding a `defun`, a macro since chapter 16, is
+itself a few frames deep. What matters is that the number does not move with
+the count: twenty thousand iterations cost the same as two.
 
 And then a second test, which is the one worth copying:
 
 ```rust
-assert!(max_depth > 100, "only {max_depth} frames; the stack should grow here");
+assert!(
+    max_depth > 100,
+    "only {max_depth} frames; the stack should grow here"
+);
 ```
 
 Non-tail recursion must *still consume frames*, because a machine that silently
@@ -313,8 +335,9 @@ That first one is the phase 0 gate, and `20!` fitting in a fixnum is almost
 certainly why it asks for twenty rather than a rounder number, since it is the
 largest factorial needing no bignums.
 
-Six special operators of twenty-five. Still missing are `let`, `cond`, `labels`,
-`&rest` parameters, and macros, which is what finally makes `defun` stop being a
-special operator and become what it is in real Common Lisp. All of them follow
-the shape these six established, which is exactly why they were left until the
-shape existed.
+At this point the machine had six special operators of twenty-five. Missing
+were `let`, `cond`, `labels`, `&rest` parameters, and macros, which is what
+finally made `defun` stop being a special operator and become what it is in
+real Common Lisp (chapter 16). The chapters that follow add them, and all of
+them follow the shape these six established, which is exactly why they were
+left until the shape existed.

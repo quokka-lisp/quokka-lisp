@@ -647,7 +647,11 @@ struct Storage {
     /// The other semispace, empty between collections. Kept rather than
     /// reallocated so a collection does not also mean a large allocation.
     spare: Vec<u64>,
-    /// The one persistent root: everything that must survive hangs off it.
+    /// A root a host may hang one value on (`set_root`). The collector
+    /// forwards it, but an image does not save it, and nothing outside the
+    /// tests and the example at the top of this file uses it: a world's
+    /// roots are the obarray and the registers below, which an image keeps
+    /// as scalars.
     root: u64,
     /// Every interned symbol, as a list. A second root, and the collector must
     /// forward it — a root nobody forwards is a live object silently reclaimed.

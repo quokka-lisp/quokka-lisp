@@ -106,27 +106,62 @@ The output format is one line per top-level form:
 
 ```text
 => 42          the value, printed as the reader would want it back
-!! error       the form signalled
+!! type-error  the form signalled, and what kind of condition
+!! error       it signalled one with no standard type of its own
 ```
 
-Errors are flattened to a single token deliberately. Quokka says "the function
-NOPE is undefined" and SBCL says something else entirely, with a condition class
-and a restart list, so the text will never agree. Comparing condition *classes*
-would be stronger and waits for the condition system of phase 3; this still
-catches the case that matters, which is one implementation signalling where the
-other does not.
+An error is reduced to its condition type and nothing more. Quokka says "the
+function NOPE is undefined" and SBCL says something else entirely, with a
+restart list, so the text will never agree. The type does agree, or should:
+CLHS names which type each kind of error has, `undefined-function` for a call
+of a function nobody defined, `type-error` for `(car 5)`. Both sides print the
+most specific of a fixed list of the types CLHS names, the same list in
+`scripts/oracle.lisp` for SBCL, in `condition::REPORTED` in Rust for the
+interpreter, and in `%reported-condition-types` in `lisp/library/eval.lisp`
+for a compiled world. A `simple-error`, or a type a program made up, is plain
+`!! error`.
 
 This is also why a printer was written back in chapter 8, alongside the reader
 rather than later. Without one there is nothing to compare.
+
+### When errors were one token
+
+The format began with a single token, `!! error`, for every error.
+Comparing condition types would have been stronger, but when this chapter was
+written Quokka's conditions had no hierarchy at all, and we expected the
+comparison to wait for the condition system of phase 3. The single token still
+caught the case we cared about most, one implementation signalling where the
+other does not.
+
+It caught less than we thought. The code review of November 2026 (#103)
+pointed out that with every error alike, Quokka failing for the wrong reason
+agreed with SBCL signalling the condition a test was written for: a test
+expecting a `type-error` passed when Quokka called a function it did not have.
+It also found several places where Quokka signalled the wrong type, which the
+token had hidden. The types did not need phase 3. The machine already gave
+each condition it signalled a type name (chapter 20), and that was enough to
+print one. So on 25 November 2026, during phase 2, both sides began printing
+the type, and every baseline was made again from SBCL. Seventeen lines
+disagreed, and each was Quokka's to fix: a malformed form was a plain error
+where SBCL signals a `program-error`, a float too large to read was not a
+`reader-error`, `(/ 0.0 0.0)` was not a `floating-point-invalid-operation`.
+The day before, chapter 63 had given the library's own checks the types CLHS
+names, guided by ansi-test; this was the same work seen from the differential
+tests.
 
 ## What may not go in a test file
 
 Three kinds of form disagree for reasons that are nobody's fault, and knowing
 them is most of the skill in writing these.
 
-1. Anything needing a bignum. SBCL has them and Quokka does not yet, so
-   `(* 2432902008176640000 21)` is an answer there and an error here. That is a
-   real difference, and not one a test should assert about.
+1. Anything needing a bignum, in a file the interpreter runs. SBCL has
+   integers of any size, and when this chapter was written Quokka had none
+   past its fixnums, so `(* 2432902008176640000 21)` was an answer there and an
+   error here. The compiled world has had bignums since chapter 47, but the
+   interpreter of the cold build never got them, so the rule now holds only
+   for the tier-0 files, the ones that run interpreted as well as compiled.
+   A tier-1 file runs compiled only, and `tests/lisp/bignums.lisp` is about
+   nothing else.
 2. Anything that prints a function. SBCL renders one as
    `#<FUNCTION (LAMBDA (X) :IN ADDER) {1200E36C9B}>`, with an address in it.
    Nothing will ever match that.

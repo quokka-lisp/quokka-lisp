@@ -7,6 +7,10 @@
 > to a file and resume. That shape costs us the clearest code in the book, and
 > pays for the debugger, the garbage collector and the saved image.
 
+*Status: built in phase 0. The green threads it looks ahead to arrived in
+chapters 90 and 91, with the step budget as their turn, and the budgets the
+hosts pass changed since; this chapter tells both.*
+
 Here is how you write a Lisp interpreter. It is how almost everyone writes their
 first one, and it is correct:
 
@@ -57,14 +61,14 @@ runs for a while, stops, returns to JavaScript, lets the browser do a frame of
 work, and is called again to carry on from exactly where it stopped.
 
 ```text
-┌──────────── one animation frame (~16 ms) ────────────┐
+┌──────────── one turn of the event loop ──────────────┐
 │  JS calls vm.run_slice(...)                          │
 │      └─ the VM evaluates Lisp ............ ~8 ms     │
 │      └─ the VM stops mid-computation, returns        │
 │  the browser handles clicks, paints, runs timers     │
 └──────────────────────────────────────────────────────┘
-          ↓ requestAnimationFrame
-┌──────────── the next frame ──────────────────────────┐
+          ↓ setTimeout(step, 0)
+┌──────────── the next turn ───────────────────────────┐
 │  JS calls vm.run_slice(...)  ← resumes where it left │
 ```
 
@@ -105,8 +109,8 @@ impl Vm {
 ```
 
 The evaluator becomes a machine with registers. Evaluating a form is a sequence
-of small transitions, each one reading and writing those four registers and the
-frame stack, each one returning promptly. Stopping is then trivial: you stop.
+of small transitions, each one reading and writing those four registers (there
+are eleven now, chapter 3) and the frame stack, each one returning promptly. Stopping is then trivial: you stop.
 Every scrap of state is in `self`, which is in our heap, which we own.
 
 ## The explicit-control evaluator
@@ -168,32 +172,52 @@ where
         match machine.step() {
             Transition::Continue => {}
             Transition::Halt => return Status::Done { steps },
+            Transition::Block => return Status::Blocked { steps },
         }
     }
     Status::Yielded
 }
 ```
 
-That is the whole mechanism. The native REPL passes `u64::MAX` and never thinks
-about slices again. The browser passes a number and adjusts it from how long the
-last slice actually took:
+That is the whole mechanism. When this chapter was written, the plan was for
+the native REPL to pass `u64::MAX` and never think about slices again. It did
+not stay that way. With nothing else to stop a form that never ends, the
+native REPL gives each form a budget of five million steps (`EVAL_BUDGET` in
+`crates/quokka/src/world.rs`), run in slices of 2,000;
+[Objects in the heap](05-objects-in-the-heap.md) tells how a mistyped sign
+set that number, and `quokka --budget N` changes it (chapter 102). The
+browser passes a number and adjusts it from how long the last slice actually
+took, aiming at eight milliseconds, about half a frame at 60 Hz, and changing
+it by at most a factor of two at a time. This is the page's loop, from
+`crates/quokka-wasm/www/index.html`, shortened:
 
 ```js
-let budget = 50_000;
-function pump() {
-  const t0 = performance.now();
-  const status = vm.run_slice(budget);
-  const elapsed = performance.now() - t0;
-  budget = Math.max(1000, Math.round(budget * 8 / Math.max(elapsed, 0.1)));
-  if (status === "yielded") requestAnimationFrame(pump);
+const TARGET_MS = 8;
+let steps = 20000;
+...
+function step() {
+  const before = performance.now();
+  ...
+  more = vm.run(steps);
+  ...
+  const took = performance.now() - before;
+  ...
+  if (more || posted) {
+    const scale = Math.min(2, Math.max(0.5, TARGET_MS / Math.max(took, 0.1)));
+    steps = Math.min(5_000_000, Math.max(1000, Math.round(steps * scale)));
+    setTimeout(step, 0);
+  } else {
+    ...
+  }
 }
 ```
 
 `Steppable` is a trait rather than a method on `Vm`, which let us write and test
 the slice accounting before there was an evaluator to slice. `Status` had two
-cases when this was written, `Done` and `Yielded`. It has a third now,
-`Blocked`, for a machine waiting on an answer from the host; we left it out
-deliberately until there was a real caller to shape it, and
+cases when this was written, `Done` and `Yielded`, and `run_slice` had no
+`Block` arm. It has a third now, `Blocked`, for a machine waiting on an answer
+from the host; we left it out deliberately until there was a real caller to
+shape it, and
 [Asking the outside world](../part-5-the-image/31-asking-the-outside-world.md)
 is where it arrived.
 
@@ -209,13 +233,31 @@ Quokka under WebAssembly, and on SBCL, and all three must print the same thing.
 That only works if "the same program" means "the same answer, every time,
 everywhere".
 
-Today, with one thread of execution, where you stop makes no difference to what
-gets printed. Stopping after a thousand steps or ten thousand produces identical
-results, so slicing is semantically invisible. The risk arrives later, when the
-VM gains green threads. Then the slice boundary decides when another process
-gets to run, and the interleaving decides the output. If slice length comes from
-a wall clock, two runs of the same test interleave differently, and the test
-suite starts failing for reasons that have nothing to do with the code.
+With one thread of execution, where you stop makes no difference to what gets
+printed. Stopping after a thousand steps or ten thousand produces identical
+results, so slicing is semantically invisible. When this chapter was written
+that was the only case there was, and we expected the risk to arrive later,
+when the VM gained green threads. Then the slice boundary would decide when
+another process got to run, and the interleaving would decide the output. If
+slice length came from a wall clock, two runs of the same test would
+interleave differently, and the test suite would start failing for reasons
+that have nothing to do with the code.
+
+The prediction held. Green threads arrived in phase 3
+([Taking turns](../part-11-processes/90-taking-turns.md) and
+[Threads](../part-11-processes/91-threads.md)), and the step budget became
+their *preemption quantum*, the length of the turn each one gets: when a
+slice ends, the machine moves on to the next process round the ring that can
+run, as Erlang's scheduler does when a process has used up its count of
+reductions. So slicing is invisible now only for one process, or for a host
+that passes fixed budgets. The native REPL does: its slices are always 2,000
+steps. The browser does not. It sizes each budget from how long the last
+slice took, as above, so there the interleaving of a threaded program follows
+the clock at one remove. A program whose threads synchronise through locks
+and channels prints the same either way; one that relies on a particular
+interleaving may not. The differential tests hold the line on the native
+side: they run with slices of 2,000 steps, and of 50,000 under GC torture,
+and the two must print the same.
 
 A step budget makes execution deterministic and therefore replayable: record the
 budgets, replay the session exactly. For a system whose debugger is meant to be
@@ -240,9 +282,16 @@ fn slicing_does_not_change_the_result() {
 ```
 
 Nine different slicings of the same computation, all required to land in
-identical state. When green threads arrive and this test needs a scheduler, it
-will be the first thing to notice if that scheduler has leaked any
-nondeterminism.
+identical state. We wrote that this test would be the first to notice when
+green threads arrived and it needed a scheduler. That part of the prediction
+missed: the test still slices a toy machine with no scheduler, and it never
+needed one, because with several processes the property it asserts is no
+longer true in general. How a computation is cut up decides when each thread
+runs. The tests check the property for one process on the real machine
+instead: `slicing_does_not_change_the_answer` runs a form through the
+interpreter at eight budgets from 1 to 10,000, and
+`the_answer_does_not_depend_on_how_it_is_sliced` runs a line through the
+browser's host three steps at a time and all at once.
 
 ## What it costs
 
@@ -274,7 +323,7 @@ something, requires stack frames to be inspectable objects, and they already
 are, because that is where the evaluator keeps its state. The garbage collector
 needs to know every place a live value might be hiding, and in a recursive
 evaluator those places are scattered through dozens of invisible Rust stack
-frames, where here there are four registers and one frame stack;
+frames, where here there are a few registers and one frame stack;
 [What is alive?](03-what-is-alive.md) is about why that matters enormously. And
 saving a running world, writing the image to a file, loading it later and
 resuming the computation that was in progress, is possible only because the

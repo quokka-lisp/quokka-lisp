@@ -6,6 +6,10 @@
 > you know where one object ends and the next begins? Get it wrong and the
 > collector in the next chapter corrupts everything it touches.
 
+*Status: built in phase 0. The heap has many more kinds of object since,
+and its growth policy and the condition for a full heap came after (#85,
+#159, #250; chapter 20 tells the condition); this chapter tells both.*
+
 Chapter 1 settled what a single value looks like, and chapter 3 said the heap is
 an array of words with objects as runs of adjacent words in it. This chapter is
 about the runs.
@@ -149,8 +153,23 @@ the line is a number rather than a word.
 
 The defence is a test that names every type explicitly and asserts which side it
 is on. It would have been easy to write `assert!(ObjectType::String as u8 >= 64)`
-and feel covered. Naming all eight means that adding a ninth without thinking
-shows up as a test that does not mention it. The accessors follow the same
+and feel covered. When there were eight types the test named all eight, and we
+reasoned that adding a ninth without thinking would show up as a test that did
+not mention it.
+
+That reasoning half held. There are twenty-six types now: sixteen whose slots
+are traced, below 64, from symbols and vectors to frames and processes, and
+ten raw ones from 64 up, strings in three layouts, code, bignums, doubles and
+the packed arrays. The test, `raw_types_are_not_traced`, names all ten raw
+types, so every type whose words are text or numbers is checked to stay on
+its side. But it names only eight of the sixteen traced ones. Frames,
+environments, macros, conditions, functions, standard and funcallable
+instances and processes each went in without being added to it, because a
+test that does not mention a type does not fail, and so nothing told us. A
+traced type put above 64 by mistake would have its references ignored by the
+collector, and the objects they named reclaimed while still in use. Making
+the test name every type, from a list the compiler keeps complete, is #317.
+The accessors follow the same
 principle: `slot` and `raw_slot` panic if used on the wrong kind of object.
 Loudly wrong beats quietly wrong when the alternative is a collector reading
 text.
@@ -199,7 +218,8 @@ between mutations. Here is where that cost becomes an API.
 Allocation happens inside a mutation and collection cannot, so when the heap is
 full in the middle of a mutation it cannot collect and has to grow. Which means
 allocation can never fail for want of space, and a limit cannot be enforced
-where it is reached. What exists instead is a request:
+where it is reached. What exists instead is a request, and as first written
+it compared the size of the heap with a fixed *soft limit*:
 
 ```rust
 pub fn wants_collection(&self) -> bool {
@@ -207,9 +227,11 @@ pub fn wants_collection(&self) -> bool {
 }
 ```
 
-The driver checks it *between* mutations and collects if it says yes, so a
-mutation that allocates heavily simply overshoots and asks for a collection
-afterwards.
+The driver checked it *between* mutations and collected if it said yes, so a
+mutation that allocated heavily simply overshot and asked for a collection
+afterwards. That is still the shape, but both halves have changed since: the
+line the request compares with moves, and the heap answers the request itself
+at the end of every mutation. *Where the line is now*, below, tells both.
 
 That ought to be affordable, for a reason established two chapters ago. Rule 4
 forbids long mutations, because the evaluator must return control to the browser
@@ -258,13 +280,29 @@ allocation stops being possible at all:
 ```rust
 fn alloc(&mut self, words: usize) -> usize {
     let at = self.words.len();
-    if at + words > self.hard_limit {
-        self.exhausted = true;
-    }
+    ...
+    self.note_growth(words);
     self.words.resize(at + words, 0);
     at
 }
+
+/// Set the flag if `words` more would pass the hard limit.
+fn note_growth(&mut self, words: usize) {
+    if self.words.len() + words - self.dynamic_start > self.hard_limit {
+        self.exhausted = true;
+    }
+}
 ```
+
+The first version made the test inline, against the whole length of the heap.
+It moved into `note_growth` when a code review in November 2026 (#85) found
+that a cons, which is not allocated through this function, had never been
+counted, so a program that only consed never met the limit; `cons` calls
+`note_growth` too now. And it subtracts `dynamic_start` because counting the
+static area of chapter 11 against a limit that only collection can relieve
+made a small limit unreachable from the start
+([The trouble with nil](../part-2-reading-and-running/11-the-trouble-with-nil.md)
+tells that one).
 
 Note what it does *not* do, which is refuse. The allocation still happens, and a
 flag is set instead.
@@ -273,7 +311,9 @@ That looks like a fudge and is a deliberate trade. Refusing would mean every
 allocator returning a `Result`, and every caller, the reader building a list and
 the evaluator pushing a frame, handling a failure it cannot do anything about
 locally. The flag puts the decision in the one place that can act on it: the
-evaluator checks it before each step and halts.
+evaluator checks it before each step. When this chapter was written it halted
+there. Now, the first time, it signals a condition the program can handle,
+which *Where the line is now* tells.
 
 The overshoot is therefore one step's worth of words, perhaps a few dozen,
 rather than a multiple of the heap. That is a claim, so there is a test:
@@ -293,9 +333,16 @@ Two smaller repairs went with it. The default step budget was 50,000,000, which
 is far too many for an interactive line and is what allowed nineteen seconds of
 silence; it is 5,000,000 now. And running out of heap or budget had been
 reported as `BadSyntax`, the error for faulty code, because there was nothing
-better; both are ordinary conditions now, `HeapExhausted` and `BudgetExhausted`,
-and they say so. In phase 3 they become Lisp conditions, since Common Lisp has
-`storage-condition` for the first of them.
+better; both became errors of their own, `HeapExhausted` and
+`BudgetExhausted`, and they say so. We wrote then that phase 3 would make
+them Lisp conditions, since Common Lisp has `storage-condition` for the
+first of them. That was half right. A full heap is a `storage-condition`
+now, though it came after phase 4 (#159), not in phase 3, as *Where the line
+is now* tells below. Running out of budget is still not a condition: the
+budget is the host declining to wait any longer, and a program that could
+catch it could catch the thing meant to stop it
+([Errors you can catch](../part-2-reading-and-running/20-errors-you-can-catch.md)
+says why).
 
 The system is also still usable afterwards. The REPL collects, which now works
 because whatever filled the heap became unreachable the moment the computation
@@ -334,9 +381,75 @@ category: a constant describing a width in a file format must not be typed as
 format must not. Twice is a pattern, and a third time would be worth a lint
 rather than vigilance.
 
+## Where the line is now
+
+The soft limit had a cliff, and a code review in November 2026 found it
+(#85). A collection frees garbage; it cannot free what is alive. So a world
+whose live data was larger than the soft limit was past it again straight
+after collecting, and asked again at the end of the very next mutation: a
+full copy of the heap for every slice, each freeing almost nothing. Measured
+with a soft limit of four million words, the same loop took half a second
+with 3.5 million words alive and 23.7 seconds with 4.5 million.
+
+The cure is the ordinary one for a copying collector, which *The Garbage
+Collection Handbook* (Jones, Hosking and Moss, 2012) describes under sizing
+the heap: after each collection, ask again only when the heap has grown to
+twice what survived. A collection's work is proportional to what is alive,
+and now it buys at least that much allocation before the next one, so
+collecting costs a constant amount per word allocated however large the world
+grows. The soft limit stays as a floor, which is what a small world wants.
+The request compares with that moving line, `trigger`:
+
+```rust
+pub fn wants_collection(&self) -> bool {
+    self.used_words() > self.storage.trigger
+}
+```
+
+and each collection sets the line again at its end:
+
+```rust
+// Twice what is alive, but never past seven eighths of the limit:
+...
+let limit = if self.storage.reserve_base != 0 {
+    self.storage.reserve_base
+} else {
+    self.storage.hard_limit
+};
+self.storage.trigger = self
+    .storage
+    .soft_limit
+    .max(live.saturating_mul(2).min(limit - limit / 8));
+```
+
+The cap at seven eighths came later. Without it a world that had grown close
+to the hard limit would next be collected only beyond it, and so never,
+however much it had let go of since. That mattered little while a full heap
+ended the computation. It mattered once a program could be told and carry on.
+
+Telling the program is the other change. Common Lisp has a condition for
+running out of memory, `storage-condition`, and since the review after phase
+4 (#159) the machine signals it. Signalling needs memory, and the heap has
+just run out, so the first time an allocation passes the hard limit the heap
+grants itself a **reserve**, an eighth more room, and the evaluator signals
+the condition inside it. Running out of the reserve as well stops the
+computation, as running out of the heap did before. A collection takes the
+reserve back as soon as the world would fit under the old limit with the
+whole reserve still to spare (#250), so a program that lets go of enough is
+told again the next time. That is why the code above measures against the
+limit as it was before the reserve.
+
+The request is also no longer the driver's to answer. Leaving it to callers
+made "collect between mutations" a rule in prose: the REPL remembered, the
+code that installs the prelude did not, and three separate failures were a
+mutation that filled the heap because nobody had collected since the last
+one. Now `mutate` itself collects at its end when the heap wants it, the only
+place a collection may happen, so every caller gets it.
+
 ## Where this leaves us
 
-The heap can hold cons cells and headed objects of eight kinds, a linear walk
+The heap can hold cons cells and headed objects, of eight kinds when this
+chapter was written and of twenty-six now, a linear walk
 can recover object boundaries exactly, and the type system knows which slots are
 references. Every one of those is a precondition for the next chapter, which is
 the one that uses them.

@@ -281,7 +281,8 @@ when the combination has a single group that takes every method; we
 followed it there too.
 
 Error types turned out to matter, because a differential test prints the
-type of every error (chapter 63). `invalid-method-error` and
+type of each error, when it is one of the types CLHS names (chapter 12).
+`invalid-method-error` and
 `method-combination-error` signal a `program-error`, as SBCL's do. A call
 with no primary method signals an error that is neither a
 `program-error` nor a `simple-error`, and the error for a call to which no

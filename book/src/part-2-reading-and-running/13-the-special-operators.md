@@ -20,8 +20,13 @@ Two things are worth clearing up before the list, because both trip people up.
 
 `lambda` and `defun` are not on it. `lambda` is a macro expanding to
 `(function (lambda ...))`, and `defun` is a macro that stores a function in a
-symbol. Quokka implements both as special operators because it has no macros
-yet, which is a shortcut rather than a tier 0 item.
+symbol. Tier 0 first made both special operators, because Quokka had no
+macros yet, which was a shortcut rather than a tier 0 item. `defun` became a
+macro in the prelude (chapter 16). `lambda` is still an operator to the
+interpreter and the compiler, since `function` has to turn a lambda expression
+into a closure either way, but a built world gives it the macro the standard
+asks for too, so `macro-function` finds it and `special-operator-p` says no
+([What the compiler skipped](../part-6-self-hosting/68-compiler-gaps.md)).
 
 The test for "must be special" is also narrower than it looks. An ordinary
 function receives its arguments *already evaluated*, so a form must be special
@@ -163,8 +168,8 @@ one it would try to call the function `(x 1)`. The binding list is syntax that
 a name that exists only where it is wanted, and is gone afterwards.
 
 **What it unlocks.** Nearly every macro that needs a temporary expands into a
-`let`. When `defmacro` arrives, `let` is where most expansions put the values
-they must not evaluate twice.
+`let`: it is where most expansions put the values they must not evaluate
+twice (chapter 15).
 
 ## `let*`
 
@@ -293,14 +298,17 @@ in phase 2, as a `setf` place, so `(setf (the integer x) 1)` works
 **Why you want it.** Declarations normally attach to a binding form. `locally`
 is for when you want them somewhere there is no binding.
 
-**What it unlocks.** Nothing yet, because Quokka has no declarations, so it is
-currently `progn` with a different name. It is implemented because tier 0 lists
-it and because an empty slot now is cheaper than a retrofit later.
+**What it unlocks.** Declarations that apply to a stretch of code rather than
+to a binding. Phase 2 added `declare`, `proclaim` and `declaim`, and the
+compiler reads two kinds in `locally`'s body: `special`, so
+`(locally (declare (special x)) ...)` makes `x` dynamic for that body, and
+`notinline`, which keeps a compiler macro off the calls in it
+([What the compiler skipped](../part-6-self-hosting/68-compiler-gaps.md)).
+The other standard declarations are discarded.
 
-*Later: it has a job now. Phase 2 added `declare`, `proclaim` and `declaim`,
-and the compiler reads `special` declarations in `locally`'s body, so
-`(locally (declare (special x)) ...)` makes `x` dynamic for that body. Other
-declarations are still discarded.*
+When tier 0 built it there were no declarations at all, so `locally` was
+`progn` with a different name. We implemented it anyway, because tier 0 listed
+it and because an empty slot then was cheaper than a retrofit later.
 
 ## `eval-when`
 
@@ -358,9 +366,12 @@ which no function can.
 **Why you want them.** Early exit from a loop. Giving up on a search. Closing a
 file no matter how the body ends.
 
-**What they unlock.** This is the machinery phase 3's **condition system** is
-built from: `handler-case` is a `block` plus a dynamically found handler, and a
-restart is `catch` with a protocol.
+**What they unlock.** This is the machinery the **condition system** is built
+from (chapters 20 and 79 to 82): `handler-case` is a `block` plus a
+dynamically found handler, and a restart made by `restart-case` leaves by `go`
+to a tag in a `tagbody`, as the standard describes it. We had expected a
+restart to be `catch` with a protocol; the lexical exits turned out to be
+enough.
 
 All five are built, and [Leaving early](14-leaving-early.md) is how, including
 why they are one mechanism with three lookups rather than five features.

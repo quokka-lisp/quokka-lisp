@@ -756,10 +756,13 @@ value safe. ([4](part-1-substrate/04-rooting.md))
 <a id="not-applicable-a-test-result"></a>
 **Not applicable (a test result).** A test that cannot say anything yet because it uses a feature that does not exist, as opposed to one that ran and got the wrong answer. Quokka's ansi-test runner reports these as *needs X*, so that a failure always means a wrong answer. pytest calls the same idea *skip*, JUnit an *assumption*. ([49](part-6-self-hosting/49-ansi-test.md))
 
+<a id="null-environment"></a>
+**Null environment.** The [lexical environment](#lexical-environment) of a form at top level, with no local variables, functions or macros around it, written `nil`. A macro's expander called with `nil` expands as if no `macrolet` were in force. ([44](part-6-self-hosting/44-the-last-three.md))
+
 <a id="obarray"></a>
 **Obsolete instance.** An instance whose class has been redefined with other slots since it was made, so that its slot vector is still laid out by the old wrapper. It is updated, through `update-instance-for-redefined-class`, the next time one of its slots is touched. ([76](part-7-objects/76-changing-classes.md))
 
-**Obarray.** The table of every [interned](#interning) symbol. The name is from "object array" and is a 1960s MIT detail that stuck. Quokka's is a list for now, and a [root](#root) the collector must not forget. ([8](part-2-reading-and-running/08-text-becomes-structure.md))
+**Obarray.** The table of every [interned](#interning) symbol. The name is from "object array" and is a 1960s MIT detail that stuck. Quokka's is a list, with a hash index beside it that `intern` looks names up in, and a [root](#root) the collector must not forget. ([8](part-2-reading-and-running/08-text-becomes-structure.md))
 
 <a id="object-capability"></a>
 **Object capability.** A security model in which a program can use only the objects it holds a reference to, so that what it may do is decided by what it is given. From Mark Miller's E language. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
@@ -1033,6 +1036,9 @@ Garbage collection starts its search from these. A root is a *place*; a
 works between. At any moment one holds everything and the other is empty.
 ([6](part-1-substrate/06-cheneys-algorithm.md))
 
+<a id="separate-chaining"></a>
+**Separate chaining.** The textbook way to build a hash table: a vector of short lists, one per hash value, so that finding a key costs a hash and a few comparisons in one list. Quokka's symbol index is built this way. ([8](part-2-reading-and-running/08-text-becomes-structure.md), [59](part-6-self-hosting/59-hash-tables-finished.md))
+
 <a id="sequence"></a>
 **Sequence.** Common Lisp's name for anything `length` and `elt` work on:
 lists, vectors and strings. The functions over them dispatch on which kind
@@ -1129,7 +1135,7 @@ a dead one would keep what it last held alive. ([25](part-3-compiling/25-a-machi
 **Stale (definition).** A definition whose compiled code is older than what its form now means, because a macro it expanded, or a name it called that has since become a macro, was defined after it was compiled. The world marks it, and recompiles it from its kept form when asked. ([85](part-9-definitions/85-who-uses-what.md))
 
 <a id="static-area"></a>
-**Static area.** The first words of the heap, which the collector copies verbatim and never relocates. A reference into it is therefore a compile-time constant, which is how `nil` can be an ordinary symbol *and* `Value::NIL` a Rust constant. `t` lives there too, and so does the unsupplied marker of [lambda lists](#lambda-list), a symbol kept there so that no name reaches it (#248); the keyword package will. ([11](part-2-reading-and-running/11-the-trouble-with-nil.md))
+**Static area.** The first words of the heap, which the collector copies verbatim and never relocates. A reference into it is therefore a compile-time constant, which is how `nil` can be an ordinary symbol *and* `Value::NIL` a Rust constant. `t` lives there too, and so does the unsupplied marker of [lambda lists](#lambda-list), a symbol kept there so that no name reaches it (#248). We once expected the keyword package to live there too; it is an ordinary object, as every package is. ([11](part-2-reading-and-running/11-the-trouble-with-nil.md))
 
 <a id="step-benchmark"></a>
 **Step benchmark.** A list of common forms, each with the number of machine steps it costs, kept in `tests/steps/`. A test runs every form and fails if one costs more than the list says, so a change that makes something slower has to say so; a change that makes a form cheaper writes the new number in. A [ratchet](#ratchet-in-testing) for speed. ([101](part-13-presentations/101-measured-for-being-right.md), [103](part-13-presentations/103-a-tutorial-for-every-gate.md))

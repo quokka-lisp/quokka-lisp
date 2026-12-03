@@ -270,8 +270,9 @@ readtable and its symbols.
 - `read-from-string`'s `:preserve-whitespace` and `with-input-from-string`'s
   `:index`.
 - Condition types. Errors are signalled as simple errors, not as `reader-error`
-  or `end-of-file`, and the differential format compares only that an error
-  happened.
+  or `end-of-file`. The differential format compared only that an error
+  happened when this chapter was written, so no test noticed; it has compared
+  the condition type since 25 November 2026 (chapter 12).
 - Nested backquote, which neither reader handles correctly, for the reason
   chapter 15 gives. The Lisp reader copies the Rust reader's behaviour here on
   purpose, for the fixpoint.

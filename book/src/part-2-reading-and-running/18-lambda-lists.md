@@ -8,6 +8,11 @@
 > patterns are built out of machinery that already exists, and why that was
 > worth more than building the obvious thing.
 
+*Status: built in tier 0. The compiler does the rewrite at compile time
+(chapter 28), the marker moved into the static area in #248, and the gaps
+listed at the end were all closed by the end of phase 2; this chapter tells
+each.*
+
 ## What people actually write
 
 ```lisp
@@ -52,7 +57,7 @@ That is observable, because a default can have an effect:
   n)                                                ; => 0, not 1
 ```
 
-Now look at where argument binding happens. `bind_lambda_list` is an ordinary
+Now look at where argument binding happens. `lambda_list::bind` is an ordinary
 Rust function that walks two lists and returns names and values. It has no
 evaluator. It could not evaluate `(* a 2)` if it wanted to.
 
@@ -103,10 +108,12 @@ expression (chapter 16).
 ### What it costs
 
 The rewrite runs when a closure is *made*, not when it is called, so once per
-`defun`, and once per evaluation of a `lambda` form. A lambda expression
-inside a loop pays each time round, which is a real cost, and the honest
-answer is that an interpreter has many larger ones. When the compiler arrives
-it will do this at compile time and the cost disappears.
+`defun`, and once per evaluation of a `lambda` form. In the interpreter a
+lambda expression inside a loop pays each time round, which is a real cost,
+and the honest answer is that an interpreter has many larger ones. We expected
+the compiler to do the rewrite at compile time instead, and it does: its
+`%compile-lambda` calls the same rewrite, `%rewrite-lambda-list`, once, and
+compiled code never pays for it when a closure is made (chapter 28).
 
 A lambda list of plain required parameters is returned untouched, body and
 all. That is almost all of them, and there is a test saying so:
@@ -133,7 +140,7 @@ which is a perfectly good argument, and the default was not used. A function
 that cannot tell those apart cannot implement `&key` correctly, because
 `(f :colour nil)` has to mean something different from `(f)`.
 
-So `bind_lambda_list` binds a missing parameter to a **marker** rather than to
+So `lambda_list::bind` binds a missing parameter to a **marker** rather than to
 nil, and the generated `let*` turns the marker into the default. The marker is
 a symbol named `UNSUPPLIED MARKER` that no name reaches. It lives in the
 heap's static area beside `nil` and `t` (chapter 11), it belongs to no
@@ -248,44 +255,50 @@ produced. Patterns nest by recursion, each level taking a fresh cursor, and a
 pattern may contain `&optional` and `&rest` of its own.
 
 `(defmacro m (a . b) ...)` works too, a dotted macro lambda list where the
-tail is `&rest` by another spelling. That one needs the list rebuilt as a
-proper one even when nothing else does, because the binder walks conses and
-would never reach a dotted tail.
+tail is `&rest` by another spelling. At first that one needed the list
+rebuilt as a proper one even when nothing else did, because the binder walks
+conses and would never reach a dotted tail. Since step AC (below) a macro's
+lambda list never reaches the binder: all of it is taken apart by the
+generated `car` and `cdr`, and a dotted tail is one more `cdr`.
 
-## What this does not do
+## What the first version did not do
 
-- Pattern arity is not checked. `(with-thing (h) ...)` against the pattern
-  `(var name)` binds `name` to nil, where a real Common Lisp signals an error.
-  Checking means emitting a test per position, which is easy; signalling means
-  having something to signal *into*, which is the condition system and is not
-  built. Doing the first without the second would mean inventing an error
-  mechanism to throw away later.
-- `&key` and `&aux` inside a nested pattern are refused. They would need
+When this chapter was written, the rewrite had four gaps:
+
+- Pattern arity was not checked. `(with-thing (h) ...)` against the pattern
+  `(var name)` bound `name` to nil, where a real Common Lisp signals an
+  error. Checking means emitting a test per position, which is easy;
+  signalling means having something to signal *into*, which is the condition
+  system, and it was not built yet. Doing the first without the second would
+  have meant inventing an error mechanism to throw away later.
+- `&key` and `&aux` inside a nested pattern were refused. They needed
   keyword scanning in generated Lisp; the top level of a macro lambda list
-  supports both.
-- `&whole` and `&environment` are absent. `&whole` binds the entire macro
-  call, which Quokka's macro application does not currently pass along: it
-  hands over the argument forms and not the call itself.
-- `:allow-other-keys t` passed as an argument is not honoured; only the
-  `&allow-other-keys` declaration in the lambda list is.
+  supported both.
+- `&whole` and `&environment` were absent. `&whole` binds the entire macro
+  call, which Quokka's macro application did not pass along then: it handed
+  over the argument forms and not the call itself.
+- `:allow-other-keys t` passed as an argument was not honoured; only the
+  `&allow-other-keys` declaration in the lambda list was.
 
-*Later: three of those four are closed. Once the condition system existed
-(chapter 20) the arity check went in, and a required position now emits a
-`consp` test that signals instead of binding nil. `:allow-other-keys` with a
-true value among the arguments switches the check off for that call, as the
-standard says. And `&environment` arrived with `symbol-macrolet` in phase 2:
-the compiler strips it from a macro's lambda list and binds it to
-`(%current-environment)`. The last, `&whole`, came with step AC
-(chapter 64), when an expander became a function of the whole form and the
-environment, as in Common Lisp. Since then every macro lambda list is taken
-apart by the generated code this section describes, `&key` and `&aux` in
-nested patterns included, and the dotted list no longer needs rebuilding.*
+All four are closed. Once the condition system existed (chapter 20) the
+arity check went in: a required position emits a `consp` test that signals a
+`program-error` instead of binding nil. `:allow-other-keys` with a true value
+among the arguments switches the check off for that call, as the standard
+says. `&whole` and `&environment` came with step AC
+([What a macro is given](../part-6-self-hosting/64-what-a-macro-is-given.md)),
+when an expander became a function of the whole form and the environment,
+as in Common Lisp (#76): `&whole` is bound to the form and `&environment` to
+the environment. Since then every macro lambda list is taken apart by the
+generated code this section describes, `&key` and `&aux` in nested patterns
+included. (In between, phase 2 gave `&environment` a first form with
+`symbol-macrolet`: the compiler took it out of a macro's lambda list and
+bound it to `(%current-environment)`, which step AC made unnecessary.)
 
 ## What this unlocks
 
 `&key` is how Common Lisp's library is shaped, so a great deal of it becomes
 writeable that was not before. Nearer to hand, the prelude can grow the macros
-that were waiting on this, and `defstruct`, when vectors exist, is a macro
+that were waiting on this, and `defstruct` (chapters 21 and 61) is a macro
 whose entire job is to generate functions with lambda lists like these.
 
 ---

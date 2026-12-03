@@ -1,13 +1,17 @@
 # Cheney's algorithm
 
 > *Where this fits.* Chapter 3 defined what "still wanted" means and left the
-> collector as a stub. This chapter is the collector, and it comes to about two
-> hundred lines: a copying collector that reclaims garbage without looking at
-> it, traces an arbitrarily tangled object graph in a loop that uses no extra
-> memory at all, and ends by checking its own work rather than asking to be
+> collector as a stub. This chapter is the collector, and it is short: a
+> copying collector that reclaims garbage without looking at it, traces an
+> arbitrarily tangled object graph in a loop that uses no extra memory at
+> all, and ends by checking its own work rather than asking to be
 > trusted. The piece that sounded like the hard part at the start of the book
 > turns out to be the cheap one, because chapters 4 and 5 did the work that
 > made it possible.
+
+*Status: built in phase 0. The static area came with chapter 11, the heap's
+check grew with the image (#99, #244), and the store barrier a generational
+collector needs was placed in #86; this chapter tells each.*
 
 ## The shape
 
@@ -17,7 +21,9 @@ collect, copy the survivors from the live space into the empty one, then swap.
 (Almost everything. The **static area** at the front of the heap is copied
 verbatim and keeps its indices, so references into it need no updating. It holds
 `nil` and `t`, for reasons that are
-[chapter 11's](../part-2-reading-and-running/11-the-trouble-with-nil.md).)
+[chapter 11's](../part-2-reading-and-running/11-the-trouble-with-nil.md), and
+the unsupplied marker of
+[chapter 18](../part-2-reading-and-running/18-lambda-lists.md).)
 
 ```text
 before                                   after
@@ -66,17 +72,25 @@ object is safe for a reason that is almost funny: from-space is about to be
 thrown away, and there is no one left to care what is in it.
 
 ```rust
-fn forward(from: &mut [u64], to: &mut Vec<u64>, word: u64) -> u64 {
+fn forward(from: &mut [u64], to: &mut Vec<u64>, static_end: usize, word: u64) -> u64 {
     let value = Value::from_bits(word);
     let Some(at) = value.word_index() else {
-        return word; // a fixnum, a character, nil: refers to nothing
+        return word; // a fixnum or a character: refers to nothing
     };
 
+    // The static area does not move, so a reference into it is already correct
+    // and must not be forwarded. ...
+    if at < static_end {
+        return word;
+    }
+
+    // Already copied? Then from[at] is where it went.
     let first = Value::from_bits(from[at]);
     if first.is_forwarding() {
         return retag(value, first.word_index().expect("forwarding pointer"));
     }
 
+    // Not yet. Work out how big it is, the same way the scan does.
     let size = match Header::decode(from[at]) {
         Some(header) => HEADER_WORDS + header.slots,
         None => CONS_WORDS,
@@ -84,11 +98,18 @@ fn forward(from: &mut [u64], to: &mut Vec<u64>, word: u64) -> u64 {
 
     let moved_to = to.len();
     to.extend_from_slice(&from[at..at + size]);
-    from[at] = Value::forwarding(moved_to).unwrap().bits();
+    from[at] = Value::forwarding(moved_to)
+        .expect("heap index exceeds the 61-bit encoding")
+        .bits();
 
     retag(value, moved_to)
 }
 ```
+
+The test against `static_end` was not in the first version. Then `nil` was an
+immediate, a bit pattern referring to nothing, and the first comment read "a
+fixnum, a character, nil". Chapter 11 made `nil` a real symbol in the static
+area, and these lines are what that cost the collector.
 
 Note `retag`. The forwarding pointer records *where* the object went, not *what*
 it is, so a reference to a cons must come back a reference to a cons, and the
@@ -119,29 +140,50 @@ of `scan`, examining an object advances `scan`, and when the two meet,
 everything reachable has been copied and every reference updated.
 
 ```rust
-let mut scan = pad;
+let mut scan = 0;
 while scan < to.len() {
+    if scan == static_end {
+        scan = static_end + pad;
+        if scan >= to.len() {
+            break;
+        }
+    }
     let (size, slots) = match Header::decode(to[scan]) {
         Some(header) => {
             let size = HEADER_WORDS + header.slots;
+            // ...
+            // A string's characters and a code object's bytecode are
+            // not references. Tracing them would follow numbers.
             let slots = if header.object_type.slots_are_values() {
                 scan + HEADER_WORDS..scan + size
             } else {
-                scan..scan          // raw words: copied, never followed
+                scan..scan
             };
             (size, slots)
         }
-        None => (CONS_WORDS, scan + 0..scan + CONS_WORDS),
+        // No header means a cons cell: the tag is its type.
+        None => (CONS_WORDS, scan..scan + CONS_WORDS),
     };
 
     for at in slots {
+        // Read, forward, then write: forwarding pushes onto `to`, so
+        // the three cannot share a borrow. Indices stay valid across
+        // the push because they are indices, not pointers.
         let word = to[at];
-        let updated = forward(from, &mut to, word);
+        let updated = forward(from, &mut to, static_end, word);
         to[at] = updated;
     }
     scan += size;
 }
 ```
+
+The scan starts at 0 because the static objects, copied verbatim to the front
+of to-space, are scanned too: a property list set on `nil` can point into
+collected space. Then it jumps the padding that torture mode puts in, which
+*What torture mode became* below describes.
+Where the `...` stands, later steps added two pieces of bookkeeping: a hash
+table that hashed a key by its address is marked to rehash, and a symbol
+notes where it landed so its cell index can be renumbered (#247).
 
 A loop, not a recursion, with no auxiliary memory at all. Depth costs nothing
 and an arbitrarily tangled graph costs nothing, and there is a test that
@@ -225,8 +267,9 @@ green tick.
 
 So what can still go wrong? Not callers losing values, but the collector itself.
 A header whose length is wrong. A slot nobody traced. A root nobody forwarded,
-and there will be more roots soon, the evaluator's registers and the obarray,
-each one an opportunity to forget. Those bugs produce silently wrong answers,
+and there were soon more roots, the evaluator's registers and the obarray
+first, and today fifteen, each one an opportunity to forget (chapter 3 lists
+them). Those bugs produce silently wrong answers,
 because a stale offset indexes a perfectly valid vector and returns a perfectly
 valid word.
 
@@ -258,6 +301,15 @@ instead of a wrong answer three evaluations later. Because a verifier nobody has
 seen fail is not known to work, four tests corrupt a heap deliberately, with an
 interior reference, an out-of-bounds one, a lying header and a stray forwarding
 pointer, and check that each is caught.
+
+The check has grown since, because it became the check on every image a world
+loads as well as on every collection under torture, and a file can hold
+anything. It also refuses a header whose type byte names no type (#99), a
+reference whose tag disagrees with what it points at, an object with fewer
+slots than the code that reads its type relies on, a register that does not
+fit the heap, such as a stack pointer past the stack, and a symbol whose cell
+index is out of range or shared with another (#244). Each `Inconsistency` in
+`heap/verify.rs` is one of these.
 
 The poison idea from the original plan was dropped. It was going to fill the
 abandoned space with `0xDEADBEEF` so that a stale read failed loudly, but with
@@ -317,6 +369,14 @@ of data that was already copied last time and will be copied again next time. A
 generational collector fixes that by collecting the young often and the old
 rarely, and it needs a *write barrier*, machinery to notice when an old object
 is made to point at a young one. That is a different mechanism from everything
-in this chapter, and it belongs in a later one.
+in this chapter, and it is still not built. We decided in #86 when it will
+be: when a collection of a real world is measured at more than 16
+milliseconds, one frame at sixty frames a second. The barrier is in place
+ahead of it. `note_store` in `heap.rs` is called by the four functions that
+store a reference into an existing object, `set_car`, `set_cdr`, `set_slot`
+and `stack_set`, which writes the operand stack, and it is empty, because
+this collector copies everything and needs nothing remembered. We put it in
+before it does anything so that a generational collector will not have to
+find every store in the machine first.
 
 Next the heap gets something to put in it, which means reading.

@@ -9,7 +9,9 @@
 >
 > *Status: built*, like chapter 25, with the exception named at the end: flat
 > closures and stack-allocated locals are still the faster design, still need
-> escape analysis, and are still deferred.
+> escape analysis, and are still deferred. Chapter 86 made a call's frame
+> larger, and chapters 101, 114 and 120 measured the speed this chapter
+> could only expect; both are told here.
 
 ## The question every instruction has to answer
 
@@ -253,10 +255,15 @@ The third is the one to be careful about, because it is easy to claim in full
 and only half true here.
 
 Frames stop being allocated, since chapter 24's contiguous stack means a call
-pushes four words into a vector rather than building a heap object. But
-binding parameters still allocates, because variables live in `Environment`
-objects on a chain, and a call makes one. So a call costs one allocation
-instead of several, which is a real improvement and not the end of the story.
+writes its frame into a vector rather than building a heap object. When this
+chapter was written that was four words, the caller's program counter, frame
+pointer, function and environment. It is more now: chapter 86 kept every
+call's arguments below a seven-word header, with their count, the function
+called and a word for the debugger, so that a debugger can show any frame's
+call and make it again. That costs stores, not allocation. But binding
+parameters still allocates, because variables live in `Environment` objects
+on a chain, and a call makes one. So a call costs one allocation instead of
+several, which is a real improvement and not the end of the story.
 
 Removing the rest means **stack-allocated locals**: keeping a function's
 variables in its stack frame, and only promoting to the heap the ones that a
@@ -281,22 +288,55 @@ component at a time, without redesigning anything:
 
 - better instruction selection, meaning the compiler emitting smarter
   sequences, which is a change to a Lisp file;
-- specialised opcodes, such as `LREF0`, `CONST8` and `CALL1`, listed in
-  `docs/bytecode.md` and deliberately not built yet;
+- specialised opcodes, such as `LREF0` and `CONST8`, listed in
+  `docs/bytecode.md` and still not built: each is a second spelling of an
+  instruction that exists, and they go in when something measures that they
+  matter;
 - threaded dispatch: instead of returning to the top of the fetch loop after
   each instruction and deciding again, each instruction jumps straight into
   the next one's code, which saves the processor a branch it keeps guessing
-  wrong;
+  wrong. Not built either;
 - inline caches, which remember at a call site what was called last time and
   skip the lookup when it is the same again. Named by Deutsch and Schiffman
   for Smalltalk in 1984, and the ancestor of every fast dynamic language
-  since;
-- a generational collector, which `docs/design.md` already plans for when the
-  environment starts allocating heavily.
+  since. Quokka has two: a generic function compares its argument's class
+  with the first two entries of its cache before it searches (chapter 101),
+  and the machine remembers where the running function's instructions are
+  until another function runs (chapter 120);
+- a generational collector, which `docs/design.md` plans for when one
+  collection of a real world is measured at more than 16 milliseconds, a
+  frame of the screen. The first reading, in the browser, was 4.7
+  (chapter 102), so it is not built.
 
 `docs/design.md` names the first four as where speed comes from, and
 explicitly *not* a JIT, because a JIT is a second compiler, written per
 processor, and rule 7 would not survive it.
+
+### What the measurements found
+
+When this chapter was written nothing had been timed, and the list above is
+what we expected to matter. The measuring began with the review after
+phase 4, which found the system had been measured for being right and never
+for being fast (chapter 101). Since then the **step benchmark**
+(`tests/steps/`) holds the cost of common forms in steps of the machine,
+and fails a change that makes one dearer.
+
+What the measurements found was mostly not on the list. A generic function
+call cost 1,446 steps, and most of them went on one sequence function,
+`every`, parsing its keyword arguments for each entry of the cache it
+searched, and more on the `block` and `tagbody` that every `do` loop opens.
+Rewriting those loops in Lisp, and the inline cache, took it to 131
+(chapter 101). Below the Lisp, a step cost 56 nanoseconds
+natively, and a sampling profiler showed most of that in reading the
+headers of heap objects, the operand stack's included, to check each access.
+Remembering where the stack is took a step to about 47. Chapter 114 found
+that the release build had been optimised for size, `opt-level = "s"`;
+building it for speed, `opt-level = 3`, made everything 15 to 20% faster,
+and up to eight arguments now go into an array on the Rust stack where every
+call used to allocate a `Vec`. Chapter 120 added the cache for the
+instruction fetch, and a step costs about 40 nanoseconds. So the number of
+steps came down by changing Lisp files, as the next section expects, while
+the price of each step came down only by changing the Rust.
 
 ### The part that compounds
 

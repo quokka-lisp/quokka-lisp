@@ -10,7 +10,9 @@
 > Once it is in place, the rest of tier 1 is functions and macros, with no
 > special operators left to add.
 
-*Status: done, issue #53. Step I of phase 2.*
+*Status: done, issue #53. Step I of phase 2. Chapter 64 and #111 (chapter
+28) changed how a macro is handed its environment; this chapter tells both
+the first way and the present one.*
 
 ## Can a special operator be a macro?
 
@@ -154,14 +156,14 @@ With `symbol-macrolet` working, a slightly harder case showed the limit:
 
 `incf` is a macro, and the point of chapter 43 was that it evaluates
 `(next-cell)` only once, which it does by calling `get-setf-expansion` on its
-place. Here the place is `x`, and a macro sees nothing but its argument forms,
-so to `incf`, `x` looks like an ordinary variable. It would expand to
+place. Here the place is `x`, and a macro saw nothing but its argument forms,
+so to `incf`, `x` looked like an ordinary variable. It would expand to
 `(setq x (+ x 1))`, and the compiler would then turn that into
 `(setf (car (next-cell)) (+ (car (next-cell)) 1))`, which calls `next-cell`
 twice.
 
-The fact that `x` stands for something is in the compiler's `env`, and the
-macro cannot reach it. Common Lisp's answer is to hand the macro its
+The fact that `x` stands for something was in the compiler's `env`, and the
+macro could not reach it. Common Lisp's answer is to hand the macro its
 **lexical environment**: an object describing the code around the call,
 which the macro receives through an `&environment` parameter, and which
 `macroexpand-1` and `get-setf-expansion` accept as an optional second
@@ -180,20 +182,36 @@ reading, `setq` and `setf` all correct and only `incf` evaluating twice, but
 a test against SBCL would have caught that, so we chose to build real
 environments.
 
-While the compiler runs a macro's expander, it now keeps its current
-environment in a variable, `%expansion-scopes`, next to `%local-macros` where
-`macrolet` already kept the local macros. The two together are what we hand
-the macro as its environment, `(:environment scopes local-macros)`; when both
-are empty it is the **null environment**, written `nil`. The lambda-list
-rewrite in Rust has no `&environment`, and it does not need one: the compiler
-takes `&environment e` out of a `defmacro` or `macrolet` lambda list before
-the rewrite, and wraps the body in `(let ((e (%current-environment))) ...)`.
+What the compiler hands a macro as its environment is the compiler's own
+lexical environment, `env`, as it stands where the macro call is. That is one
+list, innermost entry first, holding the variables and functions in scope and,
+beside them, the definitions that `macrolet` and `symbol-macrolet` make, as
+`(:macro ...)` and `(:symbol-macro ...)` entries. When it is empty it is the
+**null environment**, written `nil`. An expander is a function of two
+arguments, the form and the environment, so `&environment e` in a `defmacro`
+simply names the second one (chapter 64). A program reads the environment
+only through three functions, `%environment-macro`,
+`%environment-symbol-macro` and `%environment-function-p`, which are all the
+library's `macroexpand-1` and `macro-function` know of it.
 
-(Both halves of that have since been replaced. Step AC made the environment
-the expander's second argument, as it is in Common Lisp; and #111 put the
-local macros into the compiler's environment itself, as `(:macro ...)`
-entries beside the scopes, so that what we hand a macro is now that one list
-and nothing is kept in a variable while it runs.)
+### Two variables, as first built
+
+Step I built this differently, and both halves of it have been replaced.
+While the compiler ran a macro's expander, it kept its current scopes in a
+variable, `%expansion-scopes`, next to `%local-macros` where `macrolet`
+already kept the local macros, and the two together were what we handed the
+macro as its environment, `(:environment scopes local-macros)`. An expander
+then took only the macro's arguments, and the lambda-list rewrite in Rust had
+no `&environment`, so the compiler took `&environment e` out of a `defmacro`
+or `macrolet` lambda list before the rewrite and wrapped the body in
+`(let ((e (%current-environment))) ...)`.
+
+Step AC (chapter 64) made the environment the expander's second argument, as
+it is in Common Lisp, and the `let` around the body went. The next day the
+change that gave the compiler one lexical environment (#111, told in chapter
+28) put the local macros into that environment as entries beside the scopes,
+so what we hand a macro became that one list. `%current-environment` went
+with it, and nothing is kept in a variable while an expander runs.
 
 The library then redefines `macroexpand-1` and `macroexpand` to take an
 environment. They see its symbol macros and local macros, and run an expander
@@ -212,20 +230,28 @@ the compiler used to call `macroexpand-1` to expand every macro, so the warm
 rebuild would have compiled the compiler with the library's version.
 
 Rather than make the two versions agree, we had the compiler expand macros
-itself:
+itself. This is the global-macro case of `%compile-cons` today
+(`lisp/compiler/compile.lisp`):
 
 ```lisp
 (t (let ((expander (if (symbolp head) (%macro-function head) nil)))
      (if expander
-         (%compile (%expand expander (cdr form) env %local-macros) env tail)
-         (%compile-call form env tail))))
+         (progn (%note-reference ':macro head)
+                (%compile (%expand expander form env) env tail))
+         ...)))
 ```
 
 The compiler and `macroexpand-1` are now independent, so the library can
 redefine `macroexpand-1` as it likes. It also gives the compiler the place to
-set up the expander's environment, which it needed anyway. The expansion
-itself is still `(apply expander arguments)`, and the fixpoint tests passed
-unchanged.
+set up the expander's environment, which it needed anyway. `%expand` is
+`(funcall expander form environment)`, the one place every expansion goes
+through.
+
+As step I first wrote it, the call was `(%expand expander (cdr form) env
+%local-macros)`: the expander still took the macro's arguments, and `%expand`
+set the two variables above, called `(apply expander arguments)`, and put the
+variables back. The fixpoint tests passed unchanged. Chapter 64 changed the
+arguments, and #111 the variables.
 
 ## What did it cost?
 
