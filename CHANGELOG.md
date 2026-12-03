@@ -404,6 +404,15 @@ image that loads: the computation given up left the main process on a
 function with no instructions, which `load`'s verifier refused
 ([#225](https://github.com/quokka-lisp/quokka-lisp/issues/225)).
 
+The page's storage is a module of its own, `worlds.js`, tested in Node
+against a file system kept in memory: a tab that dies at any of a
+session's operations loses no entry it had written, and a write that fails
+at any of them is said and repaired. A real-browser run opens the
+environment with storage, crashes its tab, and finds in a new one a form
+kept by the snapshot and one by the journal. The test found that a world left half
+made by a tab that died broke the start page for good; it is now left off
+the list ([#226](https://github.com/quokka-lisp/quokka-lisp/issues/226)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

@@ -348,7 +348,9 @@ find out why** (dumps in `target/fixpoint/`).
   commit the baseline.
 - Tests that type at a console use `run_compiled_typing`; the phase gates are
   `crates/quokka/tests/gate.rs`, the `quokka-wasm` unit tests,
-  `scripts/smoke-wasm.mjs` and `scripts/smoke-browser.sh`.
+  `scripts/smoke-wasm.mjs` and `scripts/smoke-browser.sh`. The page's
+  storage is `www/worlds.js`, tested by `scripts/storage-test.mjs` and, with
+  a tab that dies in a real browser, `scripts/smoke-reload.mjs` (#226).
 - **Under GC torture the cold build slices at 50,000 steps** (`BOOT_SLICE`).
   A torture run that grows by minutes is a slice size, or a heap, that grew.
 

@@ -295,7 +295,7 @@ seconds later, never at once, or a game would try one every frame.
 The journals are written as the world writes entries, so a tab that dies a
 second later loses nothing. They were first written whole each time, every
 entry since the snapshot for each new one, so an entry cost more the longer
-the session ran; now each entry is appended (`append` in `index.html`).
+the session ran; now each entry is appended (`append` in `worlds.js`).
 The browser still copies the file into a temporary one and moves it back,
 which is what makes each write all or nothing, but the page no longer
 joins and sends the whole journal. The checkpoint writes the journals whole
@@ -346,6 +346,64 @@ listener, which is how the tests drive the page; with worlds kept, a crafted
 link could have run a form in someone's own world. Such an address now opens
 a new world that is kept nowhere.
 
+## Testing the storage
+
+For a long time nothing ran the code in this chapter's page half. The
+browser smoke test opens the page in a headless Chrome with *virtual time*,
+a mode in which the browser runs its timers as fast as it can and stops
+when it has nothing left to do, which makes a test quick and repeatable. It
+does not wait for the file system, so the page never started with storage
+under it, and every page the test opened had a form in its address, which
+keeps the world nowhere. The review after phase 5 counted every persistence
+fault it found in the part nothing ran (#226).
+
+So the storage left the page's inline script for a module of its own,
+`worlds.js`, which takes the directory it keeps worlds in as an argument and
+touches nothing else of the page. The page keeps the timing (when a
+checkpoint is due, what the world is doing); the module keeps the files: the
+list of worlds, making and deleting one, the entries since the snapshot, the
+one queue their writes go through, the order of a checkpoint's writes, and
+whether the files are whole.
+
+`scripts/storage-test.mjs` runs the module in Node, against a stand-in for
+the browser's file system kept in memory, with just what the module uses:
+directories, files, and writables that write to a copy and move it into
+place on `close`, as the browser's do. Every operation on it is counted, so
+the test can make the Nth one fail. It runs a session of entries and two
+checkpoints, 104 operations, and then runs it again 104 times, each time
+stopping the "disk" at the next operation, as a tab that dies does, and
+opening the world that is left: it must open, no journal may be torn, and
+every entry whose write had finished must be there, in the snapshot or the
+journals. Then it runs the session again with one operation failing as a full
+disk fails, and checks that every entry reaches the disk in the end and that
+the trouble said in the bar is taken back. A last part has one tab delete the
+world another has open. To see that the crash test can fail, we swapped two
+lines of the checkpoint, so that `meta.json` named the new snapshot before it
+was written; the test stopped at operation 51 with a world that did not open.
+
+The first run found a fault of its own. A tab that dies while it makes a new
+world can leave an empty `meta.json`, since a file exists as soon as it is
+asked for and is filled only when its writable is closed. The start page
+read every world's `meta.json` with `JSON.parse` and nothing around it, so
+one empty file made the start page fail for good, and with it every world.
+Such a world, which was never finished, is now left off the list.
+
+The browser is still the only place the module meets the real file system,
+so `scripts/smoke-reload.mjs` opens the environment with storage in a
+headless Chrome without virtual time, in real time. It drives the browser
+over the *DevTools protocol*, the messages a browser's developer tools send
+it, through a pipe: Chrome reads commands on one file descriptor and answers
+on another, each a JSON text ended by a NUL, so the script needs nothing but
+Node. It types a form, waits until the form has left the journal for a
+snapshot, types another, and as soon as that one is appended crashes the
+tab, which the protocol can ask for. It first reloaded the tab, and the
+review found two faults in that: the old page could still answer, and be
+typed into, before the reload replaced it, and a page that is left
+checkpoints as it goes, so the second form might have come back from that
+snapshot and never from the journal. A crashed tab is told nothing, as a
+tab whose browser is killed is not. A new tab then opens the world and is
+asked for both values.
+
 ## The first journals
 
 Phase 5 built three journals, and none of them evaluated a listener form
@@ -387,7 +445,9 @@ which the page reads and writes; phase 6 added none. In Lisp,
 `journals.lisp`: the sequence numbers and replay when the environment
 starts; in `listener.lisp`, the entry each form writes, the replay of one
 form in a thread and *Run Again*; in `threads.lisp`, `%host-answer`. In the
-page, the storage, the checkpoint and the start page. The tests in
+page, the checkpoint's timing and the start page; in `worlds.js`, the
+files, the journals' writes and the checkpoint's order, with
+`storage-test.mjs` and `smoke-reload.mjs` to test them. The tests in
 `crates/quokka-wasm` give a fresh world the journals another world wrote,
 as the page does after a crash: a `setq`, a clock read and a line read come
 back with the values they had and no journal entry written twice, a form

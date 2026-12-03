@@ -17,6 +17,12 @@
 #
 # Without a Chrome or Chromium it skips and says so, unless
 # SMOKE_BROWSER_REQUIRED is set, as it is in CI.
+#
+# Every page above has a form in its address, which runs it in a world kept
+# nowhere: virtual time does not wait for the browser's file system, and a
+# page with storage never started under it. The last run, smoke-reload.mjs,
+# opens the environment with storage in real time, over the DevTools
+# protocol, crashes its tab and opens the world again in another (#226).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -98,3 +104,5 @@ check_view "(quokka-ui:with-drawing%20(t%20:width%2040%20:height%2020)%20(quokka
   "<rect" "a drawing as SVG"
 # (car 5)
 check_view "(car%205)" "is not of type LIST" "an error and its message"
+
+node scripts/smoke-reload.mjs "$browser" "http://localhost:$port/"

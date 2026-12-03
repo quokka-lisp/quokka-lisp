@@ -180,7 +180,7 @@
       //
       // A world saves itself (docs/design.md, *Saving and coming back*;
       // #209): the page keeps each world in the Origin Private File System,
-      // as a snapshot and journals. The world writes a journal entry as a
+      // as a snapshot and journals (their files and writes are worlds.js's). The world writes a journal entry as a
       // listener form finishes and as a command makes a store transaction,
       // and the page appends it at once; when the world has been idle a
       // moment, or the page is hidden, the page takes a snapshot, loads it
@@ -191,6 +191,10 @@
       import init, { Quokka } from "./pkg/quokka_wasm.js";
       import { View } from "./renderer.js";
       import { checkpointDelay } from "./checkpoint.js";
+      import {
+        JOURNALS, readBytes, listWorlds, createWorld, readWorld, noteOpened,
+        dropJournals, deleteWorld, storageTrouble, Journals,
+      } from "./worlds.js";
 
       const surface = document.getElementById("surface");
       const consoleOut = document.getElementById("console");
@@ -204,16 +208,13 @@
 
       // ---- storage ----------------------------------------------------------
       //
-      // worlds/<id>/meta.json        {name, current: "a" | "b", opened, size}
-      // worlds/<id>/snapshot-a.qi, snapshot-b.qi   the current one and the last
-      // worlds/<id>/definitions.journal, data.journal, listener.journal
-      //                                 entries since the current snapshot,
-      //                                 each its length, a colon and itself
-      //                                 (`%journal-entries`)
+      // Each world is a directory under worlds/ (worlds.js says what is in
+      // it, and keeps it).
 
       // A form in the address runs in a new world kept nowhere, so the page
       // does not open storage for it. Headless Chrome's virtual time does not
-      // wait for storage, and the smoke test's page never started.
+      // wait for storage, and the smoke test's page never started; the page
+      // with storage is run in real time by scripts/smoke-reload.mjs (#226).
       const formInAddress = location.hash.length > 1;
       let root = null;
       if (!formInAddress) {
@@ -229,54 +230,6 @@
       // the browser's to give; a world is kept either way until it is evicted.
       if (root && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
-      const readText = async (dir, name) => {
-        try { return await (await (await dir.getFileHandle(name)).getFile()).text(); }
-        catch { return null; }
-      };
-      const readBytes = async (dir, name) =>
-        new Uint8Array(await (await (await dir.getFileHandle(name)).getFile()).arrayBuffer());
-      const write = async (dir, name, data) => {
-        const handle = await dir.getFileHandle(name, { create: true });
-        const writable = await handle.createWritable();
-        await writable.write(data);
-        await writable.close();
-      };
-      // TEXT after what the file holds. The browser still copies the file
-      // into the writable's temporary file (`keepExistingData`) and moves it
-      // back on `close`, which is what makes a write all or nothing, but the
-      // page no longer joins, encodes and sends every entry of the session
-      // for each new one (#221).
-      const append = async (dir, name, text) => {
-        const handle = await dir.getFileHandle(name, { create: true });
-        const size = (await handle.getFile()).size;
-        const writable = await handle.createWritable({ keepExistingData: true });
-        await writable.seek(size);
-        await writable.write(text);
-        await writable.close();
-      };
-
-      async function listWorlds() {
-        const worlds = [];
-        if (!root) return worlds;
-        for await (const [id, dir] of root.entries()) {
-          if (dir.kind !== "directory") continue;
-          const meta = JSON.parse((await readText(dir, "meta.json")) ?? "null");
-          if (meta) worlds.push({ id, dir, meta });
-        }
-        return worlds.sort((a, b) => (b.meta.opened ?? 0) - (a.meta.opened ?? 0));
-      }
-
-      // A new world in storage, from the bytes of an image.
-      async function createWorld(name, bytes) {
-        const id = `w${Date.now()}`;
-        const dir = await root.getDirectoryHandle(id, { create: true });
-        await write(dir, "snapshot-a.qi", bytes);
-        for (const kind of JOURNALS) await write(dir, `${kind}.journal`, "");
-        const meta = { name, current: "a", opened: Date.now(), size: bytes.length };
-        await write(dir, "meta.json", JSON.stringify(meta));
-        return { id, dir, meta };
-      }
-
       const freshImage = async () => {
         const response = await fetch("./world.qi");
         if (!response.ok) throw new Error(`world.qi: ${response.status}`);
@@ -289,7 +242,7 @@
         surface.replaceChildren();
         const page = document.createElement("div");
         page.className = "start";
-        const worlds = await listWorlds();
+        const worlds = await listWorlds(root);
         const size = (n) => `${(n / 1048576).toFixed(1)} MB`;
         const when = (t) => (t ? new Date(t).toLocaleString() : "");
         page.innerHTML = `<h1>Your worlds</h1>
@@ -319,20 +272,20 @@
           item.querySelector(".fresh").onclick = async () => {
             if (!confirm(`Open ${world.meta.name} as it was at its last checkpoint? ` +
                          "Everything done since then is dropped for good.")) return;
-            for (const kind of JOURNALS) await write(world.dir, `${kind}.journal`, "");
+            await dropJournals(world);
             openWorld(world);
           };
           item.querySelector(".download").onclick = async () =>
             download(await readBytes(world.dir, `snapshot-${world.meta.current}.qi`), world.meta.name);
           item.querySelector(".delete").onclick = async () => {
             if (!confirm(`Delete ${world.meta.name}? It cannot be brought back.`)) return;
-            await root.removeEntry(world.id, { recursive: true });
+            await deleteWorld(root, world);
             startPage();
           };
           list.append(item);
         }
         page.querySelector(".new").onclick = async () => {
-          const world = await createWorld(`World ${worlds.length + 1}`, await freshImage());
+          const world = await createWorld(root, `World ${worlds.length + 1}`, await freshImage());
           openWorld(world);
         };
         page.querySelector("input").onchange = async (event) => {
@@ -344,7 +297,7 @@
           } catch (error) {
             return startPage(`${file.name} is not a world this Quokka can open: ${error}`);
           }
-          await createWorld(file.name.replace(/\.qi$/, ""), bytes);
+          await createWorld(root, file.name.replace(/\.qi$/, ""), bytes);
           startPage();
         };
         surface.append(page);
@@ -362,22 +315,9 @@
 
       let vm = null;
       let world = null;        // the stored world open now, or null for one kept nowhere
-      // The journals a world keeps (`journals.lisp`): every listener form
-      // with the host's answers, and store transactions (#209, #219). The
-      // definitions journal is no longer written, and one a world still has
-      // is replayed.
-      const JOURNALS = ["definitions", "data", "listener"];
-      const noJournal = () => Object.fromEntries(JOURNALS.map((kind) => [kind, []]));
-      let journal = noJournal();   // encoded entries since the snapshot, by kind
-      // Write each journal whole, as the entries kept here are now: the
-      // text is taken when the write is queued, not when it runs, so a
-      // write queued after it adds only what came later.
-      const writeJournals = (dir) => {
-        const kept = JOURNALS.map((kind) => [kind, journal[kind].join("")]);
-        return async () => {
-          for (const [kind, text] of kept) await write(dir, `${kind}.journal`, text);
-        };
-      };
+      // The entries the world wrote since its snapshot, and their writes to
+      // its files (worlds.js).
+      let journals = new Journals(null);
       let dirty = false;       // changed since the last snapshot?
       let unsavedSince = 0;    // when it first changed since then
       const changed = () => {
@@ -387,56 +327,18 @@
         }
       };
 
-      // The stored journals' writes, one after another. One that fails (a
-      // full disk) is said, and the next write writes the files whole from
-      // the entries kept here, which are all of them since the snapshot.
-      // Until one does, what the world does is not kept, and the bar says
-      // so beside the world's name (#222): a failure only in the console
-      // was a session's work lost without a word.
-      // Only a whole write that succeeds says the journals are kept again:
-      // an append that succeeds after one that failed adds its entry after
-      // the gap, so until a whole write has run, every write is whole.
-      let journalWrite = Promise.resolve();
-      let appendFailed = false;
-      const queueJournalWrite = (task, whole = false) => {
-        journalWrite = journalWrite.then(task).then(
-          () => {
-            if (whole) {
-              appendFailed = false;
-              keptAgain();
-            }
-          },
-          (error) => {
-            console.error("a journal could not be written; the next write writes it whole", error);
-            journalNotKept(error);
-          });
-      };
-      const queueWholeWrite = (dir) => queueJournalWrite(writeJournals(dir), true);
-      function journalNotKept(error) {
-        appendFailed = true;
-        notKept(error);
-      }
-      let notKeptSince = null;
-      function notKept(error) {
-        notKeptSince ??= new Date();
-        const time = notKeptSince.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        kept.textContent = `Not kept since ${time}: ${storageTrouble(error)}. Download keeps a copy.`;
-        kept.hidden = false;
-      }
-      function keptAgain() {
-        if (notKeptSince === null) return;
-        notKeptSince = null;
-        kept.hidden = true;
-      }
-      // What went wrong, in the person's words, by the errors the file
-      // system's specification names.
-      function storageTrouble(error) {
-        switch (error?.name) {
-          case "QuotaExceededError": return "the browser's storage is full";
-          case "NotFoundError": return "its files were removed, perhaps from another tab";
-          case "NoModificationAllowedError": return "another tab is writing its files";
-          default: return `it could not be written (${error?.message ?? error})`;
+      // While the journals' files do not hold every entry, what the world does
+      // is not kept, and the bar says so beside the world's name, until a
+      // write puts them right (#222): a failure only in the console was a
+      // session's work lost without a word.
+      function showTrouble(trouble) {
+        if (!trouble) {
+          kept.hidden = true;
+          return;
         }
+        const time = trouble.since.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        kept.textContent = `Not kept since ${time}: ${storageTrouble(trouble.error)}. Download keeps a copy.`;
+        kept.hidden = false;
       }
 
       // Take the entries the world wrote and append them to the stored
@@ -446,22 +348,11 @@
         const added = [];
         for (const kind of JOURNALS) {
           const text = vm.take_journal(kind);
-          if (text) {
-            journal[kind].push(text);
-            added.push([kind, text]);
-          }
+          if (text) added.push([kind, text]);
         }
         if (added.length === 0) return;
         changed();
-        if (!world) return;
-        const dir = world.dir;
-        if (appendFailed) {
-          queueWholeWrite(dir);
-        } else {
-          queueJournalWrite(async () => {
-            for (const [kind, text] of added) await append(dir, `${kind}.journal`, text);
-          });
-        }
+        journals.add(added);
       }
 
       // A snapshot is checked by loading it back, in a worker of its own
@@ -549,24 +440,11 @@
         checkpointing = true;
         try {
           keepJournals();
-          const cut = Object.fromEntries(JOURNALS.map((kind) => [kind, journal[kind].length]));
           const bytes = vm.save();
           dirty = false;
-          await verifySnapshot(bytes, { here });
-          const next = world.meta.current === "a" ? "b" : "a";
-          await journalWrite;
-          await write(world.dir, `snapshot-${next}.qi`, bytes);
-          world.meta = { ...world.meta, current: next, size: bytes.length };
-          await write(world.dir, "meta.json", JSON.stringify(world.meta));
-          for (const kind of JOURNALS) journal[kind] = journal[kind].slice(cut[kind]);
-          queueWholeWrite(world.dir);
-          await journalWrite;
+          await journals.checkpoint(bytes, (b) => verifySnapshot(b, { here }));
         } catch (error) {
           console.error("the checkpoint failed; the last one stands", error);
-          // The world's files are gone (deleted from another tab's start
-          // page): what the journals held is lost with them, so the bar
-          // says so now, not when the world next writes an entry.
-          if (error?.name === "NotFoundError") journalNotKept(error);
           // Tried again when the world is next idle a moment, or within the
           // ceiling, never at once: a game's world is idle between frames.
           dirty = true;
@@ -595,23 +473,17 @@
       // Open a stored world: its snapshot, and the journals since it, which
       // the world replays as it starts.
       async function openWorld(stored) {
-        let bytes, machine;
+        let read, machine;
         try {
-          bytes = await readBytes(stored.dir, `snapshot-${stored.meta.current}.qi`);
-          machine = new Quokka(bytes);
+          read = await readWorld(stored);
+          machine = new Quokka(read.bytes);
         } catch (error) {
           return startPage(`${stored.meta.name} cannot be opened by this Quokka: ${error}`);
         }
         world = stored;
-        journal = noJournal();
-        for (const kind of JOURNALS) {
-          // A world kept before the listener journal has no file for it.
-          const text = (await readText(stored.dir, `${kind}.journal`)) ?? "";
-          if (text) journal[kind].push(text);
-          machine.set_journal(kind, text);
-        }
-        world.meta = { ...world.meta, opened: Date.now() };
-        await write(world.dir, "meta.json", JSON.stringify(world.meta));
+        journals = new Journals(world, { initial: read.journals, onTrouble: showTrouble });
+        for (const kind of JOURNALS) machine.set_journal(kind, read.journals[kind]);
+        await noteOpened(world);
         try { localStorage.setItem("quokka.world", world.id); } catch {}
         try { navigator.storage.persist(); } catch {}
         run(machine, world.meta.name);
@@ -760,7 +632,7 @@
       worldsButton.addEventListener("click", async () => {
         if (world && dirty) await checkpoint({ here: true });
         keepJournals();
-        await journalWrite;
+        await journals.written;
         location.search = "?worlds";
       });
 
@@ -793,12 +665,12 @@
         } else if (new URLSearchParams(location.search).has("worlds")) {
           await startPage();
         } else {
-          const worlds = await listWorlds();
+          const worlds = await listWorlds(root);
           let last = null;
           try { last = localStorage.getItem("quokka.world"); } catch {}
           const chosen = worlds.find((w) => w.id === last);
           if (chosen) await openWorld(chosen);
-          else if (worlds.length === 0) await openWorld(await createWorld("World 1", await freshImage()));
+          else if (worlds.length === 0) await openWorld(await createWorld(root, "World 1", await freshImage()));
           else await startPage();
         }
       } catch (error) {

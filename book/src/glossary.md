@@ -275,6 +275,9 @@ name) or a character (a string of one); `string` turns any into a string.
 <a id="desktop"></a>
 **Desktop.** A named arrangement of viewers that you switch between, one per task. The idea is *Rooms*, built for Interlisp-D at Xerox PARC in 1986. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
 
+<a id="devtools-protocol"></a>
+**DevTools protocol.** The messages a browser's developer tools send it to inspect and drive a page: open one, evaluate an expression in it, reload it, crash it. A test can send them too, which is how the page with storage is tested in a real browser. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))
+
 <a id="dialog"></a>
 **Dialog.** A question shown over a [viewer](#viewer) with buttons to answer it. In Quokka a command with `:confirm` shows one instead of running, and its first button runs the command, since nothing may wait for the answer. ([122](part-14-tables/122-commands-that-take-more.md))
 
@@ -1267,6 +1270,9 @@ type refers to it; only whoever holds the object does. See [gensym](#gensym).
 
 <a id="viewer"></a>
 **Viewer.** One tile of the screen in a tiling window system: a listener, an editor, an inspector, a running program. The name is Oberon's. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
+
+<a id="virtual-time"></a>
+**Virtual time.** A mode of a headless browser in which its clock runs as fast as there is work and stops when there is none, so that a test of a page is quick and gives the same answer every run. It does not wait for the file system, so a page that keeps worlds is tested in real time instead. ([114](part-13-presentations/114-a-world-that-keeps-itself.md))
 
 <a id="vm"></a>
 **VM.** Virtual machine: a program that behaves like a computer for the language

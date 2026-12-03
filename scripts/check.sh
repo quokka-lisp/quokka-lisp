@@ -85,6 +85,8 @@ code_checks() {
     wasm-pack build crates/quokka-wasm --target web --out-dir www/pkg
     cargo run --release -p quokka -- build crates/quokka-wasm/www/world.qi
     node scripts/smoke-wasm.mjs
+    say "the page's storage, against a directory kept in memory"
+    node scripts/storage-test.mjs
     say "the page in a headless browser"
     ./scripts/smoke-browser.sh
   else

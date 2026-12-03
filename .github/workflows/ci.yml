@@ -151,6 +151,11 @@ jobs:
         run: |
           cargo run --locked --release -p quokka -- build crates/quokka-wasm/www/world.qi
           node scripts/smoke-wasm.mjs
+      # The page's storage, which no browser run reached until #226: the
+      # module that keeps worlds, against a directory kept in memory, with a
+      # tab that dies and a write that fails at every operation.
+      - name: The page's storage keeps a world whatever fails
+        run: node scripts/storage-test.mjs
       # And the page itself, in the runner's Chrome with no window: it
       # fetches the world, runs a form in slices between which the browser
       # has the thread, and the answer is found in the document.

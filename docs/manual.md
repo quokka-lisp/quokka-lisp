@@ -331,7 +331,13 @@ between forms there) and checking each screen the tutorial describes, and
 then the Rolodex tutorial the same way (phase 6's gate, #270), from
 `tests/tutorials/rolodex.lisp`; and
 `scripts/smoke-browser.sh` opens both pages in a headless Chrome and looks
-for the answer in each. A browser keeps old copies of the page's scripts;
+for the answer in each, and then runs `scripts/smoke-reload.mjs`, which
+opens the environment with storage in real time, types a form, waits for its
+checkpoint, types another, crashes the tab and asks a new one for both
+(#226). The page's
+storage is `crates/quokka-wasm/www/worlds.js`, and `node
+scripts/storage-test.mjs` runs it against a file system kept in memory, with
+a tab that dies, and a write that fails, at every operation. A browser keeps old copies of the page's scripts;
 `python3 -m http.server` sends no caching headers, so reload without the
 cache after changing one.
 
@@ -475,8 +481,9 @@ if either fails the script says so at the end and exits 1. It runs:
    rustdoc;
 7. the browser build, and, with `wasm-pack` and `node` installed, the page:
    its bundle, a world for it, a form answered in a JavaScript engine
-   (`scripts/smoke-wasm.mjs`) and in a headless Chrome
-   (`scripts/smoke-browser.sh`, skipped without one);
+   (`scripts/smoke-wasm.mjs`), the page's storage
+   (`scripts/storage-test.mjs`), and in a headless Chrome
+   (`scripts/smoke-browser.sh`, with storage and a tab that dies, skipped without one);
 8. GC torture;
 9. the WebAssembly tests under `wasmtime`.
 
