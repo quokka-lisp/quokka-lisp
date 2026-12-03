@@ -405,7 +405,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3298 :REPLACED 2331)`, and the numbers
+- Every rebuild reports `(:FORMS 3299 :REPLACED 2332)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its
@@ -712,6 +712,13 @@ their scripts rather than edited: `cl-symbols.lisp`
 (`sbcl --script scripts/generate-cl-symbols.lisp`) and `char-names.lisp`, the
 names of the 256 Latin-1 characters
 (`sbcl --script scripts/generate-char-names.lisp > lisp/library/char-names.lisp`).
+
+**One package for every file.** The prelude, the compiler and every library
+file define their names in `QUOKKA`, so a name defined in two files is one
+symbol, and the later file's definition replaces the earlier for every
+caller. `scripts/check-lisp-names.sh` fails for such a name unless
+`scripts/lisp-names-allowed.txt` lists it with the reason the replacement is
+meant; rename a helper rather than list it.
 
 **`packages.lisp` stays last.** Its final form puts every symbol the Rust
 reader has made into a package, and only symbols that exist by then are

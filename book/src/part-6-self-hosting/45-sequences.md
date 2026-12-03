@@ -239,9 +239,29 @@ in a scope, and all of Quokka's `%` names live in one package, `QUOKKA`. The
 library's definition would have silently replaced the compiler's, and the
 compiler would have broken the next time it ran. A search for clashes before
 the first build caught it, and the library's helper is now `%position-of`.
-Nothing structural prevents this from happening again yet; a check that a
-library `defun` never replaces a system function, apart from the deliberate
-redefinitions of decision 3, would.
+
+Nothing structural prevented it from happening again, and it did, four
+times that we know of: `%stream-column` and `%common-lisp-package` were
+two. `%complete` replaced the channels library's function
+of that name (chapter 116), and the first form that waited on a channel
+failed. The last went unnoticed until a review read the whole library
+(#211): the display defined a
+`%proper-list-p` of its own, which gives up after a thousand conses, for
+the values it sends to the page, and replaced the library's for every
+caller, so `proclaim` refused a declaration of 1,500 names (#255). The
+library's own had a fault of its opposite kind, found in fixing this: it
+walked a list to its end however long, and so for ever on a circular one,
+which the journals' reader makes of `#1=(a . #1#)`. It now runs two
+pointers down the list, one twice as fast as the other, which meet only if
+the list comes round on itself (Floyd's *tortoise and hare*). The
+search we had been doing by hand is now a script,
+`scripts/check-lisp-names.sh`, run by `check.sh` and by CI. It reads every
+file of `lisp/` for definitions, lists each name defined in more than one
+file, and fails for one that is not in `scripts/lisp-names-allowed.txt`. That
+list holds the deliberate redefinitions of decision 3 and a few later ones,
+two dozen in all, each with the reason the later definition replaces the
+earlier, and the check fails as well for an entry whose name is no longer
+defined twice.
 
 ## Comparing strings in one walk
 

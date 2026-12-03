@@ -499,7 +499,7 @@
          value)
         ((keywordp value) (if (%plain-keyword-p value) value (symbol-name value)))
         ((realp value) (float value))
-        ((and (consp value) (< depth 8) (%proper-list-p value))
+        ((and (consp value) (< depth 8) (%short-proper-list-p value))
          (let ((out nil))
            (dolist (item value (nreverse out))
              (push (%wire-value-at item (+ depth 1)) out))))
@@ -507,8 +507,12 @@
              (princ-to-string value)))))
 
 ;;; Does LIST end in nil within a thousand conses? Not `list-length`, which
-;;; signals for a dotted list.
-(defun %proper-list-p (list)
+;;; signals for a dotted list. For what the page sends and is sent, which
+;;; must never run for ever; `specials.lisp`'s `%proper-list-p` takes a list
+;;; of any length. This one had that name too, and since both are in
+;;; `QUOKKA` it replaced the other for every caller, so `proclaim` refused
+;;; a specifier of more than a thousand names (#255).
+(defun %short-proper-list-p (list)
   (do ((rest list (cdr rest))
        (n 0 (+ n 1)))
       ((or (atom rest) (> n 1000)) (null rest))))

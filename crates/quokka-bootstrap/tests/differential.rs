@@ -426,7 +426,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Value("(:FORMS 3298 :REPLACED 2331)".into())],
+        [Outcome::Value("(:FORMS 3299 :REPLACED 2332)".into())],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -1169,6 +1169,23 @@ fn a_condition_notification_is_never_lost() {
              (list got left)))",
     );
     assert_eq!(out, "=> T\n=> (300 0)\n");
+}
+
+/// The library's `%proper-list-p` takes a list of any length and answers
+/// nil for a circular one (#255): the journals and stores ask it of what
+/// they read back, and the bounded test that used to answer them in its
+/// place belongs to the display.
+#[test]
+fn a_proper_list_is_any_length_and_never_circular() {
+    let out = run_compiled(
+        "(let ((long (make-list 5000)) (odd (list 1 2 3)) (even (list 1 2 3 4))) \
+           (setf (cdr (last odd)) odd) \
+           (setf (cdr (last even)) (cdr even)) \
+           (list (quokka::%proper-list-p long) (quokka::%proper-list-p odd) \
+                 (quokka::%proper-list-p even) (quokka::%proper-list-p '(1 2 . 3)) \
+                 (quokka::%proper-list-p nil)))",
+    );
+    assert_eq!(out, "=> (T NIL NIL NIL T)\n");
 }
 
 /// A cache keeps nothing worked out before a concurrent `defmethod` (#254).

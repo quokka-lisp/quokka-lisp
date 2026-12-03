@@ -54,6 +54,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: ./scripts/check-test-placement.sh
       - run: ./scripts/check-compiler.sh
+      - run: ./scripts/check-lisp-names.sh
       - run: ./scripts/check-differential.sh
 
   # Cargo.toml says which Rust is the oldest that builds Quokka. A claim

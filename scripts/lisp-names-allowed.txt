@@ -1,0 +1,37 @@
+# Names defined in more than one file of lisp/ on purpose, read by
+# scripts/check-lisp-names.sh (#255). One a line: the namespace, the name
+# as the script prints it, and why the later definition replaces the
+# earlier one. A name not listed here and defined twice fails the check.
+
+# Tier 0 functions the library replaces with the full Common Lisp ones
+# (book chapter 45, decision 3): the prelude's are enough for the compiler, and the library's
+# take what the standard says they take.
+function char= strings.lisp: any number of arguments
+function copy-seq arrays.lisp: a copy of the same kind, bit vectors included
+function elt sequences.lisp: an index outside is a type-error; a vector ends at its fill pointer
+function endp lists.lisp: a non-list is a type-error
+function macroexpand operators.lisp: an environment, and two values
+function macroexpand-1 operators.lisp: an environment, and two values
+function make-array arrays.lisp: dimensions, element types, fill pointers
+function make-hash-table hash-tables.lisp: every test and option
+function make-string strings.lisp: :element-type
+function member lists.lisp: :test, :test-not and :key
+function nth lists.lisp: a negative index no longer runs for ever
+function reverse sequences.lisp: a string stays a string
+function svref arrays.lisp: reads a simple vector only
+function setf setf.lisp: every place, with its environment
+function defstruct structures.lisp: every option, and a class
+function %destructuring-too-long lists.lisp: a program-error, as SBCL signals
+function %destructuring-too-short lists.lisp: a program-error, as SBCL signals
+function %symbol-concat packages.lisp: interns in *package*, once packages exist
+
+# Replaced by a file that loads later and knows more.
+function %element-kind type-algebra.lisp: upgrades a deftype or member type
+function upgraded-array-element-type type-algebra.lisp: the full type algebra
+function %note-structure-defined printer.lisp: adds the print-object method
+function %kind-of-type types.lisp: wraps sequences.lisp's with %expand-type
+function %length-of-type types.lisp: wraps sequences.lisp's with %expand-type
+function %of-type types.lisp: wraps sequences.lisp's with %expand-type
+
+# Proclaimed special early, given its value when packages exist.
+variable *package* reader.lisp proclaims it before anything binds it; packages.lisp sets it

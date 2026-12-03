@@ -40,7 +40,7 @@ winding down), #265 (a background debugger says one line before it waits),
   told inside it.
 
 Two numbers that are asserted in tests and change with the library: a warm
-rebuild reports `(:FORMS 3298 :REPLACED 2331)` (`differential.rs`), and the
+rebuild reports `(:FORMS 3299 :REPLACED 2332)` (`differential.rs`), and the
 image format is 14.
 
 **Where the history is.** This file holds what is standing. How each step
@@ -82,9 +82,13 @@ Each of these was learned by breaking it. They are worded as they hold now;
   file, rebuild the `quokka` binary before `quokka build`, or the world is
   made from the old text.
 - **Every `%` name shares package `QUOKKA` with the compiler: before adding a
-  `%` helper, search `lisp/` for it.** Four accidents so far (`%position`,
-  `%stream-column`, `%common-lisp-package`, `%proper-list-p`; #255 asks for a
-  script). `%complete` is `channels.lisp`'s.
+  `%` helper, search `lisp/` for it.** Five accidents (`%position`,
+  `%stream-column`, `%common-lisp-package`, `%complete`, `%proper-list-p`).
+  `scripts/check-lisp-names.sh` (in `check.sh` and CI) fails for a name
+  defined in two files unless `scripts/lisp-names-allowed.txt` lists it with
+  its reason, and for a listed name no longer defined twice (#255). It does
+  not see two definitions in one file, a definition later on a line, or one
+  a macro writes (`define-command`, a structure's accessors).
 - **A library file cannot use a `setf` place or a macro that a later file
   defines**: call the setter, or the function under the macro (`do-symbols`
   is in `packages.lisp`, the last file; call `%accessible-symbols`).

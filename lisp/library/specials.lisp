@@ -69,10 +69,23 @@
       (%proclaim-all (cdr specifier)))
   nil)
 
+;;; Does OBJECT end in nil? Of any length, and nil for a circular list, which
+;;; would otherwise be walked for ever: the journals and stores ask this of
+;;; what they read back, and the reader makes a circular list of
+;;; `#1=(a . #1#)` (#255). Floyd's cycle finding, the *tortoise and hare*:
+;;; FAST moves two conses for each one SLOW moves, and meets it only if the
+;;; list comes round on itself.
 (defun %proper-list-p (object)
-  (cond ((null object) t)
-        ((consp object) (%proper-list-p (cdr object)))
-        (t nil)))
+  (%proper-list-from object object))
+
+(defun %proper-list-from (fast slow)
+  (cond ((null fast) t)
+        ((atom fast) nil)
+        ((null (cdr fast)) t)
+        ((atom (cdr fast)) nil)
+        (t (let ((fast (cdr (cdr fast)))
+                 (slow (cdr slow)))
+             (if (eq fast slow) nil (%proper-list-from fast slow))))))
 
 (defun %proclaim-all (names)
   (if (consp names)

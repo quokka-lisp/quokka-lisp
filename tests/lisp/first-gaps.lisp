@@ -60,3 +60,9 @@
 (progn (proclaim '(special *first-gaps-ee*)) t)
 (let ((*first-gaps-ee* 8)) (symbol-value '*first-gaps-ee*))
 (locally (declare (optimize (speed 3))) 9)
+;; A declaration specifier of any length (#255): a bounded test from the
+;; display once replaced the library's and refused one of 1,500 names.
+(let ((names nil))
+  (dotimes (i 1500) (push (gensym) names))
+  (proclaim (cons 'special names))
+  (length names))

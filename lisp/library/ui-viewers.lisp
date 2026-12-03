@@ -397,7 +397,7 @@
     (let ((place (lambda (n) (and (integerp n) (>= n 0))))
           (size (lambda (n) (and (realp n) (>= n 0))))
           (target (record :target))
-          (modifiers (remove-if-not #'keywordp (of-type :modifiers #'%proper-list-p))))
+          (modifiers (remove-if-not #'keywordp (of-type :modifiers #'%short-proper-list-p))))
       (case class
         ((key-press key-down key-up)
          (make-instance class :target target :modifiers modifiers

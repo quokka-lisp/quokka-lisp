@@ -224,6 +224,15 @@ where they read it after and stamped an old answer with the new epoch;
 it only before setting the superclasses
 ([#254](https://github.com/quokka-lisp/quokka-lisp/issues/254)).
 
+`proclaim` takes a declaration of any length again: the display's own
+`%proper-list-p`, which gives up after a thousand conses, had replaced the
+library's of the same name for every caller. It is
+`%short-proper-list-p` now; the library's answers nil for a circular list,
+which it walked for ever. `scripts/check-lisp-names.sh`, run by the
+check and by CI, fails for a name defined in two Lisp files unless
+`scripts/lisp-names-allowed.txt` says why
+([#255](https://github.com/quokka-lisp/quokka-lisp/issues/255)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*

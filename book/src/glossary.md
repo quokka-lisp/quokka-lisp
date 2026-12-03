@@ -1184,6 +1184,9 @@ uses the low three bits, which are free because heap objects are aligned to
 <a id="token"></a>
 **Token.** A run of characters the reader collects up to whitespace or a terminating [reader macro](#reader-macro) character, then turns into a number or a symbol. `\` and `|...|` escape characters inside one. ([38](part-6-self-hosting/38-reading-in-lisp.md))
 
+<a id="tortoise-and-hare"></a>
+**Tortoise and hare.** Floyd's way of finding a cycle in a chain of links with no memory beyond two pointers: one moves a link at a time and the other two, and they meet only if the chain comes round on itself. Quokka's `%proper-list-p` uses it, so a circular list is answered nil and not walked for ever. ([45](part-6-self-hosting/45-sequences.md))
+
 <a id="torture-mode"></a>
 **Torture mode.** A build setting that makes rare conditions happen constantly —
 here, collecting garbage at every opportunity and checking the heap afterwards —

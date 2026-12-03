@@ -53,6 +53,9 @@ code_checks() {
   say "compiler and library file lists"
   ./scripts/check-compiler.sh
 
+  say "names defined in more than one Lisp file"
+  ./scripts/check-lisp-names.sh
+
   say "SBCL oracle"
   ./scripts/oracle.sh
 
