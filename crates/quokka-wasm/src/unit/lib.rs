@@ -895,6 +895,71 @@ fn a_form_that_reads_waits_for_a_line() {
     assert!(after.contains("(\\\"hello there\\\" :AFTER)"), "{after}");
 }
 
+/// Q as the page reopens it: its snapshot, with the journals written since
+/// replayed, and the environment started again.
+fn reload_snapshot(q: &mut Quokka) -> (Quokka, String) {
+    let image = q.save();
+    let mut again = Quokka::new(&image).expect("the snapshot loads");
+    for kind in ["definitions", "data", "listener"] {
+        again.set_journal(kind, &q.take_journal(kind));
+    }
+    again.start("%RUN-ENVIRONMENT").expect("starts");
+    let shown = settle(&mut again);
+    (again, shown)
+}
+
+/// A world saved while a listener form waits for a line opens with the
+/// form still waiting at its line, and the line typed there is what it
+/// reads (#224). The page checkpoints a world that has been idle a moment,
+/// which a world waiting for a line is; the form's thread is in the
+/// snapshot, and the environment, starting again, ended it and opened a
+/// new prompt under a line no key reached.
+#[test]
+fn a_form_reading_a_line_survives_a_reload() {
+    let (mut q, first) = listener();
+    let shown = type_in(&mut q, focused(&first), "(defvar *n* 0)", "Enter");
+    let asking = type_in(
+        &mut q,
+        focused(&shown),
+        "(list (read-line) (incf *n*))",
+        "Enter",
+    );
+    assert!(q.busy());
+    let line_editor = focused(&asking);
+    let (mut again, back) = reload_snapshot(&mut q);
+    assert_eq!(
+        focused(&back),
+        line_editor,
+        "the line being read has the focus: {back}"
+    );
+    let after = type_in(&mut again, line_editor, "hello", "Enter");
+    assert!(after.contains("(\\\"hello\\\" 1)"), "{after}");
+    let next = type_in(&mut again, focused(&after), "*n*", "Enter");
+    assert!(next.contains("NIL \"1\")"), "{next}");
+}
+
+/// So does a form waiting in the debugger, which reads through the
+/// listener too (#224).
+#[test]
+fn a_form_in_the_debugger_survives_a_reload() {
+    let (mut q, first) = listener();
+    let debugging = type_in(&mut q, focused(&first), "(car 5)", "Enter");
+    assert!(debugging.contains("\"0] \""), "{debugging}");
+    let (mut again, back) = reload_snapshot(&mut q);
+    assert_eq!(
+        focused(&back),
+        focused(&debugging),
+        "the debugger's line has the focus: {back}"
+    );
+    let returned = type_in(&mut again, focused(&back), "0", "Enter");
+    assert!(
+        returned.contains("\"CL-USER> \""),
+        "a new prompt: {returned}"
+    );
+    let next = type_in(&mut again, focused(&returned), "(+ 40 2)", "Enter");
+    assert!(next.contains("NIL \"42\")"), "{next}");
+}
+
 /// An error opens the debugger in the listener; a restart chosen by number
 /// at its prompt returns to the listener.
 #[test]

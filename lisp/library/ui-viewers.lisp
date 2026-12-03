@@ -766,8 +766,8 @@
 ;;; Send the surface to the page whole, as if it had shown nothing, each
 ;;; viewer told first that it was restarted when RESTART is true. The page's
 ;;; `(:resend)` asks for this without RESTART (#240): the page lost only what
-;;; it was sent, and the listener's `viewer-restarted` ends the form it is
-;;; running.
+;;; it was sent, and the listener's `viewer-restarted` puts back its state
+;;; as if no form were running when none is alive.
 (defun %send-surface (restart)
   (unless (member %focused-viewer (visible-viewers))
     (setq %focused-viewer (car (%tile-viewers))))

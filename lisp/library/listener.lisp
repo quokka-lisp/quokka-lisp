@@ -252,28 +252,46 @@
   (unless (%blank-p (editor-text (listener-entry-editor entry)))
     (%run-entry listener entry (lambda () (%new-entry listener)))))
 
-;;; After the command loop was abandoned and started again: nothing runs,
-;;; nothing reads, and the entry at the bottom waits for a form.
+;;; After the environment started again: after Stop, which abandoned the
+;;; command loop, or on a world opened from a snapshot. A form's thread that
+;;; is alive is left to go on (#224). On a world opened from a snapshot it
+;;; is the form the snapshot caught waiting, for a line or in the debugger,
+;;; which the page checkpoints since the world is idle; it waits at its line
+;;; as it did, and the line typed there is what it reads. After Stop it was
+;;; told to end, and its end opens the new entry, as any form's does. This
+;;; method ended it, which on a reopened world left its line on the screen
+;;; with no keys and a new prompt under it, and the thread waiting for ever.
+;;; With no form running, nothing reads, and the entry at the bottom waits
+;;; for a form.
 (defmethod viewer-restarted ((listener listener))
   (let ((stream (%listener-stream listener))
         (thread (%listener-thread listener)))
-    ;; Stop ends every thread already; one that is somehow alive is told to.
-    (when (and thread (thread-alive-p thread))
-      (terminate-thread thread))
-    (setf (%listener-busy listener) nil
-          (%listener-thread listener) nil)
-    (%clear-pending stream)
-    (let ((reading (%listener-reading-editor stream)))
-      (when reading
-        (setf (record-property reading :readonly) t)
-        (setf (record-property reading :keys) nil)))
-    (setf (%listener-reading-editor stream) nil
-          (%listener-current-output stream) nil)
-    (%clear-line-buffer stream)
-    (let ((input (%input-entry listener)))
-      (if (and input (listener-entry-ran input))
-          (%new-entry listener)
-          (when input (focus-record (listener-entry-editor input)))))))
+    (cond ((and thread (thread-alive-p thread))
+           ;; A line read with no thread to give it to was read by the
+           ;; command loop itself, which is gone.
+           (unless (%reading-out stream)
+             (%forget-reading-line stream)))
+          (t
+           (setf (%listener-busy listener) nil
+                 (%listener-thread listener) nil)
+           (%clear-pending stream)
+           (%forget-reading-line stream)
+           (setf (%listener-current-output stream) nil)
+           (%clear-line-buffer stream)
+           (let ((input (%input-entry listener)))
+             (if (and input (listener-entry-ran input))
+                 (%new-entry listener)
+                 (when input (focus-record (listener-entry-editor input)))))))))
+
+;;; A line no one will read: it stays on the screen as a record of what was
+;;; typed, and takes no more keys.
+(defun %forget-reading-line (stream)
+  (let ((reading (%listener-reading-editor stream)))
+    (when reading
+      (setf (record-property reading :readonly) t)
+      (setf (record-property reading :keys) nil)))
+  (setf (%listener-reading-editor stream) nil
+        (%reading-out stream) nil))
 
 (defun %blank-p (text)
   (every (lambda (c) (member c '(#\Space #\Tab #\Newline #\Return))) text))
@@ -414,6 +432,11 @@
     (setf (%listener-busy listener) nil
           (%listener-thread listener) nil
           (%listener-current-output stream) nil)
+    ;; A form that ended while it read a line, as one Stop ended does. A
+    ;; line with no thread to hand it to is the command loop's own, read
+    ;; nested, and it still waits for it.
+    (when (%reading-out stream)
+      (%forget-reading-line stream))
     (%clear-line-buffer stream)
     ;; An output block nothing was written to says nothing.
     (when (and output (null (record-children output)))

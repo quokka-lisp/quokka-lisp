@@ -51,6 +51,27 @@ entry. That is the safe side: the snapshot holds what the form had done by
 then, and running the whole form again on top of it would do the first
 part twice.
 
+The rest of the form is in the snapshot too, since its thread is a record
+in the heap like everything else. A form is caught that way most often
+while it waits: for a line it reads, or in the debugger, which reads its
+answers through the listener. The world is then idle, so the page
+checkpoints it. When we first built this, the reopened world showed the
+line on the screen but took no keys at it, opened a new prompt under it,
+and left the thread waiting for ever (#224). The cause was the listener's
+`viewer-restarted`, the method the environment calls on every viewer when
+it starts again, after a Stop as well as on a reopened world: it ended any
+form still running, as a Stop must. Now it leaves a form's thread that is
+alive to go on. On a reopened world the form waits at its line as it did,
+and the line typed there is what it reads. After a Stop the thread was told
+to end already, and its own end opens the new prompt, as any form's does.
+
+One gap remains, which we leave for now. If the tab dies after the person
+typed the line and before the next checkpoint, about a second and a half
+later, the world opens from the snapshot that still holds the waiting form.
+Replay skips that form's entry, since the snapshot has its number, so the
+form asks for the line again, and the forms typed after it are replayed
+before it ends (#311).
+
 Nothing is written to either journal while they are replayed. The entry
 being replayed is in the journal already, and whatever it does again is its
 own effect, which the next replay makes again too. And a transaction made

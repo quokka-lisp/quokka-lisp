@@ -193,7 +193,12 @@ believed a form was still running and ignored every Enter. Now the command
 loop, when it starts again, asks each viewer to put right what a cleanup
 would have (`viewer-restarted`), and the listener's method clears its state
 and opens a new prompt; the tests stop a form, run one out of heap, and
-leave the debugger for the command loop, and then type another form.
+leave the debugger for the command loop, and then type another form. The
+method first also ended a form's thread that was still alive. Since the
+environment starts again on a world opened from a snapshot as well, that
+ended the form the snapshot had caught waiting for a line, so it now leaves
+a live thread to go on: after a Stop the thread has been told to end, and
+its end opens the new prompt (chapter 114, #224).
 
 The form's thread itself still runs its cleanup as it dies, and the review
 after phase 5 found that its last lines then landed in the wrong place

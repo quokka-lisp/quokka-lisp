@@ -392,6 +392,13 @@ name since when its work is not kept and why, until the journals are
 written whole again; it was said only in the console
 ([#222](https://github.com/quokka-lisp/quokka-lisp/issues/222)).
 
+A world saved while a listener form reads a line, or waits in the
+debugger, opens with the form still waiting at its line, and the line
+typed there is what it reads; the form was ended as the environment
+started again, which left its line without keys, a new prompt under it and
+its thread waiting for ever
+([#224](https://github.com/quokka-lisp/quokka-lisp/issues/224)).
+
 ## Phase 5: a tutorial that runs as written
 
 Phase 5, *presentations and commands*
