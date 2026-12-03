@@ -158,8 +158,8 @@ the compiler's own source has no `symbol-macrolet` with declarations.
 
 ## What did it cost?
 
-This step took eleven lines of Rust, for the three primitives, which brings
-the core to 15,248 lines of 15,500. The rest is about 200 lines of Lisp, 30
+This step took eleven lines of Rust, for the three primitives, which brought
+the core to 15,248 lines of what was then a 15,500-line guide. The rest is about 200 lines of Lisp, 30
 of them in the compiler, and `tests/lisp/small-functions.lisp` checks all of
 it against SBCL.
 

@@ -75,24 +75,33 @@ printer in Lisp, `setf` expanders and `format` all land here.
 
 ## The constraint: 1,915 lines
 
-Rule 7 caps the Rust at 15,000 lines across every crate, and phase 1 left
-**1,915** of them, for phases 2, 3, 4, 5 and 6 together.
+When phase 2 began, rule 7 capped the Rust at 15,000 lines across every
+crate, and phase 1 had left **1,915** of them, for phases 2, 3, 4, 5 and 6
+together.
 
-That is not a crisis, but it decides how tier 1 is built. Rule 1 already says
-anything a user could want to change belongs in Lisp, above the primitive
-table. With this little Rust left, the default for every tier-1 feature is
-Lisp, with no Rust at all: the reader, the printer, packages, `format`, the
-sequence functions. Where Rust is unavoidable, as it is for a new kind of
-binding record or the representation of a bignum or a float, the step says so,
-and says how much.
+That was not a crisis, but it decided how tier 1 is built. Rule 1 already
+says anything a user could want to change belongs in Lisp, above the
+primitive table. With this little Rust left, the default for every tier-1
+feature became Lisp, with no Rust at all: the reader, the printer, packages,
+`format`, the sequence functions. Where Rust is unavoidable, as it is for a
+new kind of binding record or the representation of a bignum or a float, the
+step says so, and says how much.
 
-*Later: the 1,915 ran out, and we decided in November 2026 that the number is a
-guide rather than a ceiling. A step that genuinely needs more Rust raises the
-limit in `scripts/check-budget.sh` deliberately, in the same commit, with the
-reason written down. Arrays (chapter 55) raised it to 15,500 and structures
-(chapter 61) to 15,537, which is where it stands and where the core now sits
-exactly. The default stayed Lisp throughout, and most steps of this phase cost
-no Rust at all.*
+The 1,915 lines ran out during this phase. When arrays (chapter 55) needed
+more, we restated the fifteen thousand as a guide rather than a ceiling, to
+be raised in `scripts/check-budget.sh` with the reason written beside it.
+Arrays took it to 15,500, structures (chapter 61) to 15,537 and macro
+environments (chapter 64) to 15,713, and after that nearly every step raised
+it again, twenty-one times in all, until the number recorded how much Rust
+there was instead of limiting it. On 25 Nov 2026 we dropped it (#89): a count
+cannot tell code that earns its place from code that does not, and arguing
+over one took attention away from building the system well. What keeps the
+Rust small now is the rest of rule 7: Rust only below the primitive table,
+each crate one thing, and clear code over clever code.
+`scripts/check-test-placement.sh` prints each crate's size, as information
+only. Chapter 4 tells the same story where the budget first appears. The
+default stayed Lisp throughout, and most steps of this phase cost no Rust at
+all.
 
 ## A third body of Lisp
 

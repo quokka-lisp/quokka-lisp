@@ -128,12 +128,31 @@ than using the crate.
 
 The other is that the lifetime is viral. `'gc` lands in the signature of nearly
 every function that touches a value, along with `PhantomData`, invariance
-tricks, and higher-kinded-type emulation for the root type. For a system with a
-15,000-line budget whose stated purpose includes being readable by someone
-learning how this works, that is a permanent tax on every page. And what it
-buys is the prevention of a bug class that is, here, a wrong answer rather than
-a memory-safety hole. In a C runtime the calculation would come out
-differently.
+tricks, and higher-kinded-type emulation for the root type. For a system whose
+stated purpose includes being readable by one person learning how this works,
+that is a permanent tax on every page. And what it buys is the prevention of a
+bug class that is, here, a wrong answer rather than a memory-safety hole. In a
+C runtime the calculation would come out differently.
+
+When we wrote this, the tax had a second price. Rule 7 then gave the Rust a
+budget of 15,000 lines across every crate, and every line of lifetime
+plumbing came out of it. That number was made up in the first design sketch.
+We raised it a little at a time as steps needed it, each time with a
+paragraph of explanation, restated it as a guide rather than a ceiling, and
+raised it again, twenty-one times in all, until it recorded how much Rust
+there was instead of limiting it. On 25 Nov 2026 we dropped it (#89).
+Keeping the codebase small and its concerns separate is still the aim, but a
+count cannot tell code that earns its place from code that does not, and
+arguing over one took attention away from building the system well. The
+script that enforced it, `scripts/check-budget.sh`, became
+`scripts/check-test-placement.sh`, which still fails the build for a test
+outside the test directories and prints each crate's size only as
+information.
+
+What keeps the Rust small now is the rest of rule 7: Rust only below the
+primitive table (rule 1), each crate one thing (the machine, the cold build,
+a host), and clear code over clever code. The argument in this section
+stands on readability alone, and it never needed the count.
 
 ## What settled it
 

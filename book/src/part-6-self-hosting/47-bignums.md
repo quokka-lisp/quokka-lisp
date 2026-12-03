@@ -231,8 +231,8 @@ The Lisp is about 400 lines in `lisp/library/integers.lisp`. The Rust was
 (about 125), the fallback (33), the symbol cache (about 50, including its
 use in `lambda_list.rs`), hashing (7), and the new file's entry in
 `boot::LIBRARY`. That is far more than the 40 lines we first thought of when
-discussing the fallback alone, and it leaves 794 lines of the 15,000 for the
-rest of phases 2 to 6, floats included. The
+discussing the fallback alone, and it left 794 lines of what was then a
+15,000-line budget for the rest of phases 2 to 6, floats included. The
 cold-built image grew from 639 KB to 688 KB. The fixpoint, our check that the
 compiler compiles itself into exactly the same code generation after
 generation (chapter 42), was not touched: the compiler only ever adds small

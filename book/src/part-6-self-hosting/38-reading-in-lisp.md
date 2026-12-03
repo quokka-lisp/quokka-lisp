@@ -236,7 +236,7 @@ from strings.
 
 ## What it cost
 
-**Rust: 74 lines**, six primitives. Five are for characters: `char-code`,
+The step took 74 lines of Rust, for six primitives. Five are for characters: `char-code`,
 `code-char`, `char-upcase`, `char-downcase` and `alpha-char-p`. The reader
 cannot classify a character or upcase a token without them. Which characters
 have case, and which are letters, are questions Unicode answers with tables,

@@ -234,11 +234,12 @@ before anything could tell it which package to be in.
 
 ## What it cost
 
-**Rust: 75 lines.** Six of them make a compiled function callable, about
+The step took 75 lines of Rust. Six of them make a compiled function callable, about
 fifty-five are `vm::eval_source` and its `Outcome` type, which is the one loop
 every host shares, and the rest switches the REPL over. That is more than the
 issue estimated, because the shared loop went in the VM crate rather than being
-copied into each host. 1,365 lines are left.
+copied into each host. It left 1,365 lines of what was then a 15,000-line
+budget for the Rust, a budget we later dropped (chapter 4).
 
 **Lisp:** `eval.lisp`, about 80 lines. **The image:** 348 KB.
 

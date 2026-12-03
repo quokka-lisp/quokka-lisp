@@ -177,15 +177,17 @@ decide which value lives in which register, which is register allocation, a
 genuinely difficult problem with a literature of its own.
 
 `docs/design.md` chose **stack**, and the reason is in the sentence after the
-choice: *"keeps the VM small and portable, including to WASM"*. Rule 7's
-15,000 lines are not a suggestion, and register allocation is a large thing to
-spend them on when the comparison is against a tree-walker that is a hundred
-times slower than either.
+choice: *"keeps the VM small and portable, including to WASM"*. Rule 7 asks
+for a system small enough for one person to read, and register allocation is
+a large thing to add to it when the comparison is against a tree-walker that
+is a hundred times slower than either kind of machine. When we chose, rule 7
+also held the Rust to 15,000 lines, and we argued from that number too. It
+was dropped later (chapter 4 tells why), and the argument stands without it.
 
 It is worth knowing that this is not the universal answer. Lua famously moved
 from a stack machine to a register machine in version 5.0 and got substantially
 faster, and the paper explaining why is a good read. The answer depends on how
-much you are willing to spend on the compiler, and Quokka's budget is small on
+much you are willing to spend on the compiler, and Quokka keeps that small on
 purpose.
 
 ### How wide is one instruction?
@@ -560,17 +562,16 @@ Each becomes a `decision` issue when it is reached, and closes when the
 reasoning is written into `docs/design.md` and into the chapter that describes
 it, which is the rule that makes this book possible to write at all.
 
-*Later: two figures in this chapter have moved, and one prediction was
-overtaken. The instruction set is at forty opcodes, since phase 2 added
-dynamic binding. Rule 7's budget is 15,500 lines now and has been restated as
-a guide rather than a ceiling, which does not change the argument against
-register allocation, only how it would be paid for. And the sentence about the
-interpreter "staying in the binary" became literally false and stayed true in
-spirit: the crate split put the interpreter in `quokka-bootstrap`, where
-`quokka-vm` cannot reach it, so "one evaluator at a time" is now a build error
-rather than a rule in prose.
+Two figures in this plan moved after it was written, and one prediction was
+overtaken. The instruction set has forty opcodes, since phase 2 added dynamic
+binding. Rule 7's 15,000 lines of Rust were raised as later steps needed
+them, restated as a guide rather than a ceiling, and on 25 Nov 2026 dropped
+altogether (chapter 4 tells why). And the sentence about the interpreter "staying in the binary"
+became literally false and stayed true in spirit: the crate split put the
+interpreter in `quokka-bootstrap`, where `quokka-vm` cannot reach it, so "one
+evaluator at a time" is now a build error rather than a rule in prose.
 [Standing on its own](../part-6-self-hosting/34-standing-on-its-own.md) is
-that work.*
+that work.
 
 ---
 

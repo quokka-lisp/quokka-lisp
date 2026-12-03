@@ -171,8 +171,10 @@ a `type-error` for a list that is not a proper one.
 ## What did it cost?
 
 The Rust grew by 176 lines, against an estimate of 80 to 120 made before we
-chose the faithful convention, so we raised the budget's limit to 15,713 in
-the same commit. Most of it is in `lambda_list.rs`: the macro rewrite,
+chose the faithful convention, so we raised the limit of what was then a
+line budget for the Rust to 15,713 in the same commit. Raises followed with
+nearly every step after this one, until the budget was dropped altogether
+(chapter 4). Most of it is in `lambda_list.rs`: the macro rewrite,
 `&whole`, `&environment`, `&key` and `&aux` in generated code, and the fresh
 names. `values-list`'s checks are 17 lines of `vm.rs`. The image format went
 to 6, because a world saved before this step would call the new expanders the

@@ -299,8 +299,8 @@ the condition that an error becomes. We had estimated about 185, counting the
 box, the faster primitives, the traps and the two conversions; the
 transcendental functions alone, fourteen of them each needing a table row,
 were not in that estimate, and `rustfmt` spreads the rest wider than we
-counted. The core is now 14,721 lines of the 15,000 guide, which leaves 279
-for phases 2 to 6. The Lisp is `floats.lisp` and the float directives at the
+counted. That brought the core to 14,721 lines of what was then a
+15,000-line guide, which left 279 for phases 2 to 6. The Lisp is `floats.lisp` and the float directives at the
 end of `format.lisp`, about 300 lines between them, plus changes of a few
 lines each to `truncate`, `floor`, `abs`, `zerop`, `expt`, `eql`, `equalp`,
 `coerce`, the reader and the printer. The cold-built image grew from 688 KB to

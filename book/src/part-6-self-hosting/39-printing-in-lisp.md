@@ -202,7 +202,7 @@ space character now prints as `#\ `, as SBCL prints it, rather than
 
 ## What it cost
 
-**Rust: 59 lines.**
+The step took 59 lines of Rust, for three things:
 
 - The console request: a primitive, a `Request` variant, the host's arm, and
   sharing `%read-source`'s interception in the VM.

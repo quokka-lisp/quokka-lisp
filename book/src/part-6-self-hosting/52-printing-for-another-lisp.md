@@ -230,7 +230,7 @@ This step took 81 lines of Rust, against our estimate of 60, and about half
 of them are the comments that say why: the stamp, the address hash and the rehash in
 `hash.rs`, six lines in the collector, and the image format's version
 number, now 4, since a hash table has a slot more than an older reader
-expects. The core is now 14,892 lines of the 15,000 guide. The rest is Lisp in `printer.lisp` and `reader.lisp`.
+expects. That brought the core to 14,892 lines of what was then a 15,000-line guide. The rest is Lisp in `printer.lisp` and `reader.lisp`.
 The tier-0 file `tests/lisp/hash-tables.lisp` gained cases that store lists
 and vectors as keys, make enough garbage to collect several times, and find
 them again, in both evaluators. The new tier-1 file

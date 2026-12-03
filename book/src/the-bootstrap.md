@@ -34,9 +34,11 @@ anything a user might want to change belongs in Lisp. A compiler is *exactly*
 the thing people want to change: a new optimisation, a different code
 generator, support for a new special operator.
 
-It breaks the budget. The Rust core is meant to stay small enough that one
+It makes the Rust large. The Rust core is meant to stay small enough that one
 person can read all of it, and a serious compiler is several thousand lines on
-its own.
+its own. When we decided this, the core also had a budget of fifteen thousand
+lines, and a compiler would have taken a large share of it; chapter 4 tells
+why that number was later dropped.
 
 You would write it twice. If the goal is ever a compiler in Lisp, and for a
 Lisp machine it must be, then a Rust compiler is scaffolding you throw away.
@@ -152,16 +154,20 @@ enough to rebuild the whole world from source. Self-hosting systems that delete
 their bootstrap can only be built by a previous copy of themselves, which is a
 genuinely unpleasant position to be in.
 
-*Later: this section said the Rust would stop growing, not slow, and that was
-too strong. It did stop growing for new language features, exactly as promised:
+When we first wrote this section it said the Rust would stop growing, not
+slow, and that was too strong. It did stop growing for new language features, exactly as promised:
 `setf` expanders, the last special operators, sequences, `format`, the package
 system, bit fields and the small functions together cost under a hundred lines
 of Rust, and several cost none. What kept needing Rust was new ways of
 **representing** things, which live below the primitive table by rule 1:
 bignums, double floats, arrays and bit vectors, hash keys without contents,
 and structures as objects of their own account for some fifteen hundred lines
-between them. The budget went from fifteen thousand lines to 15,713, raised
-three times on purpose, and became a guide rather than a ceiling.*
+between them. The budget of fifteen thousand lines was raised to make room,
+first for arrays, structures and macro environments, then with nearly every
+step, and became a guide rather than a ceiling. On 25 Nov 2026
+we dropped it altogether (chapter 4 tells why). What keeps the Rust small now
+is the rule this chapter started from: Rust only below the primitive table,
+and Lisp for everything a person might want to change.
 
 ## This is not exotic
 

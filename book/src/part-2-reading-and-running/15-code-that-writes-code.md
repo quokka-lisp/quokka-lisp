@@ -306,9 +306,11 @@ reasons, in descending order of how much they matter here:
    the macro's doing. Hygiene has to provide an escape hatch for this;
    unhygienic macros are the escape hatch.
 3. The machinery is large. Renaming correctly means tracking which identifiers
-   came from where through arbitrarily nested expansions. Against a 15k-line
-   budget (rule 7) that is a lot of lines for a problem one call to `gensym`
-   closes.
+   came from where through arbitrarily nested expansions. That is a lot of
+   machinery for a problem one call to `gensym` closes, in a system meant to
+   be small enough for one person to read (rule 7). When we decided this,
+   rule 7 was also a 15,000-line budget for the Rust; chapter 4 tells why it
+   was dropped.
 
 So the language lets you make this error, which is the cost. What makes it
 bearable is that it is a *known* error with a *known* cure, written down here

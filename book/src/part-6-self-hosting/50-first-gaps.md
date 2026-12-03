@@ -194,8 +194,8 @@ proper list, as CLHS requires.
 ## What did it cost?
 
 This step took about 40 lines of Rust: the new error kind and `:allow-other-keys` in
-`lambda_list.rs`, `closure::designated` and its two callers. The core is now
-14,757 lines of the 15,000 guide. The rest is Lisp: about 30 lines in the
+`lambda_list.rs`, `closure::designated` and its two callers. That brought the
+core to 14,757 lines of what was then a 15,000-line guide. The rest is Lisp: about 30 lines in the
 compiler, 60 in the reader, a macro in the prelude, `%symbol-concat`, and
 `proclaim` and `declaim`. A warm rebuild now reads 862 forms. The fixpoint
 held: the compiler's own source has no declarations, so the new code changes

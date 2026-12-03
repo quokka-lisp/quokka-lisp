@@ -231,7 +231,8 @@ unchanged.
 
 The Rust was 42 lines, comments included: `DBIND-SYMBOL`, which shares its
 body with `DBIND`, the `makunbound` primitive, and the new file's entry in
-`boot::LIBRARY`. That left 1,191 lines of the 15,000, and brought the
+`boot::LIBRARY`. That left 1,191 lines of what was then a 15,000-line budget
+for the Rust (chapter 4 tells why it was later dropped), and brought the
 instruction set to forty opcodes. The Lisp was about 150 lines in the
 compiler and 90 in `lisp/library/operators.lisp`, and `setf.lisp` now passes
 an environment through every macro.

@@ -68,7 +68,7 @@ and then hands the world one file at a time and one form at a time. Each
 form is a separate call with its own **step budget**, the limit rule 4 gave
 every computation (chapter 2), so a test that never finishes is reported as
 a timeout and the run carries on. Being an ignored integration test, the
-driver does not count against the Rust budget. When tier 2 makes `rt.lsp`
+driver did not count against the line budget the Rust had then. When tier 2 makes `rt.lsp`
 loadable, issue #61 replaces our runner with it.
 
 ## What counts as passing?
@@ -185,8 +185,8 @@ Among the deferred features, `loop` alone blocks 2,907 tests.
 ## What did it cost?
 
 No Rust in the virtual machine. The runner is about 530 lines of Lisp and the
-driver about 430 lines of Rust, both under `tests/`, which the budget does
-not count; `deferred.lisp` is a page, and `cl-operators.lisp` is generated.
+driver about 430 lines of Rust, both under `tests/`, which the line budget
+of the time did not count; `deferred.lisp` is a page, and `cl-operators.lisp` is generated.
 The fixpoint, our check that the compiler compiles itself into exactly the
 same code generation after generation (chapter 42), was not touched: nothing
 in the system changed. A CI job of its own runs the suite and the ratchet.

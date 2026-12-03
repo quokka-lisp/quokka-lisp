@@ -8,7 +8,8 @@
 > 15: arrays of any number of dimensions, fill pointers, arrays that grow,
 > arrays that share another's elements, and bit vectors. It adds the first
 > new kind of heap object since floats (chapter 48), and it is the step that
-> took the Rust core past its first 15,000-line guide.
+> took the Rust core past the 15,000-line guide it had then, which we later
+> dropped (chapter 4).
 
 *Status: done, issue #67. Step T of phase 2.*
 
@@ -203,9 +204,10 @@ returned the right answer and failed the test.
 This step took 345 lines of Rust, against our estimate of 150 to 250: the module
 `array.rs` with its documentation, two object types, five primitives and the
 changes to `aref`, `length` and the predicates, and `equal` hash tables
-hashing a string with a fill pointer by its active characters. The core is
-15,237 lines, so we raised the guide in `scripts/check-budget.sh` to 15,500
-and wrote down why beside it. The Lisp is about 300 lines.
+hashing a string with a fill pointer by its active characters. That brought
+the core to 15,237 lines, so we raised the guide in `scripts/check-budget.sh`
+to 15,500 and wrote down why beside it. (The script is gone; it became
+`scripts/check-test-placement.sh` when the guide was dropped.) The Lisp is about 300 lines.
 `tests/lisp/arrays.lisp` checks all of it against SBCL, leaving out the two
 things CLHS lets implementations differ on: the value of
 `array-rank-limit` (SBCL's is 129, ours 1024) and whether `adjust-array` of

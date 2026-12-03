@@ -77,10 +77,12 @@ funcallable one. Each holds a wrapper, which belongs to its class and lists
 the names of its slots, and a separate vector of slot values, which can be
 replaced when the class is redefined.
 
-The cost was Rust, which the budget measures (rule 7). We had 32 lines left
-of 15,500. The step needed 69: the new header type, four primitives, one
-line in the Rust printer and the library file's entry in the build. We
-raised the limit to 15,537, the second deliberate raise after chapter 55's.
+The cost was Rust, which was then held to a line budget. We had 32 lines
+left of what was by then 15,500. The step needed 69: the new header type,
+four primitives, one line in the Rust printer and the library file's entry
+in the build. We raised the limit to 15,537, the second deliberate raise
+after chapter 55's. The budget itself was dropped a few days later, on 25
+Nov 2026, and chapter 4 tells why.
 
 ## Four primitives and a layout
 

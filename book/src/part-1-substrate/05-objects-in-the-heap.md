@@ -67,7 +67,9 @@ and headed objects from another. Each region is then homogeneous and the walk
 knows what it is walking. This works, and Lisp machines did organise memory into
 areas for related reasons, but it costs two allocation pointers, two scan
 pointers, and a collector that handles two spaces instead of one: real
-complexity, paid forever, against a 15,000-line budget.
+complexity, paid forever, in the part of the system that has to stay small
+enough for one person to read. When we chose, that Rust also had a budget of
+15,000 lines, which we later dropped (chapter 4 tells why).
 
 The third is to make a header impossible to mistake for a value. If no
 legitimate value can ever have the bit pattern of a header, the test is one

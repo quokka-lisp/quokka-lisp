@@ -163,11 +163,11 @@ fixpoint must compare functions with gensyms matched by position, not by name.
 
 ## What it cost
 
-**Rust: 41 lines**, for the `--rebuild-image` flag (today `quokka rebuild`), a
-`load_image` helper shared with `--image`, and the scope fix in the VM.
-**Lisp:** `rebuild.lisp`, about 130 lines. **Tests:** a rebuilt world passes
-all 22 differential files, then rebuilds itself again. **Time:** a rebuild
-takes about eighteen seconds natively. A compiled compiler on a bytecode VM is
+The step took 41 lines of Rust, for the `--rebuild-image` flag (today
+`quokka rebuild`), a `load_image` helper shared with `--image`, and the scope
+fix in the VM, and about 130 lines of Lisp in `rebuild.lisp`. A rebuilt world
+passed all 22 differential files, then rebuilt itself again. A rebuild took
+about eighteen seconds natively. A compiled compiler on a bytecode VM is
 not fast, and nothing has asked it to be yet.
 
 ## What is not here

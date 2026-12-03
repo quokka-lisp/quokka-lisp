@@ -191,7 +191,8 @@ and they could not be Lisp: each reads or writes a symbol's value cell *named
 at run time*, and no instruction can do that, since `GREF` names its symbol in
 the code. All three are Common Lisp functions in their own right.
 
-The whole step cost 161 lines of Rust, out of the 1,915 phase 1 left.
+The whole step cost 161 lines of Rust, out of the 1,915 that phase 1 had
+left in what was then a line budget for the Rust (chapter 34).
 
 ## The tier-1 leg
 

@@ -51,7 +51,7 @@ Haskell's `ST` monad* is three words that lead somewhere.
 | decision | where it came from | what was left |
 | --- | --- | --- |
 | Compiling as *moving work to a time that happens once* | SICP §4.1.7, which separates `analyze` from execution without introducing bytecode at all ([24](part-3-compiling/24-why-compile-at-all.md)) | — |
-| A **stack** machine | Goldberg & Robson's Blue Book, part four; Queinnec, *Lisp in Small Pieces*, chapter 7 ([25](part-3-compiling/25-a-machine-made-of-instructions.md)) | A register machine — and this is the clearest case of going *against* a source. Ierusalimschy, de Figueiredo & Celes, "The Implementation of Lua 5.0" (2005), is Lua moving from a stack machine to a register machine and getting substantially faster. We read it and stayed, because the cost is a register allocator and rule 7's budget was then fifteen thousand lines |
+| A **stack** machine | Goldberg & Robson's Blue Book, part four; Queinnec, *Lisp in Small Pieces*, chapter 7 ([25](part-3-compiling/25-a-machine-made-of-instructions.md)) | A register machine — and this is the clearest case of going *against* a source. Ierusalimschy, de Figueiredo & Celes, "The Implementation of Lua 5.0" (2005), is Lua moving from a stack machine to a register machine and getting substantially faster. We read it and stayed, because the cost is a register allocator, a lot to add to a machine meant to be small enough for one person to read (rule 7). When we chose, rule 7 also held the Rust to fifteen thousand lines, a count we later dropped ([4](part-1-substrate/04-rooting.md)) |
 | Packed bytes, **operand widths fixed per opcode** | The JVM and CPython both pack ([24](part-3-compiling/24-why-compile-at-all.md), `docs/bytecode.md`) | CPython's variable-width operands and `EXTENDED_ARG`. Variable widths make an instruction's size depend on its operands, which makes jump distances depend on sizes, which makes an assembler iterate to a fixpoint — *branch relaxation*. Fixing the widths avoids it entirely. Lua's fixed 32-bit instruction word was the other option and lost on size |
 | `max-stack` in a compiled function | The JVM class file's `max_stack`, checked once at call time instead of bounds-checking every push | — |
 | Ceilings are compiler errors — 64 KB of code per function | The JVM's identical per-method limit, for the identical reason | — |
@@ -82,7 +82,7 @@ Haskell's `ST` monad* is three words that lead somewhere.
 
 | decision | where it came from |
 | --- | --- |
-| A whole system small enough for one person to read | **Project Oberon** — Wirth got an operating system, a compiler, an editor and a CPU into a book you can read and then build on an FPGA. The standing rebuke to a 15,000-line budget for an interpreter alone |
+| A whole system small enough for one person to read | **Project Oberon** — Wirth got an operating system, a compiler, an editor and a CPU into a book you can read and then build on an FPGA. It was a rebuke to the 15,000-line budget our first design sketch set for the Rust machine alone, a count we later dropped ([4](part-1-substrate/04-rooting.md)) |
 | Tiled windows, not overlapping ones | Oberon's `Viewers.Mod` and `MenuViewers.Mod`, which did it in 1988 and then waited two decades for Linux to catch up ([#21](https://github.com/quokka-lisp/quokka-lisp/issues/21)) |
 | Everything changeable from inside, live | Smalltalk |
 | Presentations, commands, a system you work *inside* | The Lisp machines, Genera in particular |
@@ -96,9 +96,11 @@ These five are worth knowing. A book that only cites the sources it agreed
 with is a reading list, and the disagreements are where the reasoning shows.
 
 1. **Lua moved from a stack machine to a register machine and got faster. We
-   stayed with a stack.** Their gain costs a register allocator; our budget was
-   then fifteen thousand lines, and the comparison is against a tree-walker a
-   hundred times slower than either.
+   stayed with a stack.** Their gain costs a register allocator, a lot to add
+   to a machine meant to be small enough for one person to read, and the
+   comparison is against a tree-walker a hundred times slower than either.
+   When we chose, the Rust also had a budget of fifteen thousand lines, which
+   we later dropped (chapter 4 tells why).
 2. **CPython and the JVM use variable-width operands. We fixed them per
    opcode.** Smaller code, at the price of an assembler that iterates to a
    fixpoint. We wanted the one-pass assembler more than the bytes.

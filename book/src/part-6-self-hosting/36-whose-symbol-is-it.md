@@ -47,8 +47,9 @@ packages is to make that Rust code package-aware, with a package structure in
 Rust, `intern` taking a package, the reader understanding `in-package` and the
 printer deciding prefixes.
 
-It would have cost several hundred of the 1,754 Rust lines left for five phases
-of work, and it would have put a structure users routinely change, since
+It would have cost several hundred of the 1,754 lines then left in the Rust's
+15,000-line budget for five phases of work (a budget we later dropped, as
+chapter 4 tells), and it would have put a structure users routinely change, since
 packages are created, extended and inspected by ordinary programs, below the
 primitive table, against rule 1.
 

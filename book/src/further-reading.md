@@ -285,10 +285,11 @@ the gate-level design of the processor it all runs on. You can read the whole
 thing, and then build it on an FPGA.
 
 That is the claim Quokka's second principle makes, that *the whole system
-should be readable by one person*, and Oberon is the existence proof. It is also a
-standing rebuke: Wirth got an operating system, a compiler, an editor and a
-CPU into something a person can read, and this project's budget for a Lisp
-interpreter alone began at fifteen thousand lines.
+should be readable by one person*, and Oberon is the existence proof. It was also a
+rebuke to us: Wirth got an operating system, a compiler, an editor and a CPU
+into something a person can read, and this project's first design sketch set
+a budget of fifteen thousand lines for the Rust machine alone. We dropped
+that count on 25 Nov 2026, as chapter 4 tells, and kept the principle.
 
 **The licence is ISC-style**: use, copy, modify and distribute, with the
 notice preserved. Compatible with rule 8, which makes it unusual among the

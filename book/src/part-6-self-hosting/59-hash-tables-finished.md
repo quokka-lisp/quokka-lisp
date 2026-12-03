@@ -158,8 +158,8 @@ had counted the hash and the bucket primitive. We had not counted splitting
 insertion and removal out of `put` and `remove` so that the library could
 call them, the table's test becoming a type with three cases, the check
 that decides which keys Lisp compares, or the comments that explain the
-split. The Rust core is 15,468 lines of its 15,500-line guide, which leaves
-little for the rest of the phase.
+split. That brought the Rust core to 15,468 lines of what was then a
+15,500-line guide, which left little for the rest of the phase.
 
 ## What is still missing?
 

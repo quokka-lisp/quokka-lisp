@@ -258,10 +258,13 @@ weight:
    expects it to be necessary. Matching SBCL is the whole point of the
    differential tests, and macro expansion is not exempt.
 
-2. Rule 7, the 15k-line budget. Tracking identifier provenance through nested
-   expansions is a substantial piece of machinery for a problem one call to
-   `gensym` closes. There are things in Quokka's future, a condition system, a
-   bytecode compiler, a GUI, with a better claim on those lines.
+2. Size. Tracking identifier provenance through nested expansions is a
+   substantial piece of machinery for a problem one call to `gensym` closes,
+   and rule 7 asks for a system small enough for one person to read. There
+   are things in Quokka's future, a condition system, a bytecode compiler, a
+   GUI, with a better claim on that reader's attention. When we decided this,
+   rule 7 also gave the Rust a budget of 15,000 lines, and this reason was
+   argued from it; chapter 4 tells why the number was later dropped.
 
 3. Comprehensibility, which is rule 7 again and also the point of this book.
    `mc.gensym()` is five lines of Rust and can be explained in a paragraph, as
