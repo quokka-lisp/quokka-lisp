@@ -416,6 +416,74 @@ export const toUnits = (text, characters) =>
     ? Array.from(text).slice(0, characters).join("").length
     : characters;
 
+// ---------------------------------------------------------------------------
+// The margin beside an editor (#334)
+//
+// A package's text has a margin naming the definition each stretch of it
+// is, `PRICE v2`. The world gives it as `:margin`, a list of `(start
+// label)`, start in characters, an empty label for a stretch that defines
+// nothing; a stretch runs to the next one's start. While you type, the page
+// moves each start with the text and marks a stretch whose text is no longer
+// what it was when the margin came, so that the world, which would have to
+// read the whole text again to do it, is not asked on every key.
+
+// The margin of TEXT, as the page keeps it: in units, in order, with each
+// stretch's text as the world gave it.
+export function marginOf(text, margin) {
+  const entries = Array.isArray(margin)
+    ? margin.filter((m) => Array.isArray(m) && typeof m[0] === "number") : [];
+  const placed = entries
+    .map(([start, label]) => ({ at: toUnits(text, start), label: typeof label === "string" ? label : "" }))
+    .sort((a, b) => a.at - b.at);
+  placed.forEach((m, i) => { m.original = stretchText(text, placed, i); });
+  return placed;
+}
+
+const stretchText = (text, margin, i) =>
+  text.slice(margin[i].at, i + 1 < margin.length ? margin[i + 1].at : text.length).trimEnd();
+
+// A place in the text after the units FROM to TO were replaced by LENGTH
+// units, as the caret moves (`update`): one inside what was replaced goes
+// to the end of what replaced it. Text put in at a stretch's start goes
+// before it, so a line typed above a stretch's first line is the stretch
+// before's.
+const shifted = (at, from, to, length) =>
+  at >= to ? at + length - (to - from) : at > from ? from + length : at;
+
+// MARGIN moved by an edit the world made, of the units FROM to TO.
+export function shiftMarginBy(margin, from, to, length) {
+  return margin.map((m) => ({ ...m, at: shifted(m.at, from, to, length) }));
+}
+
+// MARGIN moved from the text BEFORE to the text AFTER, typed by the
+// person: the part the two share at their starts and at their ends is
+// unchanged, and what lies between was replaced. The texts alone do not
+// say where: deleting `(defun b ...)` before `(defun c ...)` shares
+// `(defun ` at the start too. So the shared parts are bounded by what the
+// page knows, the selection before the edit, START to END, and the caret
+// after it, CARET: typing replaces the selection and leaves the caret
+// after what it typed.
+export function shiftMargin(margin, before, after, start = Infinity, end = 0, caret = Infinity) {
+  if (before === after) return margin;
+  const most = Math.min(before.length, after.length);
+  const fromAtMost = Math.min(most, start, caret);
+  let from = 0;
+  while (from < fromAtMost && before[from] === after[from]) from += 1;
+  const sameAtMost = Math.min(most - from, before.length - end, after.length - caret);
+  let same = 0;
+  while (same < sameAtMost && before[before.length - 1 - same] === after[after.length - 1 - same]) same += 1;
+  return shiftMarginBy(margin, from, before.length - same, after.length - same - from);
+}
+
+// For each stretch, "changed" if its text is not what it was, "gone" if it
+// has none left, and null if it is as it was.
+export function marginStates(margin, text) {
+  return margin.map((m, i) => {
+    const now = stretchText(text, margin, i);
+    return now === "" ? "gone" : now === m.original ? null : "changed";
+  });
+}
+
 export const editEvent = (id, text, start, end) =>
   print([kw("edit"), kw("target"), id, kw("text"), text,
          kw("start"), toCharacters(text, start), kw("end"), toCharacters(text, end)]);
@@ -981,10 +1049,21 @@ export class View {
     area.addEventListener("input", () => {
       // A field of one line keeps none, though one may be pasted (#302).
       if (area.singleLine && area.value.includes("\n")) area.value = area.value.replace(/\n/g, " ");
+      if (area.margin) {
+        const [start, end] = area.selectionBefore ?? [Infinity, 0];
+        area.margin = shiftMargin(area.margin, node.props.text ?? "", area.value,
+                                  start, end, area.selectionStart);
+      }
+      area.selectionBefore = null;
       node.props.text = area.value;
       this.fit(area);
       this.drawMarks(area);
       this.post(editEvent(node.id, area.value, area.selectionStart, area.selectionEnd));
+    });
+    // Where the selection was before an edit, which tells the margin where
+    // the edit was (`shiftMargin`).
+    area.addEventListener("beforeinput", () => {
+      area.selectionBefore = [area.selectionStart, area.selectionEnd];
     });
     area.addEventListener("keydown", (event) => {
       // An Enter that confirms an input method's composition is the
@@ -1027,8 +1106,60 @@ export class View {
                        kw("start"), toCharacters(area.value, area.selectionStart)]));
     });
     if (node.props.syntax) this.lispEditor(node, area);
-    queueMicrotask(() => this.fit(area));
+    if (node.props.margin !== undefined) this.setMargin(area, node.props.margin);
+    queueMicrotask(() => {
+      this.fit(area);
+      // The margin's labels are placed by where its lines fall, known only
+      // once the editor is on the page.
+      if (area.margin) this.drawMarks(area);
+    });
     return area;
+  }
+
+  // Give a Lisp editor its margin (#334): a column at its left, where each
+  // label is drawn level with the line its stretch starts on. The labels
+  // are placed by the layer that draws the text (`drawMarks`), which wraps
+  // as the text does, and placed again when the editor's width changes.
+  setMargin(area, margin) {
+    if (!area.marksLayer) return;
+    if (!area.marginBox) {
+      const box = document.createElement("div");
+      box.className = "q-margin";
+      box.setAttribute("aria-hidden", "true");
+      area.box.classList.add("q-has-margin");
+      area.box.prepend(box);
+      area.marginBox = box;
+      if (typeof ResizeObserver !== "undefined") {
+        // A wider or narrower tile wraps the text afresh: the editor's
+        // height and the labels' places change with it.
+        new ResizeObserver(() => {
+          this.fit(area);
+          this.drawMarks(area);
+        }).observe(area);
+      }
+    }
+    area.margin = marginOf(area.value, margin);
+    this.drawMarks(area);
+  }
+
+  // Each label of AREA's margin level with ANCHORS, the empty spans the
+  // layer put where each stretch starts, marked when its stretch was
+  // changed here or taken out.
+  placeMargin(area, anchors) {
+    const box = area.marginBox;
+    const states = marginStates(area.margin, area.value);
+    const labels = [];
+    area.margin.forEach((m, i) => {
+      const anchor = anchors.get(m.at);
+      if (!m.label || !anchor) return;
+      const label = document.createElement("div");
+      label.textContent = m.label;
+      label.title = m.label;
+      if (states[i]) label.className = `q-margin-${states[i]}`;
+      label.style.top = `${anchor.offsetTop}px`;
+      labels.push(label);
+    });
+    box.replaceChildren(...labels);
   }
 
   // An editor that holds Lisp (#202, #203): a layer behind the text area
@@ -1091,6 +1222,12 @@ export class View {
     const hover = area.hovering;
     if (hover) { cuts.add(hover[0]); cuts.add(hover[1]); }
     if (probe !== null) cuts.add(probe);
+    // An empty span where each stretch of the margin starts, which takes
+    // no room and so cannot change how the text wraps.
+    const margin = area.margin ?? [];
+    for (const m of margin) cuts.add(m.at);
+    const starts = new Set(margin.map((m) => m.at));
+    const anchors = new Map();
     const places = [...cuts].filter((at) => at >= 0 && at <= text.length).sort((a, b) => a - b);
     const parts = [];
     let probeElement = null;
@@ -1100,6 +1237,11 @@ export class View {
         probeElement = document.createElement("span");
         probeElement.textContent = "\u200b";
         parts.push(probeElement);
+      }
+      if (starts.has(a) && !anchors.has(a)) {
+        const anchor = document.createElement("span");
+        anchors.set(a, anchor);
+        parts.push(anchor);
       }
       if (i + 1 >= places.length) break;
       const b = places[i + 1];
@@ -1117,6 +1259,7 @@ export class View {
       }
     }
     layer.replaceChildren(...parts);
+    if (area.marginBox) this.placeMargin(area, anchors);
     return probeElement;
   }
 
@@ -1203,6 +1346,9 @@ export class View {
         element.value = node.props.text;
         this.fit(element);
         if (document.activeElement === element) element.setSelectionRange(shift(start), shift(end));
+        if (element.margin) {
+          element.margin = shiftMarginBy(element.margin, edit.from, edit.to, edit.length);
+        }
         this.drawMarks(element);
       }
       this.post(editEvent(node.id, element.value, element.selectionStart, element.selectionEnd));
@@ -1218,6 +1364,8 @@ export class View {
           toUnits(text, node.props.end ?? node.props.start));
       }
       this.drawMarks(element);
+    } else if (node.kind === "editor" && name === "margin") {
+      this.setMargin(element, node.props.margin);
     } else if (node.kind === "button" && name === "label") {
       element.textContent = node.props.label ?? "";
     } else {

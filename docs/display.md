@@ -617,7 +617,10 @@ The properties are names, never CSS: `:style` (a text style), `:ink`, `:text`
 `:enabled` (a button's), `:events` and `:every-frame` (a tile's), `:live`
 (a block read out as it changes),
 `:readonly` (an editor that keeps what was typed), `:syntax` (a Lisp
-editor's, for marking delimiters), `:anchor (editor place)` (a list or menu
+editor's, for marking delimiters), `:margin ((start label) ...)` (labels
+beside a Lisp editor's text, each level with the line its stretch starts
+on, which the page moves with the text as it is typed and marks where a
+stretch changed, #334), `:anchor (editor place)` (a list or menu
 placed under a place in an editor's text), `:selected` (the chosen row of a
 completion list), `:layout :row` (a block
 whose children stand side by side), and three the listener uses, `:strike`

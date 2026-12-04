@@ -43,10 +43,10 @@ draw-rectangle 3532
 redisplay-picture 101178
 redisplay-frame 5742
 redisplay-100-rows 3244759
-redisplay-100-button-rows 4890670
-redisplay-100-updating-rows 583928
+redisplay-100-button-rows 4945870
+redisplay-100-updating-rows 585032
 redisplay-browser-unchanged 12718
-browser-choose-package 15545620
+browser-choose-package 15648067
 ash-right 119
 ash-left 101
 logand 90

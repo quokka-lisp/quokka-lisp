@@ -3117,6 +3117,231 @@ fn add_definition_opens_an_editor_in_the_package() {
     );
 }
 
+// ---- a package as text (#334) -------------------------------------------------
+
+/// The text SHOP opens as, from `shop_browser`'s definitions.
+const SHOP_TEXT: &str = "(defpackage :shop (:use :common-lisp))\n\n(in-package #:shop)\n\n\
+                         (defvar *rate* 2)\n\n(defun price () 1)\n\n(defclass item () ())\n";
+
+/// The browser with SHOP chosen and opened as text: the world, what
+/// opening it showed, and the text's editor.
+fn shop_text() -> (Quokka, String, u64) {
+    let (mut q, opened) = shop_browser();
+    let shop = presentation_before(&opened, "\"SHOP\"");
+    select(&mut q, shop);
+    let open = tile_button(&opened, "Browser", "Open as Text");
+    let text = click(&mut q, open);
+    let editor = focused(&text);
+    (q, text, editor)
+}
+
+/// A package of a person's opens as one text, the file it would be, with
+/// a margin naming each definition's stretch and its version.
+#[test]
+fn a_package_opens_as_text_with_a_margin() {
+    let (_, text, _) = shop_text();
+    assert!(text.contains("\"SHOP as text\""), "{text}");
+    assert!(text.contains(&lisp_string(SHOP_TEXT)), "{text}");
+    assert!(
+        text.contains(
+            ":MARGIN ((0 \"SHOP v1\") (40 \"\") (61 \"*RATE* v1\") (80 \"PRICE v1\") (100 \"ITEM v1\"))"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("\"4 definitions in SHOP\""), "{text}");
+}
+
+/// Installing runs only what changed, as one listener entry in the
+/// package: each changed definition becomes its next version, a new one
+/// is made, and its place in the text becomes its place in the package.
+#[test]
+fn installing_a_package_text_runs_what_changed() {
+    let (mut q, _, editor) = shop_text();
+    let changed = SHOP_TEXT.replace(
+        "(defun price () 1)",
+        "(defun price () 5)\n\n;; Tax on one.\n(defun tax () 3)",
+    );
+    edit(&mut q, editor, &changed);
+    let installed = press(
+        &mut q,
+        editor,
+        "Enter",
+        "Enter",
+        ":meta",
+        changed.chars().count(),
+    );
+    assert!(
+        installed.contains(&lisp_string(
+            "(defun price () 5)\n\n;; Tax on one.\n(defun tax () 3)\n\n\
+             (quokka-debug:order-definitions '((:variable *rate*) (:function price) \
+             (:function tax) (:class item)))"
+        )),
+        "only the changed stretches, then the order: {installed}"
+    );
+    assert!(
+        installed.contains("\"from the text of SHOP\""),
+        "{installed}"
+    );
+    assert!(
+        installed.contains("\"installed: 5 definitions in SHOP\""),
+        "{installed}"
+    );
+    assert!(installed.contains("\"PRICE v2\""), "{installed}");
+    assert!(installed.contains("\"TAX v1\""), "{installed}");
+    let again = press(
+        &mut q,
+        editor,
+        "Enter",
+        "Enter",
+        ":meta",
+        changed.chars().count(),
+    );
+    assert!(
+        again.contains("\"Nothing to install: the text is what the world has.\""),
+        "{again}"
+    );
+}
+
+/// A stretch taken out of the text removes its definition, after asking.
+#[test]
+fn taking_a_stretch_out_removes_its_definition() {
+    let (mut q, _, editor) = shop_text();
+    let without = SHOP_TEXT.replace("(defvar *rate* 2)\n\n", "");
+    edit(&mut q, editor, &without);
+    let asked = press(
+        &mut q,
+        editor,
+        "Enter",
+        "Enter",
+        ":meta",
+        without.chars().count(),
+    );
+    assert!(
+        asked.contains("\"Install, and remove *RATE* from the world?\""),
+        "{asked}"
+    );
+    let yes = node_id(&asked, "BUTTON", " (:LABEL \"Install\" :ENABLED T").expect("yes");
+    let removed = click(&mut q, yes);
+    assert!(
+        removed.contains(&lisp_string(
+            "(quokka-debug:remove-definition '*rate* :variable)"
+        )),
+        "{removed}"
+    );
+    assert!(
+        removed.contains("\"installed: 3 definitions in SHOP\""),
+        "{removed}"
+    );
+}
+
+/// A stretch moved changes the package's order: nothing changed is run
+/// again, and the text made again from the world (Revert) keeps the order.
+#[test]
+fn moving_a_stretch_changes_the_order() {
+    let (mut q, text, editor) = shop_text();
+    let revert = tile_button(&text, "SHOP as text", "Revert");
+    let moved = SHOP_TEXT.replace("\n\n(defclass item () ())", "").replace(
+        "(defvar *rate* 2)",
+        "(defclass item () ())\n\n(defvar *rate* 2)",
+    );
+    edit(&mut q, editor, &moved);
+    let installed = press(
+        &mut q,
+        editor,
+        "Enter",
+        "Enter",
+        ":meta",
+        moved.chars().count(),
+    );
+    assert!(
+        installed.contains(&lisp_string(
+            "(quokka-debug:order-definitions '((:class item) (:variable *rate*) (:function price)))"
+        )),
+        "the order alone: {installed}"
+    );
+    edit(&mut q, editor, "scribbled over");
+    let reverted = click(&mut q, revert);
+    assert!(reverted.contains(&lisp_string(&moved)), "{reverted}");
+}
+
+/// A definition changed at the listener after the text was made, and not
+/// changed in the text, is left alone by an install of another change:
+/// running the text shown would undo it without a word.
+#[test]
+fn installing_a_package_text_keeps_a_change_made_elsewhere() {
+    let (mut q, first) = listener();
+    let browser = node_id(&first, "BUTTON", " (:LABEL \"Browser\"").expect("Browser");
+    let typed = type_forms(
+        &mut q,
+        &first,
+        &[
+            "(defpackage :shop (:use :common-lisp))",
+            "(in-package :shop)",
+            "(defun price () 1)",
+            "(defun tax () 2)",
+            "(in-package :cl-user)",
+        ],
+    );
+    let input = listener_input(&typed);
+    let opened = click(&mut q, browser);
+    let shop = presentation_before(&opened, "\"SHOP\"");
+    select(&mut q, shop);
+    let open = tile_button(&opened, "Browser", "Open as Text");
+    let shown = click(&mut q, open);
+    let editor = focused(&shown);
+    let elsewhere = type_in(&mut q, input, "(defun shop::price () 9)", "Enter");
+    assert!(
+        elsewhere.contains("\"SHOP as text · changed elsewhere since\""),
+        "{elsewhere}"
+    );
+    let text = "(defpackage :shop (:use :common-lisp))\n\n(in-package #:shop)\n\n\
+                (defun price () 1)\n\n(defun tax () 3)\n";
+    edit(&mut q, editor, text);
+    let installed = press(
+        &mut q,
+        editor,
+        "Enter",
+        "Enter",
+        ":meta",
+        text.chars().count(),
+    );
+    assert!(
+        installed.contains(&lisp_string("(defun tax () 3)")),
+        "only TAX: {installed}"
+    );
+    assert!(
+        installed.contains("\"installed: 3 definitions in SHOP\""),
+        "{installed}"
+    );
+    assert!(
+        installed.contains("changed elsewhere since"),
+        "the title still says so: {installed}"
+    );
+}
+
+/// A form that defines nothing is refused, before anything runs: it would
+/// have no place among the world's definitions.
+#[test]
+fn a_package_text_holds_only_definitions() {
+    let (mut q, _, editor) = shop_text();
+    let text = format!("{SHOP_TEXT}\n(print 1)\n");
+    edit(&mut q, editor, &text);
+    let refused = press(
+        &mut q,
+        editor,
+        "Enter",
+        "Enter",
+        ":meta",
+        text.chars().count(),
+    );
+    assert!(
+        refused.contains(
+            "\"(print 1) defines nothing, and a package's text holds only definitions.\""
+        ),
+        "{refused}"
+    );
+}
+
 /// *New Definition* opens an empty editor, and the first install makes it
 /// the editor of what its text defined.
 #[test]

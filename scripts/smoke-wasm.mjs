@@ -99,6 +99,43 @@ for (const [got, wanted] of checks) {
 }
 console.log(`the page's delimiter scanner agrees with the reader on ${samples.length} texts`);
 
+// A package's text has a margin (#334), which the page moves with the text
+// as it is typed and marks where a stretch was changed or taken out, without
+// asking the world on each key.
+{
+  const { marginOf, shiftMargin, shiftMarginBy, marginStates } =
+    await import("../crates/quokka-wasm/www/renderer.js");
+  const text = "(defvar *a* 1)\n\n(defun b () 2)\n\n(defun c () 3)\n";
+  const margin = marginOf(text, [[16, "B v1"], [0, "*A* v1"], [32, "C v1"]]);
+  const starts = (m) => m.map((e) => e.at);
+  // A line typed above B's stretch belongs to the stretch before; B moves.
+  const above = "(defvar *a* 1)\n\n(foo)\n(defun b () 2)\n\n(defun c () 3)\n";
+  // Each edit as typed: the selection before it, and the caret after.
+  const moved = shiftMargin(margin, text, above, 16, 16, 22);
+  // B's body changed; its start stays, C's moves by the length typed.
+  const body = "(defvar *a* 1)\n\n(defun b () 22)\n\n(defun c () 3)\n";
+  const edited = shiftMargin(margin, text, body, 29, 29, 30);
+  // B's whole stretch deleted: it is gone, C keeps its label.
+  const deleted = "(defvar *a* 1)\n\n(defun c () 3)\n";
+  const cut = shiftMargin(margin, text, deleted, 16, 32, 16);
+  const cases = [
+    [starts(margin), [0, 16, 32], "sorted"],
+    [starts(moved), [0, 22, 38], "a line typed above"],
+    [marginStates(moved, above), ["changed", null, null], "a line typed above"],
+    [starts(edited), [0, 16, 33], "a body changed"],
+    [marginStates(edited, body), [null, "changed", null], "a body changed"],
+    [marginStates(cut, deleted), [null, "gone", null], "a stretch deleted"],
+    [starts(shiftMarginBy(margin, 16, 16, 3)), [0, 19, 35], "the world put text in"],
+  ];
+  for (const [got, wanted, what] of cases) {
+    if (!same(got, wanted)) {
+      console.error(`the margin, ${what}: wanted ${JSON.stringify(wanted)}, got ${JSON.stringify(got)}`);
+      process.exit(1);
+    }
+  }
+  console.log("a package text's margin moves with the text and marks what changed");
+}
+
 // A theme's colours become CSS only in the page, so the page takes a colour
 // only as `#rrggbb`, and a name from the world goes into a class only
 // through `className` (#237). A world could otherwise write any rule into

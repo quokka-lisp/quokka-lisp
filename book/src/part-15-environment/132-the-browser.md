@@ -9,7 +9,7 @@
 > hundred rows on a screen that is drawn again after every event.
 
 *Status: done, step B of phase 7 (#325). Systems, the column in front of
-packages, are step D (#327); a package opened as one text is step B2
+packages, are step D (#327); a package opened as one text is chapter 133
 (#334).*
 
 ## Two columns
@@ -35,10 +35,15 @@ each kind that a heading does not do the same job.
 The kinds come in the order a file of the package would put them in: the
 package's own definition, then constants, variables, types, structures,
 classes, conditions, macros, generic functions, methods, and last the
-functions. Within a kind, definitions come in the order they were made,
-which the design chose because it is the order a file must keep (a
-`defmacro` before its first use). A person's definitions are numbered as
-they are made. The system's own all have the number 0, since
+functions. Within a kind, a person's definitions come in their package's
+order, which is the order they were first made in, chosen by the design
+because it is the order a file must keep (a `defmacro` before its first
+use), unless a package's text has moved them (chapter 133). The browser
+first sorted them by their numbers, which count up as definitions are
+made; but a definition changed in an editor is a new definition with the
+next number, so it moved to the end of its kind, and chapter 133 gave
+each definition a place of its own, which the definitions that replace it
+keep. The system's own all have the number 0, since
 the warm rebuild records them afresh from the files, so they are ordered
 by the place of their file in the library's load order and then by their
 place in the file, which is the order they were made in.
@@ -47,7 +52,8 @@ Pressing a package lists its definitions; pressing a definition marks its
 row and shows it in the inspector, which has its source and an *Edit*
 button. The browser's own bar has *Edit* for the marked definition, and
 *Add Definition*, which opens an empty definition editor in the chosen
-package. *Browser* in the listener's bar opens the browser with the
+package, and *Open as Text*, which opens the chosen package as one text
+(chapter 133). *Browser* in the listener's bar opens the browser with the
 listener's package chosen, and so does `(quokka-env:browse)` from a form.
 
 ## Which package is a definition in?
@@ -65,12 +71,21 @@ symbol was first interned in and that a printed prefix names
   (let ((name (definition-name definition)))
     (case (definition-kind definition)
       (:package (find-package name))
-      (:method (%name-home (car name)))
+      (:method (let ((home (%name-home (car name))))
+                 (if (and home (plusp (definition-number definition)) (%system-package-p home))
+                     (or (definition-package definition) home)
+                     home)))
       (t (or (%name-home name) (definition-package definition))))))
 ```
 
 A method is listed with its generic function, and `(setf price)` with
-`price`. A package's own definition, its `defpackage`, is listed in the
+`price`. The first version listed every method that way, and so put a
+person's `print-object` method for `item` under `COMMON-LISP`, where
+`print-object` lives; chapter 133, which writes a package's definitions as
+one text, found it missing from the person's package. A person's method on
+one of the system's generic functions is now listed in the package its
+text was read in, and the system's own methods stay with their generic
+functions. A package's own definition, its `defpackage`, is listed in the
 package it defines, as the first row, since it is the first thing you edit
 in a new package (`docs/design.md`, *Systems and packages*). For a
 person's definitions the two answers nearly always agree, since you read
@@ -178,5 +193,5 @@ Systems, the column in front of packages, come with step D. The browser
 finds a definition by its package and kind, not by searching for part of
 its name. It lists what a package defines, not the live objects a
 definition holds, such as the cards in `*cards*`, which the design's last
-column shows. And a package cannot yet be opened as one text, to change
-several definitions at once; that is step B2.
+column shows. A package opened as one text, to change several
+definitions at once, is the next chapter.

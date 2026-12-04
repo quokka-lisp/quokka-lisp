@@ -307,7 +307,11 @@ listener's bar, or `(quokka-env:browse)`, opens the **browser**: packages
 in one column, the person's first, and the chosen package's definitions in
 the next, under a heading for each kind. Pressing a definition shows it in
 the inspector; the browser's *Edit* opens it in an editor, and *Add
-Definition* opens an empty editor in the chosen package. `(open-viewer 'some-viewer)` at the listener
+Definition* opens an empty editor in the chosen package. *Open as Text*, in
+the browser's bar or on a package, opens a person's package as one text,
+with a margin naming each definition and its version; *Install*
+(Cmd-Enter) runs only what changed in it, removes a definition whose
+stretch was taken out (asking first) and keeps the text's order. `(open-viewer 'some-viewer)` at the listener
 splits the tile with the focus and shows a new viewer in the other half;
 `docs/tutorials/tower-of-hanoi.md` builds one, and its code, as it is typed,
 is `tests/tutorials/tower-of-hanoi.lisp`. A viewer lines up a list with
@@ -445,7 +449,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3479 :REPLACED 2467)`, and the numbers
+- Every rebuild reports `(:FORMS 3517 :REPLACED 2494)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its

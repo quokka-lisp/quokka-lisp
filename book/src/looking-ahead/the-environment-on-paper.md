@@ -465,6 +465,7 @@ the first steps of phase 7, have built much of it since, as designed:
 | layout templates with named slots, the Rolodex's `:main` and `:detail` among them | chapter 126 |
 | an editor for one definition, which Cmd-Enter installs at once | chapter 131 |
 | the browser's columns from packages to definitions, grouped by kind | chapter 132 |
+| a package as text, a bar marking each definition and its version, and the order a text can change | chapter 133 |
 | the six functions of the viewer protocol, under the names proposed above | `ui-viewers.lisp`; chapters 111, 112 and 121 tell the ones they use |
 
 Some of it was built differently from the design. Who-calls is not a

@@ -13,8 +13,9 @@
 > is built on it.
 
 *Status: done, step A of phase 7 (#324). The browser that finds a
-definition to open is step B (#325); structural editing, and opening a
-whole package as text, are later steps of the same phase.*
+definition to open is chapter 132 (#325), and a whole package opened as
+one text chapter 133 (#334); structural editing is a later step of the
+same phase.*
 
 ## Why the listener was not enough
 
@@ -257,9 +258,10 @@ the journal and a place for its output, and those are the listener.
 
 ## What is still missing
 
-There is no way yet to find a definition except through something that
-shows it, the inspector or Alt-. on its name; the browser of systems,
-packages and definitions is the next step. The editor edits text, with
+When this editor was built, a definition could be found only through
+something that showed it, the inspector or Alt-. on its name; the browser
+of packages and definitions came in the next step (chapter 132), and the
+systems in front of its packages are still to come. The editor edits text, with
 indentation and completion, but has no structural commands that move
 whole forms, as paredit does in Emacs. Installs are not yet grouped into
 commits, and the definitions changed since the last commit are not marked,

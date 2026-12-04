@@ -180,6 +180,7 @@
 
 - [An editor for one definition](part-15-environment/131-an-editor-for-one-definition.md)
 - [The browser](part-15-environment/132-the-browser.md)
+- [A package as text](part-15-environment/133-a-package-as-text.md)
 
 # Looking ahead
 

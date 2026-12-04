@@ -38,7 +38,12 @@
    ;; what its form now means.
    (stale :initarg :stale :initform nil :accessor definition-stale)
    ;; The order definitions were made in, which recompiling follows.
-   (number :initarg :number :initform 0 :reader definition-number)))
+   (number :initarg :number :initform 0 :reader definition-number)
+   ;; Its place in its package's order (#334), which the browser lists and
+   ;; a package's text is written in: a new definition's number, kept by
+   ;; the definitions that replace it, so that changing a function leaves
+   ;; it where it was; `order-definitions` moves it.
+   (order :initarg :order :initform 0 :accessor %definition-order)))
 
 ;;; The form a definition was made from: kept for a person's, read again
 ;;; from the text for the system's, which keep only their text (#151). With
@@ -137,7 +142,9 @@
              %system-definitions)
     found))
 
-;;; How many definitions the world has made, for their order.
+;;; How many definitions the world has made, for their order. Removing or
+;;; reordering definitions counts too, so that what was worked out from
+;;; them, the browser's lists, knows they changed.
 (defvar %definition-count 0)
 
 ;;; Record FORM, just evaluated, if it is a defining form, with the text
@@ -151,10 +158,11 @@
       (when kind
         (multiple-value-bind (text position) (%place-text place)
           (let* ((key (cons kind name))
+                 (own (gethash key %definitions))
                  ;; A system definition redefined becomes the
                  ;; new one's first version, with its text.
-                 (old (or (gethash key %definitions)
-                          (gethash key %system-definitions)))
+                 (old (or own (gethash key %system-definitions)))
+                 (number (setq %definition-count (+ %definition-count 1)))
                  (new (make-instance 'definition
                                      :kind kind :name name :form form :text text
                                      :source source :position position
@@ -162,8 +170,10 @@
                                      :object (%definition-object kind name)
                                      :macros (reverse (car references))
                                      :calls (reverse (car (cdr references)))
-                                     :number (setq %definition-count
-                                                   (+ %definition-count 1))
+                                     :number number
+                                     ;; A person's definition
+                                     ;; replaced keeps its place.
+                                     :order (if own (%definition-order own) number)
                                      ;; A form evaluated again as
                                      ;; it was (a file loaded twice,
                                      ;; a recompile) is no new
@@ -180,6 +190,66 @@
             (when old (setf (definition-versions old) nil))
             (setf (gethash key %definitions) new)
             (when (eq kind :macro) (%mark-stale name))))))))
+
+;;; ------------------------------------------------------------------------
+;;; Removing and reordering a person's definitions (#334)
+;;;
+;;; A package's text is a view of the definitions whose home is the
+;;; package, and installing it does to the world what was done to the
+;;; text: a stretch deleted removes its definition, and stretches moved
+;;; change the order. Both are forms in the install, so the listener
+;;; journals them and a reload runs them again.
+
+;;; Undo what the definition of KIND named NAME made, as far as Common
+;;; Lisp can, and forget the definition. SLIME's `slime-undefine-function`
+;;; is `fmakunbound`; this does the same for each kind that has an
+;;; operator to undo it. A variable stays special, which nothing in CL can
+;;; undo (SBCL neither). A constant, type, structure, setf expander,
+;;; symbol macro or method combination has no such operator, and neither
+;;; does a package's definition short of deleting the package.
+(defun remove-definition (name &optional (kind :function))
+  (let* ((key (cons kind name))
+         (definition (gethash key %definitions)))
+    (unless definition
+      (error "~S names no ~(~A~) of yours to remove." name kind))
+    (unless (%removable-kind-p kind)
+      (error "A ~(~A~) cannot be undefined in Common Lisp, so ~S stays." kind name))
+    (case kind
+      ((:function :generic-function :macro) (fmakunbound name))
+      (:method (let* ((function (car name))
+                      (gf (and (fboundp function) (fdefinition function)))
+                      ;; A specializer's class may be gone already.
+                      (method (and (typep gf 'generic-function)
+                                   (ignore-errors
+                                     (find-method gf (second name) (third name) nil)))))
+                 (when method (remove-method gf method))))
+      (:variable (makunbound name))
+      ;; The setters, not `setf`: their places are defined in files that
+      ;; load after this one (`clos.lisp`, `eval.lisp`).
+      ((:class :condition) (%set-find-class name nil))
+      (:compiler-macro (%set-compiler-macro-function name nil)))
+    (remhash key %definitions)
+    (setq %definition-count (+ %definition-count 1))
+    name))
+
+(defun %removable-kind-p (kind)
+  (member kind '(:function :generic-function :macro :method :variable :class :condition
+                 :compiler-macro)))
+
+;;; Put the definitions KEYS name, each `(kind name)`, in that order among
+;;; themselves: they share out the places they held, so that a definition
+;;; not named keeps its own.
+(defun order-definitions (keys)
+  (let ((definitions
+          (mapcar (lambda (key)
+                    (or (gethash (cons (first key) (second key)) %definitions)
+                        (error "~S names no ~(~A~) of yours." (second key) (first key))))
+                  keys)))
+    (mapc (lambda (definition order) (setf (%definition-order definition) order))
+          definitions
+          (sort (mapcar #'%definition-order definitions) #'<))
+    (setq %definition-count (+ %definition-count 1))
+    nil))
 
 ;;; Would evaluating FORM, read from TEXT, make what DEFINITION already
 ;;; is? The same source, and nothing it was compiled with has changed

@@ -330,8 +330,9 @@ only the rows whose inputs changed.
 
 Part XV is **phase 7**, the environment, and is being written as it is
 built. Chapter 131 gives a definition an editor of its own, whose text is
-installed by running it in the listener, and chapter 132 the browser that
-lists every package's definitions.
+installed by running it in the listener, chapter 132 the browser that
+lists every package's definitions, and chapter 133 opens a package as one
+text, whose install changes only what was changed in it.
 
 The last chapter, *The environment, on paper*, is the design of what a
 person sees and uses once the phases are done, written before phase 4
@@ -473,6 +474,7 @@ Each chapter answers one question.
 | 130 | [Drawing only what changed](part-14-tables/130-drawing-only-what-changed.md) | How can a viewer drawn again after every event leave alone the rows that did not change? |
 | 131 | [An editor for one definition](part-15-environment/131-an-editor-for-one-definition.md) | Where is a definition changed, if not at the listener, and how does installing it keep everything the listener does with a form? |
 | 132 | [The browser](part-15-environment/132-the-browser.md) | How do you find a definition among thousands, and how is a list of nine hundred rows drawn on a screen drawn again after every event? |
+| 133 | [A package as text](part-15-environment/133-a-package-as-text.md) | How is a whole package changed as one text, when the world keeps it as separate definitions? |
 | — | [The environment, on paper](looking-ahead/the-environment-on-paper.md) | What did we decide a person would see and use once phases 4 to 8 are built, and what changes when a program is a live database of definitions instead of a pile of files? |
 
 Chapters 3 and 4 come before 5 and 6 because of the contracts-first rule: 3

@@ -28,13 +28,20 @@
 ;;; it names, a method's generic function's, `(setf f)`'s F; a package's
 ;;; own definition is in the package it defines. Not the package its text
 ;;; was read in, since the system's whole library is read in `QUOKKA`,
-;;; which would list `car` there and not in `COMMON-LISP`. Nil for a
-;;; package's definition whose package is gone.
+;;; which would list `car` there and not in `COMMON-LISP`. A person's
+;;; method on one of the system's generic functions, `print-object` or
+;;; `viewer-input`, is the exception (#334): it belongs with the program
+;;; it was written for, in the package its text was read in, and would
+;;; otherwise be missing from that package's text. Nil for a package's
+;;; definition whose package is gone.
 (defun %definition-home (definition)
   (let ((name (definition-name definition)))
     (case (definition-kind definition)
       (:package (find-package name))
-      (:method (%name-home (car name)))
+      (:method (let ((home (%name-home (car name))))
+                 (if (and home (plusp (definition-number definition)) (%system-package-p home))
+                     (or (definition-package definition) home)
+                     home)))
       (t (or (%name-home name) (definition-package definition))))))
 
 (defun %name-home (name)
@@ -128,10 +135,11 @@
     (:function . "functions")))
 
 ;;; PACKAGE's definitions, as a list of (heading definition...), in the
-;;; order of `%browser-kinds`, each kind in creation order. The system's
-;;; own are all numbered 0, and were made in the order of their files in
-;;; the library and of their places in a file; a person's come after, by
-;;; their numbers. Each definition's place in that order is worked out
+;;; order of `%browser-kinds`, each kind in the package's order. The
+;;; system's own are all numbered 0, and were made in the order of their
+;;; files in the library and of their places in a file; a person's come
+;;; after, in their package's order (`%definition-order`, #334), which is
+;;; the order they were first made in unless a package's text moved them. Each definition's place in that order is worked out
 ;;; once, as an integer, and the sort compares integers: comparing file
 ;;; names at every step of the sort made the system's package of four
 ;;; thousand definitions take over a second.
@@ -148,7 +156,7 @@
            (when group
              (let ((number (definition-number definition)))
                (push (cons (if (plusp number)
-                               (+ %person-definitions-after number)
+                               (+ %person-definitions-after (%definition-order definition))
                                (let ((source (definition-source definition)))
                                  (+ (* (or (cdr (assoc source ranks :test #'eq))
                                            (let ((rank (%source-rank source)))
@@ -217,6 +225,11 @@
                                         :key (list :definitions package)
                                         :properties (list :style (make-text-style :fixed nil nil)))))
         (add-record row packages)
+        ;; Three spaces between the columns: a long package name ran into
+        ;; the definitions' headings.
+        (let ((gap (make-block-record :style (make-text-style :fixed nil nil))))
+          (add-record gap (%text-record "   "))
+          (add-record row gap))
         (add-record row definitions)
         (add-record (stream-container stream) row)
         (setf (%stream-current stream) nil)

@@ -133,6 +133,19 @@
       .q-mark-unmatched { color: var(--q-unmatched, #c62828); font-weight: 700; }
       .q-mark-matched { color: var(--q-matched, #2e7d32); font-weight: 700; }
       .q-mark-link { color: var(--q-accent); text-decoration: underline; }
+      /* A margin beside a Lisp editor (#334): a package's text names the
+         definition each stretch is, each label level with the line its
+         stretch starts on (`placeMargin`), and marks the ones changed here. */
+      .q-editor-box.q-has-margin { box-sizing: border-box; padding-left: 11em; }
+      .q-editor-box.q-has-margin > .q-marks { left: 11em; }
+      .q-margin { position: absolute; left: 0; top: 0; bottom: 0; width: 11em; overflow: hidden;
+                  pointer-events: none; border-right: 1px solid var(--q-rule);
+                  box-sizing: border-box; }
+      .q-margin > div { position: absolute; left: 6px; right: 6px; white-space: nowrap; overflow: hidden;
+                        text-overflow: ellipsis; font: 12px/21px var(--font-sans); color: var(--q-dim); }
+      .q-margin > .q-margin-changed { color: var(--q-accent); font-weight: 600; }
+      .q-margin > .q-margin-changed::before { content: "\25CF\00A0"; }
+      .q-margin > .q-margin-gone { display: none; }
       /* The names Tab found (#201), under the name being completed. */
       .q-completions { position: fixed; z-index: 10; display: flex; flex-direction: column;
                        padding: 4px; min-width: 220px; max-height: 50vh; overflow: auto;

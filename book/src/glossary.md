@@ -764,6 +764,9 @@ macro. Its expander runs in a null lexical environment — it cannot see the
 surrounding variables, because at expansion time they do not have values yet.
 ([23](part-2-reading-and-running/23-more-than-one-answer.md))
 
+<a id="margin"></a>
+**Margin.** A column beside an editor's text, with a label level with the line each [stretch](#stretch) starts on. A package's text has one naming the definition each stretch is and its version, `PRICE v2`, with a dot on a stretch changed and not installed; the page moves the labels with the text as it is typed, by [position mapping](#position-mapping). ([133](part-15-environment/133-a-package-as-text.md))
+
 <a id="marker"></a>
 **Marker.** A zero-slot object, equal to nothing but itself, used as the identity of a `block` or `tagbody`. The name cannot serve, because two recursive entries to the same block must be two different targets. Markers have a header type of their own, so that nothing else can be mistaken for one. ([14](part-2-reading-and-running/14-leaving-early.md), [61](part-6-self-hosting/61-structures.md))
 
@@ -871,6 +874,9 @@ library since then. ([8](part-2-reading-and-running/08-text-becomes-structure.md
 <a id="package-prefix"></a>
 **Package prefix.** The `pkg:` or `pkg::` before a symbol's name, saying which package it comes from: one colon for an external symbol, two for an internal one. The printer writes one only when the reader would not find the symbol without it. ([36](part-6-self-hosting/36-whose-symbol-is-it.md), [39](part-6-self-hosting/39-printing-in-lisp.md))
 
+<a id="package-text"></a>
+**Package text.** A person's package opened as one text, the file it would be: its `defpackage`, an `in-package`, and its definitions in the package's order, each with its own comments. Installing it runs only the [stretches](#stretch) that are new or changed, removes the definitions whose stretches were taken out, and puts the package's definitions in the text's order. ([133](part-15-environment/133-a-package-as-text.md))
+
 <a id="packed-array"></a>
 **Packed array.** An array whose elements are stored without a word for each: a constant [Latin-1](#latin-1) string eight characters to a word, a [bit vector](#bit-vector) 64 bits to a word, a [byte vector](#byte-vector) eight bytes to a word, and a vector of doubles one unboxed double to a word. Each is a raw object, which the collector copies without looking inside. ([37](part-6-self-hosting/37-eight-characters-to-a-word.md), [55](part-6-self-hosting/55-arrays.md), [106](part-13-presentations/106-bytes-and-doubles.md))
 
@@ -908,6 +914,9 @@ The standard also calls it a *generalized reference*. ([43](part-6-self-hosting/
 
 <a id="plain-class"></a>
 **Plain class.** A class whose instances are made only by the standard methods of `allocate-instance`, `initialize-instance` and `shared-initialize`, so that `make-instance` can make one with a [constructor](#constructor), without calling those generic functions. A program that adds a method to any of them makes the class not plain, and it goes the long way. The idea is PCL's. The word has a second sense, from chapter 115: a class whose slots no method watches through the [slot protocol](#slot-protocol), so that the slot functions reach a slot by its position. ([101](part-13-presentations/101-measured-for-being-right.md), [115](part-13-presentations/115-slots-a-metaclass-can-see.md))
+
+<a id="position-mapping"></a>
+**Position mapping.** Moving remembered places in a text through an edit so that each stays beside the same characters: a place after the replaced characters moves by the change in length, one before them stays. Text editors use it for marks, bookmarks and other people's cursors. ([133](part-15-environment/133-a-package-as-text.md))
 
 <a id="preemption"></a>
 **Preemption.** Taking the machine away from a computation that has not offered it, so that another can run. Quokka preempts a process when its slice of steps runs out, as Erlang counts reductions; a process may also give way early by yielding. ([90](part-11-processes/90-taking-turns.md))
@@ -1286,6 +1295,9 @@ a dead one would keep what it last held alive. ([25](part-3-compiling/25-a-machi
 
 <a id="stream"></a>
 **Stream.** An object that hands out characters one at a time (an *input* stream) or accepts them (an *output* stream), remembering where it is. Quokka has string streams of both kinds, the console's streams, file streams on the [image host](#image-host), and [Gray streams](#gray-stream) that a program defines, which is how output reaches a viewer. ([38](part-6-self-hosting/38-reading-in-lisp.md), [39](part-6-self-hosting/39-printing-in-lisp.md), [88](part-10-frames/88-reading-the-console.md), [95](part-12-display/95-streams-a-program-defines.md), [128](part-14-tables/128-files.md))
+
+<a id="stretch"></a>
+**Stretch.** One top-level form of a [package text](#package-text) with the comments that belong to it: the unit its [margin](#margin) labels and its install compares with the world's definitions. ([133](part-15-environment/133-a-package-as-text.md))
 
 <a id="string"></a>
 **String.** A heap object whose slots hold character codes rather than
