@@ -242,14 +242,32 @@
   "Put this definition's source in the listener's form, to change and enter again."
   (%edit-in-listener d))
 
+;;; The definition *Edit* in the inspector's bar works on: the one shown;
+;;; for a function, the definition that made it; for a symbol, the one
+;;; definition it names, when it names only one. Nil when there is none
+;;; with source to edit. A person who inspects a function they just wrote
+;;; expects Edit to reach its source without a click on the row first.
+(defun %inspected-definition (object)
+  (let ((definition
+          (cond ((typep object 'definition) object)
+                ((functionp object)
+                 (let ((name (%inspected-function-name object)))
+                   (and name
+                        (or (find-definition name :function)
+                            (find-definition name :generic-function)))))
+                ((and object (symbolp object))
+                 (let ((definitions (definitions-named object)))
+                   (if (and definitions (null (cdr definitions))) (car definitions) nil)))
+                (t nil))))
+    (if (and definition (definition-text definition)) definition nil)))
+
 (define-command (edit-inspected-definition
                  :applies-to inspector :label "Edit" :bar t
-                 :when (let ((object (inspector-object v)))
-                         (and (typep object 'definition) (definition-text object)
-                              (%listener-to-edit-in))))
+                 :when (and (%inspected-definition (inspector-object v))
+                            (%listener-to-edit-in)))
     (v)
   "Put the source of the definition shown here in the listener's form, to change and enter again."
-  (%edit-in-listener (inspector-object v)))
+  (%edit-in-listener (%inspected-definition (inspector-object v))))
 
 ;;; Show OBJECT in the inspector on the surface, or in a new one beside the
 ;;; tile with the focus. In the command loop.

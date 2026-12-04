@@ -280,12 +280,20 @@ row opens the definition, with its text under the table, as Cmd-click does:
 Seeing the source invites changing it, and phase 8 is where a definition
 gets an editor of its own, which installs a new version on Cmd-Enter
 (`docs/design.md`, *The world is a database of definitions*). Until then,
-*Edit*, in the inspector's bar while it shows a definition, and *Edit
-Definition* on a definition's menu, put the definition's text in the
-listener's form at the bottom, as Up puts an earlier form there, and give
-that form the focus. Enter installs the new version, and if the text
-changed, the definition's `versions` count goes up. It replaces whatever was typed there, as Up does, and does not apply
-while a form runs, since then the form at the bottom is the running one. We
+*Edit*, in the inspector's bar, and *Edit Definition* on a definition's
+menu, put the definition's text in the listener's form at the bottom, as
+Up puts an earlier form there, and give that form the focus. Enter
+installs the new version, and if the text changed, the definition's
+`versions` count goes up. It replaces whatever was typed there, as Up
+does, and does not apply while a form runs, since then the form at the
+bottom is the running one.
+
+Our first version of the bar's *Edit* applied only while the inspector
+showed a definition. The first time we tried it, on a function just
+written, the inspector showed the definition's row and a grey *Edit*, and
+it looked as if there were no way to edit at all. A person who inspects a function means its source, so *Edit* now
+applies to the function too, through the definition that made it, and to
+a symbol that names only one definition (`%inspected-definition`). We
 chose this small step because what it teaches lasts: find the definition,
 change its text, install it. When the editor comes, the same command will
 open it there.
@@ -330,8 +338,8 @@ needed here.
 
 ## Two traps in the library
 
-Two mistakes on the way are worth telling, because the library sets both
-traps for anyone who adds to it.
+We made two mistakes on the way, and the library sets both traps for anyone
+who adds to it.
 
 The first version of completion failed at once, saying that the function
 `SYMBOL` was undefined. The code called `do-symbols`, the standard macro

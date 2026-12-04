@@ -2724,13 +2724,13 @@ fn a_symbol_leads_to_its_definition_and_edit_puts_it_in_the_listener() {
         definition.contains("(defun hello () 'hi)"),
         "its source: {definition}"
     );
-    // The bar's *Edit* was made with the inspector, not applying to a
-    // symbol; shown a definition, it applies.
-    let edit = node_id(&symbol, "BUTTON", " (:LABEL \"Edit\" :ENABLED NIL")
-        .unwrap_or_else(|| panic!("Edit is in the bar: {symbol}"));
+    // The bar's *Edit* applies to a symbol that names one definition, and
+    // still to the definition when it is shown.
+    let edit = node_id(&symbol, "BUTTON", " (:LABEL \"Edit\" :ENABLED T)")
+        .unwrap_or_else(|| panic!("Edit is in the bar and applies: {symbol}"));
     assert!(
-        definition.contains(&format!("(:SET {edit} :ENABLED T)")),
-        "Edit applies: {definition}"
+        !definition.contains(&format!("(:SET {edit} :ENABLED NIL)")),
+        "Edit still applies: {definition}"
     );
     q.post_event(&format!("(:click :target {edit})"));
     let edited = settle(&mut q);
@@ -2770,8 +2770,8 @@ fn a_generic_function_keeps_its_slots() {
     );
 }
 
-/// Inspecting a function shows its name and the definition that made it
-/// (#321).
+/// Inspecting a function shows its name and the definition that made it,
+/// and Edit in the bar puts that definition in the listener (#321).
 #[test]
 fn a_function_shows_its_definition() {
     let (mut q, first) = listener();
@@ -2788,6 +2788,16 @@ fn a_function_shows_its_definition() {
     assert!(
         function.contains("\"#<QUOKKA-DEBUG:DEFINITION :FUNCTION HELLO>\""),
         "{function}"
+    );
+    // *Edit* reaches the function's source from here, with no click on the
+    // definition's row first.
+    let edit = node_id(&function, "BUTTON", " (:LABEL \"Edit\" :ENABLED T)")
+        .unwrap_or_else(|| panic!("Edit applies to a function: {function}"));
+    q.post_event(&format!("(:click :target {edit})"));
+    let edited = settle(&mut q);
+    assert!(
+        edited.contains("\"(defun hello () 'hi)\""),
+        "the source goes to the listener's form: {edited}"
     );
 }
 
