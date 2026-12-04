@@ -135,8 +135,8 @@ Seven of the nine phases on the roadmap are finished, the last on 3 Dec
 environment you would do daily work in, is under way, with the Tower of
 Hanoi and the Rolodex run in full as its gate: a definition has an editor of
 its own, which installs it on Cmd-Enter, a browser lists every package's
-definitions, and a package opens as one text whose install changes only
-what was changed in it. Then comes phase 8, images, sound and a frame
+definitions, a package opens as one text whose install changes only
+what was changed in it, and the screen has desktops, one per task. Then comes phase 8, images, sound and a frame
 clock for games. There is no pretty printer and no
 pathnames yet, and Quokka is not yet as fast as we want it.
 

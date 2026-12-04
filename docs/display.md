@@ -524,8 +524,10 @@ it. Phase 4 sent a tree of one viewer, the listener; since phase 5 step E,
 `open-viewer` splits the tile with the focus along its longer side (#207),
 and one tile can be zoomed to fill the surface while the tree under it stays
 as it was. A tile the page already has is sent as its number alone, `(:tile
-id nil)`, so its contents stay; one it does not have is sent whole. The
-window manager proper, with desktops and templates, is phase 7's.
+id nil)`, so its contents stay; one it does not have is sent whole. Since
+phase 7 step C (#326) the tree is the shown desktop's, with a strip of the
+desktops docked above it as the command line is docked under it: both are
+ordinary viewers at weight 0, so the protocol did not change.
 
 ### 9. Streams are Gray streams
 

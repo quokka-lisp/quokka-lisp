@@ -8,8 +8,9 @@
 > opened. This chapter gives the screen named places, *slots*, that a
 > program opens viewers into, and shows how little the tree had to change.
 
-*Status: done, step F of phase 6 (#304), for one desktop. Desktops, and a
-system that opens its own layout, are phase 7's (#269).*
+*Status: done, step F of phase 6 (#304). Since phase 7 a layout can be a
+desktop of its own (chapter 134); a system that opens its own layout is
+step D of phase 7 (#327).*
 
 ## A layout of named slots
 
@@ -70,14 +71,20 @@ false`.
 
 ## Where a layout goes
 
-In phase 7 a program will have a desktop of its own, and its layout will
-fill it. With one desktop, the layout has to share the screen with the
-listener the program was typed into, and we did not want opening a layout
-to take that away. So `open-layout` puts a layout where `open-viewer` puts
-a viewer, in the half of the focused tile that a split makes. The slots'
-names are looked up in the most recent layout opened that has them, so a
-layout opened twice is filled in its newer copy, the one just put on the
-screen.
+`open-layout` puts a layout where `open-viewer` puts a viewer, in the half
+of the focused tile that a split makes, so the listener the program was
+typed into stays. The slots' names are looked up in the most recent layout
+opened that has them, so a layout opened twice is filled in its newer
+copy, the one just put on the screen.
+
+When we built slots there was only one desktop, so a layout always had to
+share the screen with that listener, and putting it beside the focused
+tile was the only choice that did not take the listener away. Phase 7 gave
+the environment several desktops (chapter 134), and `(open-desktop :layout
+'rolodex-layout)` now makes a desktop that is the layout and nothing else,
+which is where an application will open. `open-layout` still puts a layout
+beside your work, on the desktop you are on, and each desktop keeps its
+own slots.
 
 ## What did it cost?
 

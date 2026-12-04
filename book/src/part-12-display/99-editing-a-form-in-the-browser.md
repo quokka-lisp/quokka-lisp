@@ -59,8 +59,8 @@ At the gate there was one viewer, and we expected the window manager that
 splits the screen to be phase 6's, though the protocol already described
 splits. It came sooner: phase 5 put every viewer in a tile, with *Split*,
 *Zoom* and *Close* on its frame (chapter 112), and phase 6 added a layout
-of named slots (chapter 126). Desktops, and switching between them, are
-still phase 7's. Results were text, and clicking one did nothing; chapter
+of named slots (chapter 126), and phase 7 several desktops to switch
+between (chapter 134). Results were text, and clicking one did nothing; chapter
 112 made them presentations you can click and inspect, in phase 5 as we
 had planned. The world, once the page was closed, was gone unless you had
 saved it with the button. Saving as you go, which we had put in phase 6,

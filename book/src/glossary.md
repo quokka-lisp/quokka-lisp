@@ -251,6 +251,9 @@ from the reference that points at it. "Cons" is short for "construct".
 <a id="content-hash"></a>
 **Content hash.** A hash computed from what a key contains rather than where it lives, so that two equal keys that are different objects meet in one bucket. Quokka's looks a bounded way into conses and vectors, and gives an object with nothing but its identity a number for its type, so the collector moving it never changes the hash. It is also `sxhash`. ([59](part-6-self-hosting/59-hash-tables-finished.md))
 
+<a id="context-switch"></a>
+**Context switch.** Changing which of several things the machine works on by saving the state of the one that stops and loading the state of the next: an operating system saves one process's registers and loads another's. Quokka switches desktops this way, keeping the shown desktop's tree, zoom and focus in the variables every part of the environment already reads. ([134](part-15-environment/134-desktops.md))
+
 <a id="continuation"></a>
 **Continuation.** What remains to be done after the current computation finishes. In Quokka's interpreter they are [frames](#frame) on the evaluator's stack, ordinary heap objects rather than an abstraction. The compiled machine's [call frames](#call-frame) are the same idea, and the debugger shows them. ([9](part-2-reading-and-running/09-what-a-form-means.md), [86](part-10-frames/86-frames-keep-their-calls.md), [89](part-10-frames/89-the-debugger.md))
 
@@ -311,7 +314,7 @@ name) or a character (a string of one); `string` turns any into a string.
 ([45](part-6-self-hosting/45-sequences.md))
 
 <a id="desktop"></a>
-**Desktop.** A named arrangement of viewers that you switch between, one per task. The idea is *Rooms*, built for Interlisp-D at Xerox PARC in 1986. Quokka has one desktop so far; desktops of their own are phase 7's. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [126](part-14-tables/126-slots.md))
+**Desktop.** A named arrangement of viewers that you switch between, one per task: a tree of tiles with its zoom, its focus and its layout's slots. The idea is *Rooms*, built for Interlisp-D at Xerox PARC in 1986. A strip above the tiles shows the desktops, F8 and Shift-F8 move between them, and an application will open on one of its own. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [126](part-14-tables/126-slots.md), [134](part-15-environment/134-desktops.md))
 
 <a id="devtools-protocol"></a>
 **DevTools protocol.** The messages a browser's developer tools send it to inspect and drive a page: open one, evaluate an expression in it, reload it, crash it. A test can send them too, which is how the page with storage is tested in a real browser. ([117](part-13-presentations/117-a-world-that-keeps-itself.md))

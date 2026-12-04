@@ -190,6 +190,10 @@
          (format nil "an instance of ~S" (class-name (class-of object))))
         (t (format nil "~(~A~)" (type-of object)))))
 
+;;; On a desktop made from a layout with a `:tools` slot, the inspector
+;;; opens there (#326).
+(defmethod viewer-preferred-slot ((viewer inspector)) :tools)
+
 ;;; It shows a person's objects, so it prints them as the command loop
 ;;; does, not in its own package.
 (defmethod viewer-package ((viewer inspector)) *package*)

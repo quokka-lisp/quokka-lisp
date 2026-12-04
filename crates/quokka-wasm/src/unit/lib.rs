@@ -422,7 +422,7 @@ fn frames_raw_keys_and_pointers_reach_a_viewer() {
     let first = q_ids(&mut seen, &settle(&mut q));
     assert_eq!(
         first,
-        "((:RESET (:TILE R1 (:EVENTS (:KEY-DOWN :KEY-UP) :KEYS (\"F6\" \"Shift+F6\") :EVERY-FRAME T) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Ticker\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"0.00 NIL\"))) :PROTOCOL 2) (:FOCUS R1))"
+        "((:RESET (:TILE R1 (:EVENTS (:KEY-DOWN :KEY-UP) :KEYS (\"F6\" \"Shift+F6\" \"F8\" \"Shift+F8\") :EVERY-FRAME T) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Ticker\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"0.00 NIL\"))) :PROTOCOL 2) (:FOCUS R1))"
     );
     q.post_event("(:frame :seconds 0.25)");
     q.post_event("(:frame :seconds 0.25)");
@@ -586,7 +586,7 @@ fn the_environment_shows_its_surface_and_redraws_what_changed() {
     let (mut q, first) = counter();
     assert_eq!(
         q_ids(&mut seen, &first),
-        "((:RESET (:TILE R1 (:KEYS (\"F6\" \"Shift+F6\")) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Counter\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"count 0\"))) :PROTOCOL 2) (:FOCUS R1))"
+        "((:RESET (:TILE R1 (:KEYS (\"F6\" \"Shift+F6\" \"F8\" \"Shift+F8\")) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Counter\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"count 0\"))) :PROTOCOL 2) (:FOCUS R1))"
     );
     assert!(q.busy(), "waiting for the person");
     q.post_event("(:key :key \"ArrowUp\" :code \"ArrowUp\")");
@@ -817,8 +817,8 @@ fn the_listener_shows_a_prompt_and_an_editor() {
     assert!(first.starts_with("((:THEME (:NAME \"Quokka\""), "{first}");
     let first = without_theme(&first);
     assert!(
-        first.starts_with("((:RESET (:SPLIT :VERTICAL (1 (:TILE "),
-        "the tiles, and the command line under them: {first}"
+        first.starts_with("((:RESET (:SPLIT :VERTICAL (0 (:TILE "),
+        "the strip of desktops, the tiles, and the command line under them: {first}"
     );
     assert!(first.contains("(:TITLE T) \"Listener\")"), "{first}");
     assert!(first.contains("\"CL-USER> \""), "{first}");
@@ -1538,6 +1538,165 @@ fn a_layout_has_slots_that_viewers_open_into() {
         wrong.contains("There is no slot :NOWHERE on the surface."),
         "{wrong}"
     );
+}
+
+// ---- desktops (#326) --------------------------------------------------------
+
+/// The strip above the tiles names *Desktop 1* and has a `+`; a new desktop
+/// has a listener of its own and the focus; F8 and Shift-F8 go round the
+/// desktops, each giving the focus back to the form it had; a desktop's
+/// button on the strip shows it; and a reload keeps every desktop and
+/// shows the one that was shown.
+#[test]
+fn desktops_each_keep_their_own_tiles() {
+    let (mut q, first) = listener();
+    let first_form = focused(&first);
+    assert!(first.contains("\"Desktop 1\""), "{first}");
+    assert!(first.contains("(:LABEL \"+\" :ENABLED T)"), "{first}");
+
+    let opened = at_listener(&mut q, &first, "(quokka-ui:open-desktop)");
+    assert!(opened.contains("\"Desktop 2\""), "{opened}");
+    assert!(opened.contains("(:LAYOUT "), "{opened}");
+    let second_form = focused(&opened);
+    assert_ne!(second_form, first_form, "{opened}");
+
+    // The first listener's tile comes back whole, with the form typed
+    // there, and the focus goes to its new prompt.
+    q.post_event(&format!(
+        "(:key :target {second_form} :key \"F8\" :code \"F8\")"
+    ));
+    let next = settle(&mut q);
+    assert!(next.contains("\"(quokka-ui:open-desktop)\""), "{next}");
+    let first_prompt = focused(&next);
+    assert_ne!(first_prompt, second_form, "{next}");
+    q.post_event(&format!(
+        "(:key :target {first_prompt} :key \"F8\" :code \"F8\" :modifiers (:shift))"
+    ));
+    let back = settle(&mut q);
+    assert!(back.contains(&format!("(:FOCUS {second_form})")), "{back}");
+
+    // An inspector beside the second listener takes the focus; leaving by
+    // the strip's button, which the strip gets the focus for, and coming
+    // back with F8 finds the inspector with it again, not the first tile.
+    let inspected = at_listener(&mut q, &back, "(inspect 42)");
+    assert!(inspected.contains("\"Inspector · fixnum\""), "{inspected}");
+    let inspector = focused(&inspected);
+    assert_ne!(inspector, second_form, "{inspected}");
+    let first_button = node_id(&inspected, "BUTTON", " (:LABEL \"Desktop 1\" :ENABLED T")
+        .or_else(|| node_id(&back, "BUTTON", " (:LABEL \"Desktop 1\" :ENABLED T"))
+        .expect("Desktop 1");
+    let shown = click(&mut q, first_button);
+    assert!(
+        shown.contains(&format!("(:FOCUS {first_prompt})")),
+        "{shown}"
+    );
+    q.post_event(&format!(
+        "(:key :target {first_prompt} :key \"F8\" :code \"F8\")"
+    ));
+    let again = settle(&mut q);
+    assert!(again.contains(&format!("(:FOCUS {inspector})")), "{again}");
+    q.post_event(&format!(
+        "(:key :target {inspector} :key \"F8\" :code \"F8\")"
+    ));
+    let shown = settle(&mut q);
+    assert!(
+        shown.contains(&format!("(:FOCUS {first_prompt})")),
+        "{shown}"
+    );
+    let named = at_listener(
+        &mut q,
+        &shown,
+        "(mapcar #'quokka-ui:desktop-name (quokka-ui:desktops))",
+    );
+    assert!(
+        named.contains("(\\\"Desktop 1\\\" \\\"Desktop 2\\\")"),
+        "{named}"
+    );
+
+    let (_, reloaded) = reload_snapshot(&mut q);
+    assert!(reloaded.contains("\"Desktop 2\""), "{reloaded}");
+    assert!(
+        reloaded.contains("(:LABEL \"Desktop 2\" :ENABLED T)"),
+        "Desktop 1 is shown, so Desktop 2 is the button: {reloaded}"
+    );
+}
+
+/// A desktop made from a layout template has the template's empty slots,
+/// `open-viewer :slot` fills them, and an inspector goes into a `:tools`
+/// slot by itself; the slots are that desktop's, so the first desktop has
+/// no `:tools`. The listener that prints the value is on the first
+/// desktop, which the form shows again before it returns.
+#[test]
+fn a_desktop_made_from_a_layout_has_its_slots() {
+    let (mut q, first) = laid_out();
+    let defined = at_listener(
+        &mut q,
+        &first,
+        "(define-layout tooled () (:side-by-side (:slot :main) (:slot :tools)))",
+    );
+    let opened = at_listener(
+        &mut q,
+        &defined,
+        "(let ((notes (progn (open-desktop :name \"Notes\" :layout 'two) \
+                             (open-viewer 'note :text \"hello\" :slot :detail) \
+                             (text (viewer-in-slot :detail)))) \
+               (tools (progn (open-desktop :name \"Tools\" :layout 'tooled) \
+                             (inspect 42) \
+                             (type-of (viewer-in-slot :tools))))) \
+           (show-desktop (first (desktops))) \
+           (list notes tools (mapcar #'desktop-name (desktops)) (viewer-in-slot :tools)))",
+    );
+    assert!(opened.contains("\"hello\""), "{opened}");
+    assert!(opened.contains("\"Inspector · fixnum\""), "{opened}");
+    assert!(
+        opened.contains(
+            "(\\\"hello\\\" QUOKKA-ENV:INSPECTOR (\\\"Desktop 1\\\" \\\"Notes\\\" \\\"Tools\\\") NIL)"
+        ),
+        "{opened}"
+    );
+}
+
+/// *Close Desktop* asks what a viewer on it asks before it is closed, closes
+/// every viewer on it, and shows the desktop before it; the last desktop
+/// stays.
+#[test]
+fn close_desktop_asks_and_shows_the_one_before() {
+    let (mut q, first) = listener();
+    let line = node_id(
+        &first,
+        "EDITOR",
+        " (:TEXT \"\" :START 0 :END 0 :KEYS (\"Enter\" \"Escape\"))",
+    )
+    .expect("the command line's editor");
+    let last = type_in(&mut q, line, "Close Desktop", "Enter");
+    assert!(
+        last.contains("Close Desktop does not apply now: the last desktop stays."),
+        "{last}"
+    );
+    let defined = at_listener(
+        &mut q,
+        &first,
+        "(defpackage :closing (:use :common-lisp :quokka-ui)) (in-package :closing) \
+         (define-viewer note () ((text :initarg :text :reader text))) \
+         (defmethod display-viewer ((v note) stream) (write-string (text v) stream)) \
+         (defmethod viewer-close-question ((v note)) \"Lose the note?\")",
+    );
+    let opened = at_listener(
+        &mut q,
+        &defined,
+        "(progn (open-desktop) (open-viewer 'note :text \"kept\"))",
+    );
+    assert!(opened.contains("\"kept\""), "{opened}");
+    let asked = type_in(&mut q, line, "Close Desktop", "Enter");
+    assert!(asked.contains("(:DIALOG "), "{asked}");
+    assert!(asked.contains("\"Lose the note?\""), "{asked}");
+    let yes = node_id(&asked, "BUTTON", " (:LABEL \"Close Desktop\" :ENABLED T")
+        .or_else(|| node_id(&asked, "BUTTON", " (:LABEL \"Close\" :ENABLED T"))
+        .expect("the dialog's first button");
+    let closed = click(&mut q, yes);
+    assert!(closed.contains("(in-package :closing)"), "{closed}");
+    let named = at_listener(&mut q, &closed, "(mapcar #'desktop-name (desktops))");
+    assert!(named.contains("(\\\"Desktop 1\\\")"), "{named}");
 }
 
 // ---- drawing (#143) --------------------------------------------------------
@@ -2264,13 +2423,14 @@ fn zoom_and_close_are_commands() {
     let (mut q, opened) = hanoi();
     let zoom = node_id(&opened, "BUTTON", " (:LABEL \"Zoom\" :ENABLED T").expect("Zoom");
     let tile = node_id(&opened, "TILE", " (:KEYS").expect("tile");
+    let strip = node_id(&opened, "TILE", " NIL)) (1 ").expect("the strip's tile");
     q.post_event(&format!("(:click :target {zoom})"));
     let zoomed = settle(&mut q);
     assert!(
         zoomed.contains(&format!(
-            "(:LAYOUT (:SPLIT :VERTICAL (1 (:TILE {tile} NIL)) (0 (:TILE "
+            "(:LAYOUT (:SPLIT :VERTICAL (0 (:TILE {strip} NIL)) (1 (:TILE {tile} NIL)) (0 (:TILE "
         )),
-        "{zoomed}"
+        "the strip of desktops, the zoomed tile alone, and the command line: {zoomed}"
     );
     q.post_event(&format!("(:click :target {zoom})"));
     let back = settle(&mut q);
@@ -2279,9 +2439,12 @@ fn zoom_and_close_are_commands() {
     q.post_event(&format!("(:click :target {close})"));
     let closed = settle(&mut q);
     assert!(
-        closed.contains("(:LAYOUT (:SPLIT :VERTICAL (1 (:TILE "),
+        closed.contains(&format!(
+            "(:LAYOUT (:SPLIT :VERTICAL (0 (:TILE {strip} NIL)) (1 (:TILE "
+        )),
         "one tile left: {closed}"
     );
+    assert!(!closed.contains(":HORIZONTAL"), "one tile left: {closed}");
 }
 
 /// `define-viewer` is a `defclass` and one method per option, as the

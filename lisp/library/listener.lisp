@@ -1074,6 +1074,7 @@
 (defun %make-environment-surface ()
   (setq %debugger-enabled t)
   (setq *command-line* (make-instance 'command-line))
+  (setq *desktop-strip* (make-instance 'desktop-strip))
   (setq *listener* (make-instance 'listener)))
 
 (setq *environment-surface* #'%make-environment-surface)

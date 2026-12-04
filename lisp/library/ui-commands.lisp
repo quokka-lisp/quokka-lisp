@@ -139,7 +139,15 @@
 
 ;;; The command named NAME, or nil.
 (defun find-command (name)
-  (find name %commands :key #'command-name))
+  (%find-command-in name %commands))
+
+;;; The loop written out, with `eq`: every button drawn finds its command
+;;; by name, and `find` with `:key` parsed its keywords at every call, so
+;;; each command defined made every button in the system dearer (#326).
+(defun %find-command-in (name commands)
+  (cond ((null commands) nil)
+        ((eq (command-name (car commands)) name) (car commands))
+        (t (%find-command-in name (cdr commands)))))
 
 ;;; A command's name as the command line takes it: STEP-FORWARD is "Step
 ;;; Forward".
@@ -359,12 +367,21 @@
 ;;; not, the reason its `:when` left.
 (defmethod viewer-frame-cache-value ((viewer viewer))
   (cons (%title-text (viewer-title viewer))
-        (mapcan (lambda (command)
-                  (if (%bar-command-p command)
-                      (multiple-value-bind (enabled reason) (%command-state command viewer)
-                        (list (command-name command) (command-label command) enabled reason))
-                      nil))
-                (viewer-commands viewer))))
+        (%bar-command-states (viewer-commands viewer) viewer)))
+
+;;; For each of COMMANDS in the bar, its name, label, whether it applies
+;;; and why not, one list. The loop written out: it runs for every visible
+;;; viewer after every event, over every command a viewer has, and `mapcan`
+;;; with a closure cost each command that is not in the bar as much as
+;;; drawing a button (#326, when four commands on the desktops came).
+(defun %bar-command-states (commands viewer)
+  (cond ((null commands) nil)
+        ((%bar-command-p (car commands))
+         (let ((command (car commands)))
+           (multiple-value-bind (enabled reason) (%command-state command viewer)
+             (list* (command-name command) (command-label command) enabled reason
+                    (%bar-command-states (cdr commands) viewer)))))
+        (t (%bar-command-states (cdr commands) viewer))))
 
 ;;; A viewer whose frame only the two default methods above draw. Its cache
 ;;; value is the title and the bar commands' states, and its frame records
@@ -782,7 +799,9 @@
 ;;; surface: the tile with the focus is split along its longer side and the
 ;;; viewer put in the new half, with the focus; or, given SLOT, put in the
 ;;; slot of that name of a layout on the surface, in place of what is there
-;;; (`ui-layouts.lisp`, #304). SLOT is not an initarg of the viewer. Made
+;;; (`ui-layouts.lisp`, #304). Without SLOT, a viewer whose class names a
+;;; slot (`viewer-preferred-slot`, an inspector `:tools`) goes into it when
+;;; the surface has one (#326). SLOT is not an initarg of the viewer. Made
 ;;; where it is called, placed by the command loop (#149); a slot that is on
 ;;; no layout is the caller's error. Answers the viewer.
 (defun open-viewer (viewer &rest initargs &key slot &allow-other-keys)
@@ -798,9 +817,13 @@
                                (push (car tail) kept)
                                (push (cadr tail) kept)))))))
     (call-in-command-loop (lambda ()
-                            (if slot
-                                (%place-viewer-in-slot viewer slot)
-                                (%place-viewer viewer))))
+                            (let ((slot (or slot
+                                            (let ((preferred (viewer-preferred-slot viewer)))
+                                              (and preferred (%slot-entry preferred)
+                                                   preferred)))))
+                              (if slot
+                                  (%place-viewer-in-slot viewer slot)
+                                  (%place-viewer viewer)))))
     viewer))
 
 (defun %place-viewer (viewer)

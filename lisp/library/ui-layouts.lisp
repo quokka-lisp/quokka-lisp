@@ -19,8 +19,9 @@
 ;;;;
 ;;;; A layout is opened where `open-viewer` would put a viewer (decision 2):
 ;;;; the tile with the focus is split and the layout fills the new half, so
-;;;; the listener the form was typed into stays. Desktops of their own, and
-;;;; a system's `(:layout ...)`, are phase 7's (#269).
+;;;; the listener the form was typed into stays. A desktop of its own made
+;;;; from a layout is `open-desktop :layout` (`ui-desktops.lisp`, #326); a
+;;;; system's `(:layout ...)` is step D of phase 7 (#327).
 
 ;;; Layout name → its specification, as `define-layout` was given it.
 (defvar %layouts (make-hash-table :test 'eq))
@@ -168,6 +169,13 @@
 
 ;;; ------------------------------------------------------------------------
 ;;; Viewers in slots
+
+;;; The slot a viewer of this class goes into when `open-viewer` is not
+;;; told one and the surface has a slot of that name, or nil: the design's
+;;; rule that a new viewer goes into the slot for its kind, an inspector
+;;; into `:tools` (#326). Otherwise it splits the tile with the focus.
+(defgeneric viewer-preferred-slot (viewer))
+(defmethod viewer-preferred-slot ((viewer viewer)) nil)
 
 ;;; Put VIEWER in the slot NAME, with the focus, in place of what is there:
 ;;; the empty slot or another viewer, which is simply dropped. Unsaved work

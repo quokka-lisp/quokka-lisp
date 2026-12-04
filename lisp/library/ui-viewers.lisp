@@ -679,8 +679,9 @@
 ;;;
 ;;; The surface is a tree: a viewer, or `(:split direction (weight
 ;;; layout)...)`, direction `:horizontal` (side by side) or `:vertical`.
-;;; `open-viewer` splits it (#207); the window manager proper, with
-;;; desktops and templates, is phase 7's. One viewer can be **zoomed** to
+;;; `open-viewer` splits it (#207). It is the tree of the desktop shown;
+;;; switching desktops saves it and loads another (`ui-desktops.lisp`,
+;;; #326). One viewer can be **zoomed** to
 ;;; fill the surface for a while: the tree under it does not change, so
 ;;; zooming again puts every tile back where it was.
 
@@ -704,21 +705,27 @@
 ;;; (`ui-commands.lisp`).
 (defvar *command-line* nil)
 (defvar %command-target nil)
+;;; The strip of desktops, docked above the tiles (`ui-desktops.lisp`).
+(defvar *desktop-strip* nil)
 
 ;;; What the page shows: the zoomed viewer alone, or the whole tree, with
-;;; the command line docked under it if there is one (`ui-commands.lisp`); a
-;;; weight of 0 is the page's sign for "as high as its contents".
+;;; the strip of desktops docked above it and the command line under it if
+;;; there are those (`ui-desktops.lisp`, `ui-commands.lisp`); a weight of 0
+;;; is the page's sign for "as high as its contents".
 (defun %shown-layout ()
   (let ((tiles (if (and %zoomed (member %zoomed (%layout-viewers *surface*)))
                    %zoomed
                    *surface*)))
-    (if (and *command-line* tiles)
-        (list :split :vertical (list 1 tiles) (list 0 *command-line*))
+    (if (and tiles (or *command-line* *desktop-strip*))
+        (list* :split :vertical
+               (append (and *desktop-strip* (list (list 0 *desktop-strip*)))
+                       (list (list 1 tiles))
+                       (and *command-line* (list (list 0 *command-line*)))))
         tiles)))
 
-;;; The viewers in tiles on the page: the visible ones but the command line.
+;;; The viewers in tiles on the page: the visible ones but the docked ones.
 (defun %tile-viewers ()
-  (remove *command-line* (visible-viewers)))
+  (remove *desktop-strip* (remove *command-line* (visible-viewers))))
 
 (defun %layout-viewers (layout)
   (cond ((null layout) nil)
@@ -776,12 +783,20 @@
   (dolist (viewer (%layout-viewers *surface*))
     (%mark-shown (viewer-tile viewer) nil)
     (setf (%tile-frame-value (viewer-tile viewer)) nil))
+  ;; Every viewer is told it was restarted, not only the visible ones: a
+  ;; listener a zoom hides, or on a desktop out of sight, may have been
+  ;; abandoned inside a form as much as one in sight (#326).
+  (when restart
+    (dolist (viewer (append (visible-viewers)
+                            (remove-if (lambda (viewer) (member viewer (visible-viewers)))
+                                       (%layout-viewers *surface*))
+                            (%other-desktops-viewers)))
+      (%run-command (lambda () (viewer-restarted viewer)))))
   (dolist (viewer (visible-viewers))
     ;; Each as a command: an error in `viewer-restarted` or `display-viewer`
     ;; is reported in the viewer and the surface is shown all the same.
     ;; Outside any handler, it ended the program, which was started again
     ;; and failed again, and was stopped after three tries (#157, #230).
-    (when restart (%run-command (lambda () (viewer-restarted viewer))))
     (%run-command (lambda () (%redisplay-frame viewer)))
     (when (viewer-display-time viewer)
       (%run-command (lambda () (%redisplay-contents viewer)))))
