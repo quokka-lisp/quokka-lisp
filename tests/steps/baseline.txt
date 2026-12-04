@@ -43,8 +43,8 @@ draw-rectangle 3532
 redisplay-picture 101178
 redisplay-frame 5742
 redisplay-100-rows 3244759
-redisplay-100-button-rows 4807870
-redisplay-100-updating-rows 582257
+redisplay-100-button-rows 4849270
+redisplay-100-updating-rows 583085
 ash-right 119
 ash-left 101
 logand 90

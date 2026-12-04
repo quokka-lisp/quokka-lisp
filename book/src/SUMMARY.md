@@ -176,6 +176,10 @@
 - [The Rolodex as a test](part-14-tables/129-the-rolodex-as-a-test.md)
 - [Drawing only what changed](part-14-tables/130-drawing-only-what-changed.md)
 
+# Part XV · The environment
+
+- [An editor for one definition](part-15-environment/131-an-editor-for-one-definition.md)
+
 # Looking ahead
 
 - [The environment, on paper](looking-ahead/the-environment-on-paper.md)

@@ -184,8 +184,9 @@
           (*read-base* 10))
       (load (make-string-input-stream (subseq payload (+ newline 1)))))))
 
-;;; A listener entry from the listener journal: eight fields, read with the
-;;; standard syntax and no `#.` (`%journal-transcript`). Its form is
+;;; A listener entry from the listener journal: nine fields (eight before
+;;; #324), read with the standard syntax and no `#.`
+;;; (`%journal-transcript`). Its form is
 ;;; evaluated again if it finished the first time, and the environment's
 ;;; listener shows it again; one that was not run again (Stop ended it,
 ;;; replay asked the host for an answer the journal does not hold, or it ran
@@ -195,13 +196,15 @@
 (defun %replay-transcript (payload &optional not-run)
   (let ((fields (with-standard-io-syntax
                   (let ((*read-eval* nil)) (read-from-string payload)))))
-    (unless (and (%proper-list-p fields) (member (length fields) '(5 8))
+    (unless (and (%proper-list-p fields) (member (length fields) '(5 8 9))
                  (every (lambda (f) (or (null f) (stringp f))) (subseq fields 0 5)))
       (error "not a listener entry: ~S" payload))
-    (destructuring-bind (before after text output values &optional ended answers (main t)) fields
+    (destructuring-bind (before after text output values
+                         &optional ended answers (main t) pinned)
+        fields
       (let ((why (cond (not-run)
                        ((= (length fields) 5) nil)
                        ((not (eq ended :done)) "Stop ended it")
                        (t (%replay-listener-form text before answers)))))
         (when (and main *listener*)
-          (%restore-entry *listener* before after text output values why))))))
+          (%restore-entry *listener* before after text output values why pinned))))))

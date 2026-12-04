@@ -2759,10 +2759,10 @@ fn presentation_before(shown: &str, text: &str) -> u64 {
 }
 
 /// Inspecting a symbol leads to its definition, whose source shows under
-/// the table, and *Edit* puts that source in the listener's form at the
-/// bottom, which takes the focus (#321).
+/// the table, and *Edit* opens that source in the definition editor, which
+/// takes the focus (#321, #324).
 #[test]
-fn a_symbol_leads_to_its_definition_and_edit_puts_it_in_the_listener() {
+fn a_symbol_leads_to_its_definition_and_edit_opens_it() {
     let (mut q, first) = listener();
     let shown = type_forms(&mut q, &first, &["(defun hello () 'hi)", "'hello"]);
     let value = presentation_before(&shown, "\"HELLO\"");
@@ -2801,13 +2801,13 @@ fn a_symbol_leads_to_its_definition_and_edit_puts_it_in_the_listener() {
     );
     q.post_event(&format!("(:click :target {edit})"));
     let edited = settle(&mut q);
+    assert!(edited.contains("\"Edit · HELLO\""), "{edited}");
+    let editor = focused(&edited);
     assert!(
-        edited.contains("\"(defun hello () 'hi)\""),
-        "the source goes to the listener's form: {edited}"
-    );
-    assert!(
-        edited.contains("(:FOCUS "),
-        "which takes the focus: {edited}"
+        edited.contains(&format!(
+            "(:EDITOR {editor} (:TEXT \"(defun hello () 'hi)\""
+        )),
+        "the source is in the editor, which has the focus: {edited}"
     );
 }
 
@@ -2838,7 +2838,7 @@ fn a_generic_function_keeps_its_slots() {
 }
 
 /// Inspecting a function shows its name and the definition that made it,
-/// and Edit in the bar puts that definition in the listener (#321).
+/// and Edit in the bar opens that definition in an editor (#321, #324).
 #[test]
 fn a_function_shows_its_definition() {
     let (mut q, first) = listener();
@@ -2862,9 +2862,147 @@ fn a_function_shows_its_definition() {
         .unwrap_or_else(|| panic!("Edit applies to a function: {function}"));
     q.post_event(&format!("(:click :target {edit})"));
     let edited = settle(&mut q);
+    assert!(edited.contains("\"Edit · HELLO\""), "{edited}");
     assert!(
-        edited.contains("\"(defun hello () 'hi)\""),
-        "the source goes to the listener's form: {edited}"
+        edited.contains("(:TEXT \"(defun hello () 'hi)\""),
+        "the source is in the editor: {edited}"
+    );
+}
+
+// ---- the definition editor (#324) ---------------------------------------------
+
+/// The listener's form at the bottom, from the message that made it.
+fn listener_input(messages: &str) -> u64 {
+    node_id(
+        messages,
+        "EDITOR",
+        " (:TEXT \"\" :START 0 :END 0 :KEYS (\"Enter\" \"Meta",
+    )
+    .unwrap_or_else(|| panic!("the listener's input: {messages}"))
+}
+
+/// The button LABEL in the frame of the tile titled TITLE, the tile made in
+/// MESSAGES.
+fn tile_button(messages: &str, title: &str, label: &str) -> u64 {
+    let at = messages
+        .find(&format!("\"{title}\""))
+        .unwrap_or_else(|| panic!("a tile titled {title}: {messages}"));
+    node_id(&messages[at..], "BUTTON", &format!(" (:LABEL \"{label}\""))
+        .unwrap_or_else(|| panic!("{label} in the frame of {title}: {messages}"))
+}
+
+/// `ed` opens a definition in an editor beside the listener; a change marks
+/// the title; Cmd-Enter installs it by running it in the listener, read in
+/// the definition's package, which the listener itself does not move to;
+/// the editor says which version it made, and a reload keeps it.
+#[test]
+fn the_definition_editor_installs_on_cmd_enter() {
+    let (mut q, first) = listener();
+    let shown = type_forms(
+        &mut q,
+        &first,
+        &[
+            "(defpackage :shop (:use :common-lisp))",
+            "(in-package :shop)",
+            "(defun price () 1)",
+            "(in-package :cl-user)",
+            "(ed 'shop::price)",
+        ],
+    );
+    let input = listener_input(&shown);
+    assert!(shown.contains("\"Edit · PRICE\""), "{shown}");
+    assert!(shown.contains("\"function in SHOP, version 1\""), "{shown}");
+    let editor = focused(&shown);
+    let text = "(defun price () 2)";
+    let edited = edit(&mut q, editor, text);
+    assert!(edited.contains("\"Edit · PRICE · edited\""), "{edited}");
+    let installed = press(&mut q, editor, "Enter", "Enter", ":meta", text.len());
+    assert!(
+        installed.contains("\"installed: function in SHOP, version 2\""),
+        "{installed}"
+    );
+    assert!(installed.contains("\"Edit · PRICE\""), "{installed}");
+    assert!(
+        installed.contains("\"from the definition editor\""),
+        "the listener shows the install: {installed}"
+    );
+    assert!(
+        installed.contains("\"SHOP> \""),
+        "read in SHOP: {installed}"
+    );
+    assert!(
+        !installed.contains("(:FOCUS ") || focused(&installed) == editor,
+        "the editor keeps the focus: {installed}"
+    );
+    let price = type_in(&mut q, input, "(shop::price)", "Enter");
+    assert!(price.contains("\"2\""), "{price}");
+    assert!(
+        !price.contains("\"SHOP> \""),
+        "the listener stays in CL-USER: {price}"
+    );
+    let (mut again, reopened) = reopen(&mut q);
+    assert!(
+        reopened.contains("\"from the definition editor\""),
+        "{reopened}"
+    );
+    let price = ask(&mut again, &reopened, "(shop::price)");
+    assert!(price.contains("\"2\""), "replayed in SHOP: {price}");
+    assert!(price.contains("\"CL-USER> \""), "{price}");
+}
+
+/// Close asks first while the text has changes not installed, and Revert
+/// puts the installed text back; a definition installed from the listener
+/// meanwhile is noticed, and Revert takes its text.
+#[test]
+fn the_definition_editor_keeps_unsaved_text() {
+    let (mut q, first) = listener();
+    let shown = type_forms(&mut q, &first, &["(defun hello () 'hi)", "(ed 'hello)"]);
+    let input = listener_input(&shown);
+    let editor = focused(&shown);
+    let close = tile_button(&shown, "Edit · HELLO", "Close");
+    let revert = tile_button(&shown, "Edit · HELLO", "Revert");
+    edit(&mut q, editor, "(defun hello () 'changed)");
+    let asked = click(&mut q, close);
+    assert!(
+        asked.contains("\"Close without installing the changes to HELLO?\""),
+        "{asked}"
+    );
+    let cancel = node_id(&asked, "BUTTON", " (:LABEL \"Cancel\"").expect("Cancel");
+    click(&mut q, cancel);
+    let reverted = click(&mut q, revert);
+    assert!(reverted.contains("\"(defun hello () 'hi)\""), "{reverted}");
+    assert!(reverted.contains("\"Edit · HELLO\""), "{reverted}");
+    let elsewhere = type_in(&mut q, input, "(defun hello () 'other)", "Enter");
+    assert!(
+        elsewhere.contains("\"Edit · HELLO · a newer version is installed\""),
+        "{elsewhere}"
+    );
+    let newer = click(&mut q, revert);
+    assert!(newer.contains("\"(defun hello () 'other)\""), "{newer}");
+    let closed = click(&mut q, close);
+    assert!(
+        !closed.contains("Close without"),
+        "nothing to ask: {closed}"
+    );
+    assert!(!closed.contains("Edit · HELLO"), "{closed}");
+}
+
+/// *New Definition* opens an empty editor, and the first install makes it
+/// the editor of what its text defined.
+#[test]
+fn a_new_definition_becomes_what_it_defines() {
+    let (mut q, first) = listener();
+    let new = node_id(&first, "BUTTON", " (:LABEL \"New Definition\"").expect("New Definition");
+    let opened = click(&mut q, new);
+    assert!(opened.contains("\"New definition\""), "{opened}");
+    let editor = focused(&opened);
+    let text = "(defun fresh () 3)";
+    edit(&mut q, editor, text);
+    let installed = press(&mut q, editor, "Enter", "Enter", ":meta", text.len());
+    assert!(installed.contains("\"Edit · FRESH\""), "{installed}");
+    assert!(
+        installed.contains("\"installed: function in COMMON-LISP-USER, version 1\""),
+        "{installed}"
     );
 }
 

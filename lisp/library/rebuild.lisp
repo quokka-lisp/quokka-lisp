@@ -57,6 +57,7 @@
     "lisp/library/ui-tables.lisp" "lisp/library/ui-commands.lisp"
     "lisp/library/ui-fields.lisp" "lisp/library/ui-layouts.lisp" "lisp/library/ui-editing.lisp"
     "lisp/library/listener.lisp" "lisp/library/inspector.lisp"
+    "lisp/library/definition-editor.lisp"
     "lisp/library/stores.lisp" "lisp/library/journals.lisp"
     "lisp/library/rebuild.lisp" "lisp/library/packages.lisp"))
 

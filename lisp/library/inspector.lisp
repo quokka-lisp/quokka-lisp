@@ -211,36 +211,10 @@
   (setf (inspector-object v) (pop (%inspector-history v))))
 
 ;;; ------------------------------------------------------------------------
-;;; Editing a definition (#321)
+;;; Editing a definition (#321, #324)
 ;;;
-;;; Until the environment gives a definition an editor of its own (phase 7,
-;;; docs/design.md, *The world is a database of definitions*), *Edit* puts
-;;; its text in the listener's form at the bottom, as Up puts an earlier
-;;; form there (#200), and Enter installs the new version. It replaces what
-;;; was typed there, as Up does.
-
-;;; The listener on the surface whose form at the bottom can take a
-;;; definition's text: not one running a form, whose form at the bottom is
-;;; that form. Nil if there is none.
-(defun %listener-to-edit-in ()
-  (let ((listener (find-if (lambda (v) (typep v 'listener)) (visible-viewers))))
-    (if (and listener (not (%listener-busy listener))) listener nil)))
-
-;;; The text replaces the form's by a range, so that what the page has
-;;; not yet told the world is not wiped out (docs/display.md, decision 5),
-;;; and the form is the typed one again for Up and Down.
-(defun %edit-in-listener (definition)
-  (let* ((listener (%listener-to-edit-in))
-         (editor (listener-entry-editor (%input-entry listener))))
-    (replace-editor-text editor 0 (length (editor-text editor)) (definition-text definition))
-    (setf (%history-place listener) nil)
-    (%focus-viewer listener)))
-
-(define-command (edit-definition :applies-to definition :label "Edit Definition"
-                                 :when (and (definition-text d) (%listener-to-edit-in)))
-    (d)
-  "Put this definition's source in the listener's form, to change and enter again."
-  (%edit-in-listener d))
+;;; *Edit* in the inspector's bar opens the definition shown in the
+;;; definition editor (`definition-editor.lisp`), which defines the command.
 
 ;;; The definition *Edit* in the inspector's bar works on: the one shown;
 ;;; for a function, the definition that made it; for a symbol, the one
@@ -260,14 +234,6 @@
                    (if (and definitions (null (cdr definitions))) (car definitions) nil)))
                 (t nil))))
     (if (and definition (definition-text definition)) definition nil)))
-
-(define-command (edit-inspected-definition
-                 :applies-to inspector :label "Edit" :bar t
-                 :when (and (%inspected-definition (inspector-object v))
-                            (%listener-to-edit-in)))
-    (v)
-  "Put the source of the definition shown here in the listener's form, to change and enter again."
-  (%edit-in-listener (%inspected-definition (inspector-object v))))
 
 ;;; Show OBJECT in the inspector on the surface, or in a new one beside the
 ;;; tile with the focus. In the command loop.

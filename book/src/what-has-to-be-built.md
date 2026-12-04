@@ -328,6 +328,10 @@ chapter 128 files kept in the world. Chapter 129 meets the gate, with the
 Rolodex tutorial run as a test, and chapter 130 lets a viewer draw again
 only the rows whose inputs changed.
 
+Part XV is **phase 7**, the environment, and is being written as it is
+built. Chapter 131 gives a definition an editor of its own, whose text is
+installed by running it in the listener.
+
 The last chapter, *The environment, on paper*, is the design of what a
 person sees and uses once the phases are done, written before phase 4
 began. Phases 4 to 6 have built much of it, and it says what and where.
@@ -466,6 +470,7 @@ Each chapter answers one question.
 | 128 | [Files](part-14-tables/128-files.md) | Where does a file go in a world that may live in a browser tab, and what does closing a stream that failed half way leave behind? |
 | 129 | [The Rolodex as a test](part-14-tables/129-the-rolodex-as-a-test.md) | What did the Rolodex tutorial claim that was not true, and why could a reload not open its viewer? |
 | 130 | [Drawing only what changed](part-14-tables/130-drawing-only-what-changed.md) | How can a viewer drawn again after every event leave alone the rows that did not change? |
+| 131 | [An editor for one definition](part-15-environment/131-an-editor-for-one-definition.md) | Where is a definition changed, if not at the listener, and how does installing it keep everything the listener does with a form? |
 | — | [The environment, on paper](looking-ahead/the-environment-on-paper.md) | What did we decide a person would see and use once phases 4 to 8 are built, and what changes when a program is a live database of definitions instead of a pile of files? |
 
 Chapters 3 and 4 come before 5 and 6 because of the contracts-first rule: 3

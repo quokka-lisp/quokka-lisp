@@ -862,6 +862,15 @@
         (when next (%focus-viewer next)))))
   viewer)
 
+;;; What *Close* asks before it closes VIEWER, as `:confirm` asks (#303),
+;;; or nil to close at once, the default. The platform's mechanism for
+;;; unsaved work, as `close-viewer` is: whether there is any, and how to put
+;;; it, is the application's (#128); the definition editor asks when its
+;;; text has changes not installed (#324). A program that calls
+;;; `close-viewer` itself is not asked.
+(defgeneric viewer-close-question (viewer))
+(defmethod viewer-close-question ((viewer viewer)) nil)
+
 ;;; The viewer *Split* puts in the other half: the environment says which
 ;;; (the listener, `listener.lisp`), since the platform knows no viewer.
 (defvar *split-viewer-class* nil)
@@ -886,7 +895,7 @@
   (%place-viewer (make-instance *split-viewer-class*)))
 
 (define-command (close-tile :applies-to viewer :label "Close" :bar t
-                            :when (%closable-p v))
+                            :when (%closable-p v) :confirm (viewer-close-question v))
     (v)
   "Close this tile; the last one stays, and a slot is left empty."
   (close-viewer v))

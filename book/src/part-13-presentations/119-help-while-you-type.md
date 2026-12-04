@@ -280,26 +280,31 @@ row opens the definition, with its text under the table, as Cmd-click does:
           (t (list (cons "definitions" definitions))))))
 ```
 
-Seeing the source invites changing it, and phase 7 is where a definition
-gets an editor of its own, which installs a new version on Cmd-Enter
-(`docs/design.md`, *The world is a database of definitions*). Until then,
-*Edit*, in the inspector's bar, and *Edit Definition* on a definition's
-menu, put the definition's text in the listener's form at the bottom, as
-Up puts an earlier form there, and give that form the focus. Enter
-installs the new version, and if the text changed, the definition's
-`versions` count goes up. It replaces whatever was typed there, as Up
-does, and does not apply while a form runs, since then the form at the
-bottom is the running one.
+Seeing the source invites changing it. *Edit*, in the inspector's bar,
+and *Edit Definition* on a definition's menu, open the definition's text in
+the definition editor, a viewer of its own, where Cmd-Enter installs the
+changed version (chapter 131). *Edit* applies to a definition shown in the
+inspector, to a function, through the definition that made it, and to a
+symbol that names only one definition (`%inspected-definition`).
 
 Our first version of the bar's *Edit* applied only while the inspector
 showed a definition. The first time we tried it, on a function just
 written, the inspector showed the definition's row and a grey *Edit*, and
-it looked as if there were no way to edit at all. A person who inspects a function means its source, so *Edit* now
-applies to the function too, through the definition that made it, and to
-a symbol that names only one definition (`%inspected-definition`). We
-chose this small step because what it teaches lasts: find the definition,
-change its text, install it. When the editor comes, the same command will
-open it there.
+it looked as if there were no way to edit at all. A person who inspects a
+function means its source, which is why *Edit* reaches it from the function
+and from the symbol.
+
+### Editing in the listener's form
+
+The definition editor came with phase 7. Until then, from #321 to #324,
+*Edit* and *Edit Definition* put the definition's text in the listener's
+form at the bottom, as Up puts an earlier form there, and gave that form
+the focus, and Enter installed the new version. It replaced whatever was
+typed there, as Up does, and did not apply while a form ran, since then the
+form at the bottom was the running one. We chose that small step because
+what it taught lasted: find the definition, change its text, install it.
+It also showed what the listener lacks as an editor, one text at a time
+and every Enter a run, which chapter 131 begins from.
 
 ## A race we had lived with
 

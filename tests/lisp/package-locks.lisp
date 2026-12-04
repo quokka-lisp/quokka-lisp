@@ -35,7 +35,8 @@
 (progn (defun a-part () 1) (defun nconc (x) x))
 (nconc (list 1) (list 2))
 
-;;; The continue restart defines the name anyway. `ed` is one no test calls.
+;;; The continue restart defines the name anyway; `ed` is the system's own
+;;; in Quokka (#324), and this one replaces it.
 (handler-bind ((package-error #'continue))
   (eval '(defun ed (&optional x) (list :mine x))))
 (ed "notes")

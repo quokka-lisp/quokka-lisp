@@ -282,6 +282,8 @@ it was in. ([6](part-1-substrate/06-cheneys-algorithm.md))
 <a id="definition"></a>
 **Definition (object).** What a world keeps of a defining form evaluated at its top level: the kind and name, the form, the text it was written as with the comments directly above it, the file and position it came from, and the definitions it replaced, as versions. The first layer of the environment's database of definitions. ([84](part-9-definitions/84-definitions-keep-their-source.md))
 
+**Definition editor.** A viewer that holds one definition's text, to be changed for as long as you like and then installed with Cmd-Enter, which runs the text in the listener, read in the definition's package. ([131](part-15-environment/131-an-editor-for-one-definition.md))
+
 <a id="defstruct"></a>
 **defstruct.** Defines a record type from one line: a constructor, a
 predicate, an accessor per slot that `setf` can write, and a copier. A macro
@@ -603,6 +605,8 @@ where it was. Booting means loading one rather than running a build.
 <a id="inspector"></a>
 **Inspector.** A viewer that shows an object and a table of its parts, each a [presentation](#presentation) that a click inspects in turn. ([112](part-13-presentations/112-objects-on-the-screen.md))
 
+**Install.** Make a changed definition the one the world runs from the next call, by evaluating its text. Smalltalk calls it *accept*, and Zmacs *Compile Definition*; the old definition becomes a version of the new one. ([131](part-15-environment/131-an-editor-for-one-definition.md))
+
 <a id="instance"></a>
 **Instance.** An object of a class `defclass` made, created by `make-instance`. In Quokka a heap object of its own type, holding a [wrapper](#wrapper) and a vector of slot values. ([73](part-7-objects/73-classes.md))
 
@@ -889,6 +893,8 @@ glance. ([22](part-2-reading-and-running/22-the-percent-names.md), [36](part-6-s
 
 <a id="permit"></a>
 **Permit.** A [wake-up](#wake-up) kept for a process that was not parked when it came, so that the process's next park returns at once. The name is from Java's `LockSupport.park`; it is how Quokka avoids the [lost wake-up](#lost-wake-up). ([104](part-13-presentations/104-waiting-that-parks.md))
+
+**Pinned entry.** A listener entry read in a package of its own, whatever package the listener is in, which leaves the listener's package as it was: how the definition editor installs a definition of package `shop` from a listener in `CL-USER`. ([131](part-15-environment/131-an-editor-for-one-definition.md))
 
 <a id="place"></a>
 **Place.** Anything `setf` can write, written as the form that reads it: a

@@ -273,6 +273,10 @@ pub const LIBRARY: &[(&str, &str)] = &[
         include_str!("../../../lisp/library/inspector.lisp"),
     ),
     (
+        "definition-editor.lisp",
+        include_str!("../../../lisp/library/definition-editor.lisp"),
+    ),
+    (
         "stores.lisp",
         include_str!("../../../lisp/library/stores.lisp"),
     ),

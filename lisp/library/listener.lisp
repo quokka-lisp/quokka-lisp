@@ -27,10 +27,13 @@
 ;;; ------------------------------------------------------------------------
 ;;; Entries
 
-;;; One form and what became of it: its records, the text that ran, and the
-;;; package it ran in.
+;;; One form and what became of it: its records, the text that ran, and its
+;;; number. PACKAGE is nil for an entry read in the listener's package, as
+;;; one typed is, and leaves the listener in the package it ends in; or the
+;;; package it is read in whatever the listener's is, which it leaves the
+;;; listener's as it was: an install from the definition editor (#324).
 (defstruct (listener-entry (:constructor %make-listener-entry))
-  block prompt editor output values notes ran number)
+  block prompt editor output values notes ran number package)
 
 (defclass listener (viewer)
   ((transcript :accessor %listener-transcript)
@@ -298,6 +301,8 @@
   (let* ((text (editor-text (listener-entry-editor old)))
          (input (%input-entry listener))
          (entry (%new-entry-before listener input text)))
+    (when (listener-entry-package old)
+      (%pin-entry listener entry (listener-entry-package old)))
     (dolist (record (list (listener-entry-output old) (listener-entry-values old)))
       (when record (setf (record-property record :strike) t)))
     (%note-entry old (if (equal text (listener-entry-ran old))
@@ -308,6 +313,26 @@
                                  (- (position (listener-entry-block entry) entries)
                                     (position (listener-entry-block old) entries)))))
     (%run-entry listener entry (lambda () (focus-record (listener-entry-editor input))))))
+
+;;; Run TEXT as a new entry above the form waiting at the bottom, read in
+;;; PACKAGE and leaving the listener's package as it is, with NOTE under it
+;;; (#324). THEN runs in the command loop when it is done. The focus stays
+;;; where it is: the definition editor that asked keeps it.
+(defun %run-text-in-listener (listener text package note then)
+  (let* ((input (%input-entry listener))
+         (entry (%new-entry-before listener input text)))
+    (%pin-entry listener entry package)
+    (when note (%note-entry entry note))
+    (%run-entry listener entry then)))
+
+;;; Make ENTRY one read in PACKAGE, its prompt saying so.
+(defun %pin-entry (listener entry package)
+  (setf (listener-entry-package entry) package
+        (editor-package (listener-entry-editor entry)) package)
+  (let ((prompt (listener-entry-prompt entry)))
+    (clear-records prompt)
+    (let ((failed (%draw-prompt listener prompt package)))
+      (when failed (%note-entry entry failed)))))
 
 ;;; A new entry holding TEXT, put in front of BEFORE, which keeps its place
 ;;; at the bottom.
@@ -344,7 +369,7 @@
          (output (make-block-record :bar t :live t :style (make-text-style :fixed nil nil)))
          (values-block (make-block-record :live t :style (make-text-style :fixed nil nil)))
          (stream (%listener-stream listener))
-         (package (listener-package listener)))
+         (package (or (listener-entry-package entry) (listener-package listener))))
     (setf (listener-entry-ran entry) text)
     (add-record (listener-entry-block entry) output)
     (add-record (listener-entry-block entry) values-block)
@@ -389,7 +414,11 @@
            ;; and the form is only journalled.
            (if (eq (%listener-thread listener) me)
                (%entry-finished listener entry after then sequence ended kept)
-               (%journal-entry-safely listener entry package after sequence ended kept))))))))
+               (%journal-entry-safely listener entry package
+                                      (if (listener-entry-package entry)
+                                          (listener-package listener)
+                                          after)
+                                      sequence ended kept))))))))
 
 ;;; A package a form may be left in: a package, and not a deleted one.
 (defun %usable-package-p (package)
@@ -413,13 +442,19 @@
 
 ;;; In the command loop, once the form's thread is done.
 (defun %entry-finished (listener entry package then sequence ended answers)
-  (let ((stream (%listener-stream listener))
-        (output (listener-entry-output entry))
-        (before (listener-package listener)))
-    ;; The thread puts an unusable package right after each form; one left
-    ;; by a form abandoned half-way is put right here.
-    (unless (%usable-package-p package)
-      (setq package (if (%usable-package-p before) before (find-package "COMMON-LISP-USER"))))
+  (let* ((stream (%listener-stream listener))
+         (output (listener-entry-output entry))
+         (pinned (listener-entry-package entry))
+         (before (or pinned (listener-package listener))))
+    (if pinned
+        ;; An entry read in a package of its own leaves the listener's.
+        (setq package (listener-package listener))
+        ;; The thread puts an unusable package right after each form; one
+        ;; left by a form abandoned half-way is put right here.
+        (unless (%usable-package-p package)
+          (setq package (if (%usable-package-p before)
+                            before
+                            (find-package "COMMON-LISP-USER")))))
     (setf (listener-package listener) package)
     ;; The form at the bottom is read in the package this one left.
     (let ((input (%input-entry listener)))
@@ -466,8 +501,9 @@
 ;;; takes one only after the world has been idle a moment. So each entry a
 ;;; listener finishes goes to the listener journal, as text: the package it
 ;;; ran in and the one it left, its form, what it printed, its values as
-;;; printed, how it ended, the host's answers to it, and whether it was the
-;;; environment's own listener. Replay evaluates the form again, given the
+;;; printed, how it ended, the host's answers to it, whether it was the
+;;; environment's own listener, and whether it was read in a package of its
+;;; own, as an install from the definition editor is (#324). Replay evaluates the form again, given the
 ;;; same answers, and shows nothing new: the environment's listener puts
 ;;; the entry back above the form waiting at the bottom, as it was shown.
 ;;; Its values come back as text, not presentations, since the objects are
@@ -491,7 +527,8 @@
                              (%records-text (listener-entry-values entry))
                              ended
                              answers
-                             (eq listener *listener*)))))
+                             (eq listener *listener*)
+                             (and (listener-entry-package entry) t)))))
                   sequence))
 
 ;;; The characters a record and everything in it show, in order; nil for
@@ -513,13 +550,16 @@
 ;;; An entry the transcript journal kept, put back above the form waiting
 ;;; at the bottom as it was shown: the prompt in BEFORE, the form TEXT, what
 ;;; it printed, its values; and the listener left in AFTER, as it was.
-(defun %restore-entry (listener before after text output values &optional not-run)
+(defun %restore-entry (listener before after text output values &optional not-run pinned)
   (let ((input (%input-entry listener))
         (style (make-text-style :fixed nil nil)))
     (setf (listener-package listener) (or (and before (find-package before))
                                           (listener-package listener)))
     (let ((entry (%new-entry-before listener input (or text ""))))
       (setf (listener-entry-ran entry) text)
+      (when pinned
+        (setf (listener-entry-package entry) (listener-package listener))
+        (%note-entry entry "from the definition editor"))
       (when (and output (plusp (length output)))
         (let ((block (make-block-record :bar t :style style)))
           (write-string output (make-record-stream block))
@@ -753,6 +793,8 @@
            (text (editor-text (listener-entry-editor old)))
            (input (%input-entry listener))
            (entry (%new-entry-before listener input text)))
+      (when (listener-entry-package old)
+        (%pin-entry listener entry (listener-entry-package old)))
       (%note-entry old "ran again below")
       (%run-entry listener entry
                   (lambda ()

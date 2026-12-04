@@ -294,8 +294,15 @@ can be done with it, *Inspect* among them, which shows it in the inspector
 beside the listener (#208). A symbol or a function there has a row for its
 definition, which shows the source. *Edit* in the inspector's bar, on the
 function, on a symbol that names one definition or on the definition
-itself, puts that source in the listener's form at the bottom, and Enter
-installs the changed version (#321). `(open-viewer 'some-viewer)` at the listener
+itself, opens that source in the **definition editor** beside it (#324);
+so does `(ed 'name)` at the listener, and *New Definition* in the
+listener's bar opens an empty one. **Cmd-Enter** (Ctrl-Enter elsewhere), or
+*Install*, runs the text in the listener, read in the definition's package,
+and the editor says which version it made; a mistake goes to the debugger
+in the listener. The title says *edited* while the text has changes not
+installed, and *Close* then asks first; *Revert* puts back the installed
+text, a newer one if it was installed from elsewhere meanwhile. A layout
+with a slot named `:editor` gets the editor there. `(open-viewer 'some-viewer)` at the listener
 splits the tile with the focus and shows a new viewer in the other half;
 `docs/tutorials/tower-of-hanoi.md` builds one, and its code, as it is typed,
 is `tests/tutorials/tower-of-hanoi.lisp`. A viewer lines up a list with
@@ -433,7 +440,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3414 :REPLACED 2428)`, and the numbers
+- Every rebuild reports `(:FORMS 3441 :REPLACED 2442)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its

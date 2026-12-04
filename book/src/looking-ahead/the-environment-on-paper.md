@@ -449,8 +449,8 @@ depends on it, which is why they are written down now.
 
 ## What has been built, and what is still missing
 
-When this chapter was written, all of it was missing. Phases 4 to 6 have
-built much of it since, as designed:
+When this chapter was written, all of it was missing. Phases 4 to 6, and
+the first step of phase 7, have built much of it since, as designed:
 
 | Designed here | Built in |
 | --- | --- |
@@ -463,6 +463,7 @@ built much of it since, as designed:
 | journalled stores, checkpoints, no Save button, and the start page | chapters 116 and 117 |
 | Zoom, Split and Close on a tile | chapter 112 |
 | layout templates with named slots, the Rolodex's `:main` and `:detail` among them | chapter 126 |
+| an editor for one definition, which Cmd-Enter installs at once | chapter 131 |
 | the six functions of the viewer protocol, under the names proposed above | `ui-viewers.lisp`; chapters 111, 112 and 121 tell the ones they use |
 
 Some of it was built differently from the design. Who-calls is not a
