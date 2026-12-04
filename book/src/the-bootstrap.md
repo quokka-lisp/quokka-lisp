@@ -1,19 +1,14 @@
 # The thing that builds itself
 
-There is one idea in this project that is more powerful than all the others,
-and it is easy to walk past. It is worth stopping on, because it explains the
-whole shape of the work: why a deliberately slow interpreter is built first,
-why the compiler is written in the language it compiles, and why at a certain
-point the Rust nearly stops growing.
-
-The idea is **bootstrapping**.
+One idea explains the whole shape of this project, and it is easy to walk
+past. It is called **bootstrapping**, and it is why a deliberately slow
+interpreter is built first, why the compiler is written in the language it
+compiles, and why at a certain point the Rust nearly stops growing.
 
 ## The problem
 
-Quokka's compiler will be written in Lisp.
-
-Read that again, because it should bother you. A compiler turns Lisp into
-something a machine can run. It is written in Lisp. So to run the compiler, you
+Quokka's compiler is written in Lisp, and that should bother you a little.
+A compiler turns Lisp into something a machine can run. It is written in Lisp. So to run the compiler, you
 need something that can run Lisp, which is the thing the compiler was supposed
 to provide.
 
@@ -22,7 +17,8 @@ to provide.
    to run the compiler you need  something that runs Lisp
 ```
 
-This is the oldest circle in computing, and there is a standard way out of it.
+Every compiler written in its own language meets this circle, and there is a
+standard way out of it.
 
 ## Why not write the compiler in Rust?
 
@@ -43,16 +39,16 @@ why that number was later dropped.
 You would write it twice. If the goal is ever a compiler in Lisp, and for a
 Lisp machine it must be, then a Rust compiler is scaffolding you throw away.
 
-And the real reason: a system with a Rust compiler cannot improve itself. Every
-optimisation would need a Rust programmer, a rebuild and a restart. A system
-whose compiler is Lisp can be handed a better compiler *while it is running*,
-recompile itself with it, and be faster afterwards, without anything outside it
-being involved. That is the difference between a program and a world.
+The fourth reason is the real one: a system with a Rust compiler cannot
+improve itself. Every optimisation would need a Rust programmer, a rebuild and
+a restart. A system whose compiler is Lisp can be handed a better compiler
+*while it is running*, recompile itself with it, and be faster afterwards,
+without anything outside it being involved.
 
 ## Three executors, and only one of them is clever
 
-Here is the division that makes it work. Quokka ends up with three pieces that
-deal in Lisp, and it matters enormously which is which.
+Quokka ends up with three pieces that deal in Lisp, and the way out of the
+circle depends on which of them makes the decisions.
 
 | | What it does | Language | Clever? |
 | --- | --- | --- | --- |
@@ -110,9 +106,7 @@ step 3 the compiler exists as bytecode and the slow path is never needed again.
 
 ## The fixpoint
 
-Step 5 deserves attention, because it is a subtle and beautiful check.
-
-After step 3 there are two compilers that ought to be the same program: the one
+Step 5 is the check that tells us the bootstrap worked. After step 3 there are two compilers that ought to be the same program: the one
 running interpreted from source, and the one running as bytecode. Have the
 second compile the compiler's source again, and compare its output to what the
 first produced.
@@ -137,9 +131,6 @@ it.
 
 ## What changes once it passes
 
-This is the part worth being clear about, because it is the payoff for all of
-it.
-
 The Rust nearly stops growing. Every new feature of the *language* is Lisp from
 here: every library function, every macro, every optimisation. The VM is close
 to its final shape.
@@ -157,8 +148,8 @@ because the compiler is on the inside.
 And the crude forge is kept. The tree-walking interpreter stays, for two
 reasons: it is a debugging fallback, and it means `cargo build` is always
 enough to rebuild the whole world from source. Self-hosting systems that delete
-their bootstrap can only be built by a previous copy of themselves, which is a
-genuinely unpleasant position to be in.
+their bootstrap can only be built by a previous copy of themselves, which is an
+unpleasant position to be in.
 
 When we first wrote this section it said the Rust would stop growing, not
 slow, and that was too strong. It did stop growing for new language features, exactly as promised:
@@ -177,17 +168,14 @@ and Lisp for everything a person might want to change.
 
 ## This is not exotic
 
-Almost every serious language does this, and it is worth knowing so the
-technique does not look like a stunt.
-
-GCC is written in C and compiles itself. SBCL, the Common Lisp used in this
+Almost every serious language does this. GCC is written in C and compiles itself. SBCL, the Common Lisp used in this
 book as a reference, is written in Common Lisp and compiles itself. The Rust
 compiler is written in Rust. Every one of them needed a first version built by
 something else, and every one of them stopped needing it.
 
 The first Lisp interpreter was bootstrapped in 1960 by hand-translating a
-function called `eval` into IBM 704 machine code, which is as crude a forge as
-has ever been built.
+function called `eval` into IBM 704 machine code, so its crude forge was a
+person.
 
 ## Trusting a compiler that compiled itself
 
@@ -195,25 +183,25 @@ Ken Thompson's Turing Award lecture, *Reflections on Trusting Trust*, points
 out something uncomfortable about this arrangement. A compiler that compiles
 itself can carry a change that reproduces itself in every later generation
 while appearing nowhere in the source. Remove it from the source and the
-compiled compiler will quietly put it back.
+compiled compiler will put it back.
 
 The fixpoint test in step 5 does not protect against that. A self-reproducing
-change makes the outputs match perfectly, which is the whole trick. The known
+change makes the outputs match perfectly, since both generations carry it. The known
 defence is to compile the source with a *different* compiler and compare, which
 is why a reference implementation like SBCL is worth having around for more
 reasons than testing.
 
-It is not a practical worry for a hobby Lisp, but it is the shadow of the
-technique, and knowing it is there is part of understanding what self-hosting
-means.
+It is not a practical worry for a hobby Lisp.
 
 ## Where this leaves the rest of the book
 
 Everything in Parts I and II, meaning tagged values, a garbage collector, a
-reader and a tree-walking evaluator, is the crude forge. None of it is the
-final system and all of it has to be correct, because the compiler will be run
-on it.
+reader and a tree-walking evaluator, is the crude forge. The tagged values and
+the collector stay in the final system; the reader and the evaluator are used
+only to build it (Rust's reader to read the system's files in the cold build,
+the evaluator to run the compiler once). All of it has to be correct, because
+the compiler is run on it.
 
 Phase 1 adds the bytecode VM, still in Rust, still deliberately dumb. Phase 2
-is the sequence above. After that, this book changes subject: it stops being
-about Rust.
+is the sequence above. After that the book is mostly about Lisp, and Rust
+comes back only where the machine itself has to change.

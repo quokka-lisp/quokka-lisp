@@ -331,7 +331,7 @@ get.
 ## The printer, and the P in REPL
 
 A reader with no printer is invisible. You cannot see what was read, the REPL
-cannot show its work, and the differential tests of chapter 10 have nothing to
+cannot show its work, and the differential tests of chapter 12 have nothing to
 compare. So there is a printer, deliberately minimal, and what it cannot do is
 worth naming.
 

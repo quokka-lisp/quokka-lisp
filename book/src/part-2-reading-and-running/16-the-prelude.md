@@ -538,6 +538,13 @@ The prelude is a file now, and files grow. The next entries in it are
 `let`, all of them Lisp, none of them costing a line of Rust. After that
 `defstruct`, which needs vectors first.
 
+That was the plan, and half of it held. `defstruct` did go into the prelude,
+in chapter 21. The other five went to the library instead, in phase 2
+(chapter 45), because the prelude was being written for one reader, the
+compiler, which never needed them: it walks its lists with functions that
+call themselves. They are Lisp and cost no Rust, as predicted, but they live
+in `lisp/library/lists.lisp` and `lisp/library/setf.lisp`.
+
 And eventually the compiler, which is the point of all of it: a Lisp program
 that Quokka interprets once in order to never have to interpret anything
 again.

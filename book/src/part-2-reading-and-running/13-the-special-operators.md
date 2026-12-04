@@ -2,7 +2,7 @@
 
 > *Where this fits.* A reference chapter. Chapter 9 explained *why* special
 > operators must exist; this one goes through all twenty-five, as the twelve
-> tier 0 built and the thirteen that came later, and says where each of the
+> built first and the thirteen that came later, and says where each of the
 > later ones landed. Each entry answers the same four questions: what it does,
 > why it cannot be an ordinary function, why you would want it, and what it
 > makes possible. Two of the twenty-five turn out not to need to be special at
@@ -36,7 +36,7 @@ of the twelve below have a weaker claim than that, and the chapter says which.
 
 ---
 
-# The twelve tier 0 built
+# The twelve built first
 
 ## `quote`
 
@@ -255,8 +255,8 @@ a variant: `labels` for recursion, `flet` for shadowing. Neither can do the
 other's job.
 
 **What it unlocks.** In a language where recursion *is* iteration, this is how
-you write a loop locally. `do` and `loop` are macros that expand into `labels`
-or `tagbody`.
+you write a loop locally, as a function that calls itself in tail position.
+`do` and `loop` are macros that expand into `tagbody` instead (below).
 
 ## `the`
 
@@ -352,7 +352,9 @@ would provide it. `:compile-toplevel` and `:load-toplevel` matter only to
 # The thirteen that came later
 
 Grouped by what they need, which is also the order they arrived in. All thirteen
-exist now, and each group says where.
+exist now, and each group says where. The first nine, and `macrolet`, still
+came in tier 0, by chapter 23, which makes twenty-two for tier 0 in all;
+`progv`, `load-time-value` and `symbol-macrolet` came in tier 1.
 
 ## Non-local exits: `block`, `return-from`, `catch`, `throw`, `unwind-protect`
 

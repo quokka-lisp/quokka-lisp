@@ -57,8 +57,8 @@ record each piece of the page is. What the person does comes back as
 Lisp Interface Manager of the early 1990s, worked in the same way: output
 records in Lisp, and a backend that draws them on whatever screen there is.
 
-`docs/display.md` records thirteen decisions about it. Three shape
-everything after them, and are worth stating here.
+`docs/display.md` records thirteen decisions about it, and three of them
+shape everything after them.
 
 The first is what a message is. We chose **S-expressions**, the same
 notation as the language, in both directions: the world writes a message

@@ -132,11 +132,8 @@ In a recursive-evaluator design this would be impossible. The live computation
 would be spread across the Rust call stack, which cannot be serialised. You
 could save a heap, but never a running system: you would have to quiesce to a
 fresh REPL prompt first, and "resume where it left off" would be a sentence you
-could not write.
-
-That is the yielding decision paying for itself a third time. It bought
-resumable execution, it bought a tiny GC root set, and now it buys saveable
-images. Three chapters, one constraint.
+could not write. This is the third of the three payoffs chapter 2 counted for
+the decision to keep the evaluator's state in the heap.
 
 ## The idea underneath
 

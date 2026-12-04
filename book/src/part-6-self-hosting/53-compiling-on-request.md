@@ -6,8 +6,8 @@
 > `compile`, and lets it supply its own rewrites of function calls for the
 > compiler to apply, called compiler macros. This chapter, the fourth worked
 > from ansi-test's list (chapter 49), adds both, and changes the compiler for
-> the first time since the fixpoint (chapter 42) was established, which is
-> the part worth following.
+> the first time since the fixpoint (chapter 42) was established, and
+> says why the fixpoint survives the change.
 
 *Status: done, issue #65. Step R of phase 2. Chapter 64 changed what the
 compiler hands an expander; the code below is today's.*

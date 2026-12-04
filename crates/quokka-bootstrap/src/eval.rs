@@ -850,13 +850,11 @@ impl<'a, 'h> Machine<'a, 'h> {
         let mut cursor = situations;
         while cursor.is_cons() {
             let s = self.mc.car(cursor);
-            // `:execute` is a keyword, which means a symbol in the KEYWORD
-            // package — and there are no packages yet, so the reader leaves the
-            // colon in the name. Both spellings are accepted until there are.
-            if self.mc.symbol_is(s, "EXECUTE")
-                || self.mc.symbol_is(s, ":EXECUTE")
-                || self.mc.symbol_is(s, "EVAL")
-            {
+            // Compared by name, so `:execute` and a bare `execute` both
+            // match, and `eval` is CLHS's older spelling (3.8, `eval-when`).
+            // A `":EXECUTE"` once matched a keyword this reader read before
+            // it had a KEYWORD package; it now interns `:execute` there.
+            if self.mc.symbol_is(s, "EXECUTE") || self.mc.symbol_is(s, "EVAL") {
                 let env = self.mc.register(Register::Env);
                 return self.begin(body, env);
             }

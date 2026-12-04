@@ -82,7 +82,7 @@ Some names look as if they need bars and do not. `1+` is not a number by CLHS
 2.3.1, because a potential number cannot end in a sign, and `E5` is not either,
 so both print plainly. And SBCL puts bars around `A#` even though `#` only
 means something at the start of a token. That is permitted, and Quokka follows
-it, because matching the oracle wins over being clever.
+it, so that its output matches the oracle's.
 
 ## Numbers, and the division Quokka did not have
 
@@ -96,7 +96,7 @@ and `truncate`, `floor` and `mod` are then Lisp, in `numbers.lisp`. `floor`
 differs from `truncate` only when the remainder and divisor have different
 signs: -7/2 truncates to -3 remainder -1, and floors to -4 remainder 1.
 
-One detail in the digit loop is worth knowing about:
+The digit loop has one comment that needs explaining:
 
 ```lisp
 ;;; A negative number is divided as it is, with each remainder's sign dropped:
@@ -163,8 +163,7 @@ would read back as that symbol. It would not, because the Lisp reader would
 make `CL-USER::A`, so it writes `QUOKKA::A`. The disagreement was the Rust
 reader's flat namespace, reported accurately.
 
-There were two ways forward, and the difference between them is the lesson of
-the chapter.
+There were two ways forward.
 
 One was to make `CL-USER` use `QUOKKA`, with all its symbols exported, as
 SBCL's `CL-USER` uses `SB-EXT`. The tests pass at once, but it reverses #41's

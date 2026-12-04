@@ -267,8 +267,10 @@ would make it absent.
 
 ## `nil`, for the fourth time
 
-Chapter 11 left `nil` undecided and said what would settle it. Here is the next
-instalment, arriving exactly where that chapter predicted.
+When this chapter was written, `nil` was still undecided: it was an
+immediate, not a symbol, and chapter 11 had said what evidence would settle
+it. The next piece of that evidence arrived here, where the chapter had
+predicted it would.
 
 ```lisp
 (block nil
@@ -276,9 +278,10 @@ instalment, arriving exactly where that chapter predicted.
 ```
 
 `(block nil ...)` is not an edge case. It is what `loop`, `do` and `dolist` all
-expand into, and what a bare `return` targets. And `nil` is not a symbol in
-Quokka, so `block` and `return-from` need a special case:
+expand into, and what a bare `return` targets. And `nil` was not yet a
+symbol in Quokka, so `block` and `return-from` needed a special case:
 
+<!-- historical -->
 ```rust
 fn is_block_name(&self, v: Value<'h>) -> bool {
     self.mc.is_symbol(v) || v.is_nil()
@@ -286,13 +289,14 @@ fn is_block_name(&self, v: Value<'h>) -> bool {
 ```
 
 That was the fourth, after two in `intern` and one in the printer, and it was
-the last. It is also not one of the three sources chapter 11 listed: packages,
-`symbol-plist` and `symbol-name` were the predicted costs, and block names were
-not on the list. The places a decision costs something are more numerous than
-enumerating them suggests, which was the argument that finally settled it.
-[The trouble with nil](11-the-trouble-with-nil.md) is the ending: `nil` is a
-real symbol now, living in a region of the heap the collector never moves, and
-the special case shown above has been deleted.
+the last. It was also not one of the three costs chapter 11 listed when it was
+first written: packages, `symbol-plist` and `symbol-name` were the predicted
+ones, and block names were not on the list. The places a decision costs
+something turned out to be more numerous than the list, and that was the
+argument that settled it. Chapter 11,
+[The trouble with nil](11-the-trouble-with-nil.md), now tells the ending: `nil` is a real
+symbol, living in a region of the heap the collector never moves, and the
+special case shown above has been deleted.
 
 ## A tooling lesson
 
@@ -330,11 +334,6 @@ with the offending name. It runs under SBCL, before the oracle
 (`scripts/oracle.sh`), because SBCL knows what is in the package, which is a
 better answer than approximating the list by hand.
 
-A rule that can be followed needs discipline, and a rule that cannot be followed
-reliably needs a machine. Telling them apart is the skill, and they look
-identical from the outside, because both present as somebody getting it wrong
-again.
-
 Its first version crashed on the literal `(1 . 2)`, because it recursed with
 `remove-if-not`, which needs a proper list. A checker that crashes on valid
 input is worse than no checker, since its failure looks like the thing it was
@@ -351,8 +350,8 @@ its shape: `handler-case` would be a `block` plus a dynamically found handler,
 a restart would be `catch` with a protocol, and a handler that runs *during*
 an unwind, with the option to resume rather than continue, would be
 `unwind-protect`'s pause with a decision attached. All of it had something to
-be built from, which is why group B came before the rest of tier 0 rather than
-after it.
+be built from, which is why these seven operators came before the rest of
+tier 0 rather than after it.
 
 The first part came sooner than we expected.
 [Errors you can catch](20-errors-you-can-catch.md), six chapters on and still

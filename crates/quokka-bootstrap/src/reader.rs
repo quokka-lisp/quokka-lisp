@@ -519,9 +519,11 @@ impl<'t> Reader<'t> {
     /// `append` and `quote` — so nothing downstream knows a backquote was
     /// involved.
     ///
-    /// Nested backquotes are not handled: the inner one expands first, which
-    /// is wrong for `` `(a `(b ,,c)) `` and right for everything anyone writes
-    /// in anger. Noted rather than hidden.
+    /// A nested backquote expands from the inside out: the inner one becomes
+    /// its `cons`/`append` code first, and the outer one then quotes that
+    /// code like any other list. So with `c` bound to 1, `` `(a `(b ,,c)) ``
+    /// is `(A (CONS 'B (CONS 1 'NIL)))` where SBCL prints `` (A `(B ,1)) ``;
+    /// evaluating the second element gives `(B 1)` in both.
     fn quasiquote<'h>(&mut self, mc: &mut Mutation<'h>, form: Value<'h>) -> Value<'h> {
         // Along the list by a loop, into an element by recursion. An
         // element's nesting was bounded by `MAX_DEPTH` when it was read; a

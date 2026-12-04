@@ -106,8 +106,8 @@ in any process that has the same words. The heap is already
 position-independent. There is nothing to relocate, because nothing was ever
 located.
 
-This is worth sitting with, because it is the strongest example in this book
-of a decision paying for itself somewhere else. Rule 3 cost something real:
+It is the strongest example in this book of a decision paying for itself
+somewhere else. Rule 3 cost something real:
 every heap access is an index into a vector rather than a dereference, which
 is an extra bounds check the hardware would not have charged for. It bought
 wasm32 and a moving collector. And then, three phases later, it made the image
@@ -137,23 +137,12 @@ The computation then runs to completion **in the other heap** and produces
 1830. Nothing restarted it; the recursion was fifty-something frames deep when
 the file was written, and it was fifty-something frames deep when it was read.
 
-This works for the same kind of reason as the last one. **Rule 4**: the VM
-must be able to yield, so execution state lives in the heap and never on the
-Rust call stack, with no recursive `eval`. That rule exists because the
-browser's event loop must keep turning (chapter 2), and it is why chapter 9's
-evaluator is an explicit state machine with its frames as heap objects rather
-than the twenty-line recursive `eval` that every textbook starts with.
-
-The cost was paid in chapter 9 and it was not small: an explicit-control
-evaluator is harder to write and harder to read than the recursive one. What
-it bought, as far as anyone knew at the time, was a browser that did not
-freeze.
-
-What it also bought is this. There is no part of a Quokka computation that
-lives somewhere a file cannot reach. An image written between two instructions
-reloads between those two instructions. Green threads, a debugger that can
-resume a frame, and "save your work in the middle of a long computation" all
-fall out of the same property, and none of them needed a line of code here.
+This works because of rule 4, chapter 2's decision that execution state
+lives in the heap and never on the Rust call stack, which chapter 7 showed
+makes a running computation saveable. No part of a Quokka computation lives
+somewhere a file cannot reach, so an image written between two instructions
+reloads between those two instructions, and nothing in this chapter's code had
+to make that so.
 
 ## The format
 
@@ -310,7 +299,7 @@ could perfectly well have made them not be: a slot the collector forgot to
 update is written faithfully and is still a reference into nowhere.
 
 Checking once at load rather than on every access is the same bargain the
-bytecode verifier makes in chapter 25, and the JVM makes when it loads a
+bytecode verifier makes in chapter 27, and the JVM makes when it loads a
 class: pay for one linear pass when the thing arrives, and then trust it
 completely for as long as it runs. Checking each access instead would be a
 cost on every single operation forever, to catch something that can only have
@@ -375,7 +364,7 @@ The fix is a REPL command:
 quokka> (defun hello () :saved-in-the-world)
 HELLO
 quokka> :save mine.qi
-mine.qi: 360416 bytes, 45005 words, sequence 2
+mine.qi: 5964656 bytes, 745515 words, sequence 2
 ```
 
 It is a command and not a Lisp function, and that was a choice. The more

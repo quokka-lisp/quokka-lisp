@@ -330,10 +330,6 @@ resuming the computation that was in progress, is possible only because the
 computation *is* heap data, which is
 [Saving a world](07-saving-a-world.md).
 
-One constraint, three features. The expensive decisions in a system are rarely
-expensive in only one place, and occasionally the compensation is spread just as
-widely.
-
 The machine itself is built in [What a form means](../part-2-reading-and-running/09-what-a-form-means.md), and
 [Functions and scope](../part-2-reading-and-running/10-functions-and-scope.md) adds a fourth payoff nobody
 planned: because frames are popped before they are acted on, tail-recursive

@@ -1,6 +1,6 @@
 # What the compiler skipped
 
-> *Where this fits.* The compiler (chapter 31) and the prelude it is
+> *Where this fits.* The compiler (chapter 28) and the prelude it is
 > compiled with were written to compile Quokka's own source, and they do;
 > the fixpoint (chapter 42) checks every day that the compiler compiles
 > itself into the same code. ansi-test asks about many programs Quokka's
@@ -17,7 +17,7 @@
 A declaration is a form like `(declare (special x))` at the start of a
 body. It is not evaluated; it tells the compiler something about the
 variables the surrounding form binds. Quokka's compiler reads only one
-kind, `special`, which makes a variable dynamically bound (chapter 36),
+kind, `special`, which makes a variable dynamically bound (chapter 35),
 and looks for it in the bodies of `let`, `let*`, `lambda` and `locally`.
 
 Several other forms have bodies that may start with declarations, and in

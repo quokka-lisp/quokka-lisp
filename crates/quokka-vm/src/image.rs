@@ -74,9 +74,9 @@ pub const MAGIC: u64 = u64::from_le_bytes(*b"QUOKKA\0\0");
 /// for every layout the heap has had.
 ///
 /// That path is not built yet. Until it is, a change of this number loses
-/// a stored world, and the start page is to say so; which is why the
-/// changes of format already known (parked processes, per-process value
-/// cells, packed arrays) are made together, before anyone keeps a world.
+/// a stored world, and the start page says so; which is why the changes of
+/// format known in phase 5 (parked processes, per-process value cells,
+/// packed arrays) were made together, before anyone kept a world.
 ///
 /// **Version 2** added the `Request` register (#35), two days after version 1
 /// was fixed — which is the honest measure of how stable a format is before

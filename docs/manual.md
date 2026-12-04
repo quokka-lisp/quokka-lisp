@@ -776,8 +776,11 @@ cut, and between cuts the block's lines, indentation aside, follow one
 another in one source file exactly, with only blank lines and comments left
 out. A block that shows a first version on purpose has `<!-- historical -->`
 on the line above its fence, and one that simplifies a real definition to
-explain it `<!-- example -->`; each also says so in the text. CLAUDE.md,
-*The book*, has the rules for writing one.
+explain it `<!-- example -->`; each also says so in the text.
+`scripts/check-book-chapters.mjs`, run by it too, fails for a "chapter N"
+in the prose that names no chapter in `SUMMARY.md` (#295); it cannot tell
+a number that names the wrong chapter. CLAUDE.md, *The book*, has the rules
+for writing one.
 
 ### A mock-up of the environment
 

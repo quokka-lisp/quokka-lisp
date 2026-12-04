@@ -188,7 +188,7 @@ the code that it is crude and what would fix it, and then go back and fix it
 when the blocker clears. The last part is the one that usually does not
 happen, and the notes are what made it possible here.
 
-## Tier 0 is finished
+## Where tier 0 stood
 
 When this chapter was written, tier 0 was finished but for three operators.
 `macrolet`, `multiple-value-call` and `multiple-value-prog1` remained, and the
@@ -208,9 +208,10 @@ twenty-five special operators, macros with full lambda lists, vectors,
 strings, hash tables, structures, `setf` and a condition system, in a prelude where most of
 it is written in Lisp rather than Rust.
 
-Which means the next thing is phase 1, and the gate is the sentence this book
-opened with: the interpreter runs the compiler, the compiler produces an
-image, and the image contains a compiler that no longer needs the interpreter.
+Chapter 23 finishes tier 0, and phase 1 follows it. Its gate is the sentence
+this book opened with: the interpreter runs the compiler, the compiler
+produces an image, and the image contains a compiler that no longer needs the
+interpreter.
 
 ---
 

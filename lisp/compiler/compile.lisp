@@ -1383,9 +1383,9 @@
       nil))
 
 ;;; `(eval-when (situations...) body...)`: the body if the situations include
-;;; `execute`, otherwise `nil`. The interpreter's rule exactly, including the
-;;; three spellings it accepts until there are packages — two evaluators that
-;;; disagree is what #36 cost. Decided here, at compile time, so the output
+;;; `execute`, otherwise `nil`. The interpreter's rule, with its spellings:
+;;; `:execute`, CLHS's older `eval`, and a bare `execute`; two evaluators
+;;; that disagree is what #36 cost. Decided here, at compile time, so the output
 ;;; contains either the body or a `NIL` and never a test.
 (defun %executes-p (situations)
   (cond ((endp situations) nil)

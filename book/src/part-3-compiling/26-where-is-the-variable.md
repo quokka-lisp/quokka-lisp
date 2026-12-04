@@ -359,6 +359,14 @@ after phase 1 the system's speed is a property of a Lisp file that the system
 itself can improve, rather than a property of a Rust program that has to be
 rewritten.
 
+The first half of that held. A world rebuilds itself from its source with
+the compiled compiler (chapter 41), and the fixpoint (chapter 42) checks on
+every run that the compiler compiles itself into exactly the same code. The
+second half held in part. When the speed work came, in phase 5, it changed
+Lisp and the machine both: chapter 114 measured where the time went and
+changed each, and chapter 120 gave the machine a cache for fetching
+instructions, which no Lisp file could have done.
+
 Which is the same claim chapter 24 made about *correctness*, that the language
 stops being defined in Rust, arriving a second time about speed.
 

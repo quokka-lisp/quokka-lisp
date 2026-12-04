@@ -206,8 +206,10 @@ The argument available at chapter 1 was that the fast null test is available
 either way: true, and thin. It would have been a judgement call made on a hunch.
 
 The argument available at the end was four special cases in places nobody
-predicted, including `block` names, which was not among the three costs this
-chapter forecast. That is not the same kind of claim. It is evidence, and it
+predicted, including `block` names (chapter 14). The first version of this
+chapter, written while `nil` was still an immediate, had forecast three costs
+(packages, `symbol-plist` and `symbol-name`), and block names were not among
+them. That is not the same kind of claim. It is evidence, and it
 also said something the enumeration had missed, which is that the places a
 representation costs you are more numerous than listing them suggests.
 

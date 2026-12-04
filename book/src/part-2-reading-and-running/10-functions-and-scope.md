@@ -214,8 +214,11 @@ world carries on. The second runs until the host's step budget stops it
 ### Why this matters more in Lisp
 
 In most languages you write a loop with `while` and recursion is a special
-technique. In Lisp, recursion *is* the ordinary way to iterate, and `loop`,
-`dolist` and friends are macros that expand into it.
+technique. In Lisp, recursion is an ordinary way to iterate, and often the
+first one a Lisp programmer reaches for. When this chapter was written we
+expected `loop`, `dolist` and friends to be macros that expand into recursion
+too. They expand into `tagbody` and `go`, a jump backwards to a label, which
+chapter 14 built (chapter 13 lists the operators).
 
 Without tail-call elimination, a loop of a million iterations builds a million
 frames and dies. With it, a tail-recursive function uses constant space and is

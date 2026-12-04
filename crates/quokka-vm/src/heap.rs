@@ -802,8 +802,9 @@ impl Storage {
     /// Empty now, because Cheney's collector copies everything each time and
     /// needs nothing remembered, and placed now, because the alternative is
     /// to find every store in the machine again on the day the collector
-    /// changes. There are exactly three: `set_car`, `set_cdr` and
-    /// `set_slot`. A raw slot holds no reference, a fresh object's first
+    /// changes. There are exactly four: `set_car`, `set_cdr`, `set_slot`
+    /// and `stack_set`, since the stack is a heap object too. A raw slot
+    /// holds no reference, a fresh object's first
     /// contents are written to the youngest object there is, and the
     /// registers are roots, scanned whole at every collection.
     #[inline(always)]

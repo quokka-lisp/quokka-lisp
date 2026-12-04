@@ -132,7 +132,7 @@ crosses yet is the side that will be crossed by accident.
 `boot::compile_source` compiles every form and throws the result away.
 
 That sounds pointless, and the trick is what it does in between: it hands each
-compiled function to the **verifier** of chapter 25 before discarding it.
+compiled function to the **verifier** of chapter 27 before discarding it.
 
 ```rust
 quokka_vm::code::verify::function(mc, f)
@@ -142,7 +142,7 @@ quokka_vm::code::verify::function(mc, f)
 Now the exercise has content. "It compiled" only means the compiler did not
 signal an error, and a compiler is perfectly capable of emitting a jump that
 lands in the middle of an instruction while feeling fine about it, which is
-why chapter 25 exists. "It compiled *and verified*" means the bytes are a
+why chapter 27 built a verifier. "It compiled *and verified*" means the bytes are a
 program the machine can actually run: every path through it agrees about how
 deep the stack is, every jump lands on an instruction boundary, every constant
 index is one the function has, and the stack it reserved is deep enough.

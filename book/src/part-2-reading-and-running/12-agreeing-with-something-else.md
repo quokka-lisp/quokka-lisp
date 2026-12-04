@@ -1,11 +1,13 @@
 # Agreeing with something else
 
-> *Where this fits.* The last chapter of phase 0, and the only one not about
-> making Quokka work. It is about finding out whether Quokka is *right*, which
-> is a different question, and one the previous eleven chapters cannot answer
-> on their own. The answer is a test harness that needs nobody to know the
-> expected result, and by the end of the chapter it has caught a rule being
-> broken an hour after it was written down.
+> *Where this fits.* The one chapter of Part II not about making Quokka work.
+> It is about finding out whether Quokka is *right*, which is a different
+> question, and one the previous eleven chapters cannot answer on their own.
+> The answer is a test harness that needs nobody to know the expected result,
+> and by the end of the chapter it has caught a rule being broken an hour
+> after it was written down. When it was written this was the last chapter of
+> phase 0; chapters 13 to 23, which finish tier 0, came after it, and phase 0
+> ends with chapter 23.
 
 ## What a hundred passing tests prove
 

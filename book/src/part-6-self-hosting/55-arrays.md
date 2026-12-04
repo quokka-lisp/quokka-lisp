@@ -15,8 +15,8 @@
 
 ## Why did one message cover half the failures?
 
-After chapters 52 to 54, 725 tests in the measured groups failed with
-nothing to explain them, and phase 2's gate allows none. We sorted them by
+When chapters 52 to 54 were done, 725 tests in the measured groups still
+failed with nothing to explain them, and phase 2's gate allows none. We sorted them by
 the message they failed with, and 388 said the same thing: `bad call:
 unknown keyword argument`. Almost all came from `make-array`, through
 helpers in ansi-test's own auxiliary files such as this one:

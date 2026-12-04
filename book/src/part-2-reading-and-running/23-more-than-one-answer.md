@@ -209,7 +209,8 @@ interpreter could add them later at little cost.
 
 Macros with full lambda lists. Keywords. Vectors, strings, hash tables,
 structures. `setf`. A condition system. Tail calls. A collector that survives
-being run at every allocation. Seventeen Common Lisp files that produce
+being run at the end of every mutation, the finest point at which this
+machine can collect (chapter 6). Seventeen Common Lisp files that produce
 byte-identical output on Quokka and on SBCL.
 
 And a prelude of several hundred lines of Lisp doing work that is not in the

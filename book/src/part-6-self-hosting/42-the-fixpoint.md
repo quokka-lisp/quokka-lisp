@@ -37,8 +37,7 @@ compiler that produces itself. That is the **fixpoint** proper.
 ## What "the same" means
 
 The gate says *byte for byte*. Two saved images cannot simply be compared with
-`cmp`, and the reason why is worth knowing, because two things differ between
-generations by design.
+`cmp`, because two things differ between generations by design.
 
 The first is **gensym names**. A macro that needs a temporary variable makes
 one with `gensym`, which names it `G` followed by a counter: `G16464`. The
@@ -138,8 +137,7 @@ first attempt evaluated `(symbol-name (gensym))` and got a name one higher than
 expected, because *compiling* that form made a gensym of its own first, so the
 check now calls `gensym` directly, through the trampoline (chapter 32),
 compiling nothing. It was still one higher, because the counter holds the
-*last* number issued, not the next. Small things, but exactly what a check
-against reality is for.
+*last* number issued, not the next.
 
 ## What it costs to keep
 
