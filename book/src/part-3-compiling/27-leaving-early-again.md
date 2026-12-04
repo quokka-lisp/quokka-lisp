@@ -316,8 +316,9 @@ feeling of doubt.
 Every instruction in the specification is implemented, which means every
 special operator in chapter 13 has somewhere to go.
 
-(Thirty-six of them, and the count has kept moving since. A thirty-seventh
-arrived almost at once, when the compiler wanted to write the function
+(Thirty-six of them, although the specification had said thirty-four until
+the enum was written and the Rust compiler, not a person, counted its rows.
+The count has kept moving since. A thirty-seventh arrived almost at once, when the compiler wanted to write the function
 namespace and found that nothing could: `flet` does not need it and `labels`
 does, and no amount of working on the VM was going to notice.
 `docs/bytecode.md` records how. The thirty-eighth is `JMP-TAG`, which
@@ -325,8 +326,9 @@ does, and no amount of working on the VM was going to notice.
 why the `TAG` and `GO` in this chapter turned out not to be enough on their
 own. Phase 2 added two more: `DBIND` for special variables, in chapter 35,
 and `DBIND-SYMBOL` for `progv`, whose names exist only at run time, in chapter
-44. Forty, and `docs/bytecode.md` keeps the running tally because a count in
-prose drifts the moment nobody is checking.)
+44. That makes forty, the number the machine has today and the test
+`there_are_forty_opcodes` pins. `docs/bytecode.md` lists them and keeps the
+same tally, and this is where the book tells it whole.)
 
 What that is *not* is a compiler. There is a machine that can run compiled
 code and no compiler to produce it, and everything in this chapter was tested

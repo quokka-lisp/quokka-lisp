@@ -120,9 +120,11 @@ followed from the same measurement. Records lost their `:after` method on
 `initialize-instance`, so that `make-instance` takes its fast path for them
 (chapter 101's *plain* classes), and reconciliation compares a record's
 properties as they are before turning them into what the page reads, which
-was half of its cost. A key now takes about 200 ms in the browser. The
-target is 4 ms, and the rest is the cost of an accessor and of
-`make-instance` in general, which the speed work of phase 5 (#169) is for.
+was half of its cost. That brought a key to about 200 ms in the browser,
+against a target of 4 ms, and the rest was the cost of an accessor and of
+`make-instance` in general, which the speed work of phase 5 (#169) was
+for. Chapters 114 and 120 took a key to about 14 ms, still above the
+target; chapter 121 ends with today's figures beside their targets.
 
 ## Opening a viewer
 

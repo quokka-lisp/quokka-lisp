@@ -6,9 +6,11 @@
 > had set. This chapter is that speed work's first round: how we found
 > where the time went, and what we changed in Lisp and in the machine.
 
-*Status: two rounds done, issue #169. A form at the listener now costs
-about 14 ms of the world's time in the browser, inside its target of 30; a
-key at the puzzle about 17 ms, against a target of 4.*
+*Status: done, issue #169. The figures in this chapter are of its two
+rounds, which left a form at the listener at about 14 ms of the world's
+time in the browser, inside its target of 30, and a key at the puzzle at
+about 17 ms, against a target of 4. Chapter 120 made a third round, and
+chapter 121 ends with today's figures.*
 
 ## Two ways to measure
 
@@ -154,7 +156,10 @@ The profiler's answer was about the machine. Three things stood out.
 The release build was optimised for size, `opt-level = "s"`, with a
 comment that the machine was "meant to be comprehensible, not fast yet".
 Optimising for speed instead made everything 15 to 20% faster and the
-browser's payload 19% larger, 354 KB beside a world of 3 MB. We chose speed.
+browser's payload 19% larger, 354 KB beside what was then a world of 3 MB.
+We chose speed. Today the wasm is 384 KB and the world about 6 MB, most of
+the growth being the system's own source, which chapter 118 records in
+every world.
 
 Every call popped its arguments into a fresh Rust `Vec`, so every call
 paid for `malloc` and `free`. Up to eight arguments now go into an array on
@@ -227,7 +232,7 @@ after a few dozen keys, a form at the listener took 14 ms and not 90.
 ## What did it cost?
 
 Rust: a fast path in `slot_at`, `raw_bytes` for fetching instructions, and
-`Popped` for arguments, about sixty lines, and the release profile. Lisp:
+`Popped` for arguments, and the release profile. Lisp:
 constructors and accessor effective methods in CLOS, single-position
 dispatch, the event reader and message writer, and the fixes above. Calls
 that take the long way through dispatch, a function with two dispatched
@@ -237,13 +242,15 @@ before, which we accepted.
 The typing work after phase 6 added two primitives, `%string-find-chars`
 and `%string-copy-chars`, and their answer to rule 9 is now one of those
 the primitive table lists: a walk along a string does a fixed chunk and
-says where it stopped. The tokenizer's tables are a few dozen lines of
-Lisp.
+says where it stopped. The tokenizer's tables are Lisp.
 
-The page now spends about 17 ms of the world's time on a key at the puzzle,
-four times the target, and about 14 ms on a form at the listener, half its
-target. The profile of a key is flat: no function takes more than a tenth
-of it. What is left is the cost of a step itself, about 45 ns natively,
-and the number of records a redraw makes; `docs/design.md` names CLIM's
-`updating-output`, which skips a part whose inputs have not changed, as the
-way to make fewer.
+At the end of these two rounds the page spent about 17 ms of the world's
+time on a key at the puzzle, four times the target, and about 14 ms on a
+form at the listener, half its target. The profile of a key was flat: no
+function took more than a tenth of it. What was left was the cost of a
+step itself, about 45 ns natively, and the number of records a redraw
+makes, for which `docs/design.md` named CLIM's `updating-output`, which
+skips a part whose inputs have not changed. Chapter 120's third round
+brought a step to about 40 ns and a key to about 14 ms, chapter 130 built
+`updating-output` in phase 6, and chapter 121 ends with today's figures
+beside their targets.

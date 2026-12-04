@@ -610,12 +610,12 @@ The four things in no phase are phase 6's now, since the tutorial needs them wha
 
 The review found that the system had been measured for being right and never for being fast. A generic function call had come to cost 1,446 steps of the machine beside 4 for a plain call, and nothing had noticed. Phase 5 puts presentations, commands and the inspector on generic functions, so we set targets before building on them:
 
-| | At the review | 28 Nov 2026 | Second round | Third round, 1 Dec 2026 | Target |
-| --- | --- | --- | --- | --- | --- |
-| A generic function call, one argument | 1,446 steps | 221 | 133 steps, about 5 µs natively | 133 | 100 |
-| `make-instance` of a small class | 11,193 steps | 1,728 | 626 | 626 | 500 |
-| Redisplay of the Hanoi picture, in wasm | 75 to 116 ms | not measured since | about 17 ms a key, all of it | about 14 ms a key (8.3 ms natively, from 12.1) | 4 ms |
-| A form at the listener, there and back, in wasm | 153 to 193 ms | not measured since | about 14 ms | about 13 ms (9.7 ms natively, from 13.3) | 30 ms |
+| | At the review | 28 Nov 2026 | Second round | Third round, 1 Dec 2026 | 4 Dec 2026 | Target |
+| --- | --- | --- | --- | --- | --- | --- |
+| A generic function call, one argument | 1,446 steps | 221 | 133 steps, about 5 µs natively | 133 | 132 | 100 |
+| `make-instance` of a small class | 11,193 steps | 1,728 | 626 | 626 | 641 | 500 |
+| Redisplay of the Hanoi picture, in wasm | 75 to 116 ms | not measured since | about 17 ms a key, all of it | about 14 ms a key (8.3 ms natively, from 12.1) | not measured since | 4 ms |
+| A form at the listener, there and back, in wasm | 153 to 193 ms | not measured since | about 14 ms | about 13 ms (9.7 ms natively, from 13.3) | not measured since | 30 ms |
 
 A form at the listener draws every visible viewer twice, at Enter and at its end; what it prints and its values draw none (#235, where 2,000 printed lines had drawn the Hanoi puzzle beside the listener 97 times). With the puzzle open, a round trip natively is 24 ms against 13 ms with the listener alone, the cost of drawing an unchanged puzzle twice, which the Hanoi redisplay target is about.
 

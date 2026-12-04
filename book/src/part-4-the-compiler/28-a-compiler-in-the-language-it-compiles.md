@@ -1,9 +1,10 @@
 # A compiler in the language it compiles
 
-> *Where this fits.* Part III built a machine: forty instructions, a stack,
-> a verifier, and no way to produce a program for it except by hand.
-> This part is the program that produces them, and it is a different kind of
-> thing from everything before it, not a piece of the runtime but a **Lisp
+> *Where this fits.* Part III built a machine: a set of instructions (forty
+> of them, listed in `docs/bytecode.md`), a stack, a verifier, and no way
+> to produce a program for it except by hand. This part is the program
+> that produces them, and it is a different kind of thing from everything
+> before it, not a piece of the runtime but a **Lisp
 > program** which happens to take Lisp as input. By the end you will have read
 > the compiler's own code for constants, `if`, calls and `unwind-protect`, and
 > you will know which of its decisions are settled and which are placeholders.
@@ -113,7 +114,7 @@ whole of what this part is about:
 | --- | --- |
 | a reader, in Rust | text to cons cells (chapter 8) |
 | **a compiler, in Lisp** | cons cells to a list of instructions |
-| an assembler, in Rust | instructions to bytes, verified (chapter 25) |
+| an assembler, in Rust | instructions to bytes, verified (chapter 27) |
 | a VM, in Rust | bytes to an answer |
 
 Only the second one has an opinion.
@@ -270,7 +271,7 @@ of `"text"` are **not** the same object, and a program can tell:
 (eq "text" "text")   ; => NIL, and must stay NIL
 ```
 
-Chapter 26's literals are read-only, which would make sharing them *sound*,
+Chapter 24's literals are read-only, which would make sharing them *sound*,
 but soundness is not the question here. The question is whether a program can
 observe the difference, and for strings it can.
 
@@ -349,8 +350,8 @@ before it.
 ## The decisions that are provisional
 
 Which is the real reason this is a part of its own. The machine is nearly
-settled, at forty instructions, and changing one is a format change. The
-compiler is a pile of judgements, and most of today's will not survive.
+settled, at forty instructions (`docs/bytecode.md`), and changing one is a
+format change. The compiler is a pile of judgements, and most of today's will not survive.
 
 | decision | why it is that way now | what changes it |
 | --- | --- | --- |
@@ -361,7 +362,7 @@ compiler is a pile of judgements, and most of today's will not survive.
 | ~~One global for the constants being built~~ | **done.** Still globals, saved and given back around a nested compilation, and bound afresh at the base of every thread, so two threads can compile at once | — |
 | `if` emits a `JMP` even when the then-branch cannot fall through | simple and always correct | noticing that a branch ending in `RET` needs no jump after it |
 | Lambda lists are rewritten by a primitive | the interpreter already has that rewrite, and a second one in Lisp is a second `&key` to keep in step | nothing — the rewrite has no judgement in it, which is why it is on the Rust side of #28's boundary |
-| `labels` makes a scope of `nil`s and fills it in | the closures must capture a scope that exists | nothing — this is what `labels` *is*, and the instruction it needed (`FSET`) is the thirty-seventh opcode |
+| `labels` makes a scope of `nil`s and fills it in | the closures must capture a scope that exists | nothing — this is what `labels` *is*, and the instruction it needed (`FSET`) was the thirty-seventh opcode |
 
 The struck-out rows are the table doing its job, and they are left in place
 rather than deleted so that the list reads as a history rather than a wish.

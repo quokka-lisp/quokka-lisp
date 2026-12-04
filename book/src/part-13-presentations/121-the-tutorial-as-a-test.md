@@ -11,7 +11,8 @@
 > world must write down so that reloading the browser tab loses nothing you
 > saw.
 
-*Status: done, issue #210. Phase 5's gate is met (2 Dec 2026).*
+*Status: done, issue #210. Phase 5's gate is met (2 Dec 2026). Its second-last
+section gathers the phase's speed figures as they are now.*
 
 ## Reading the tutorial as a list of claims
 
@@ -109,7 +110,9 @@ fresh tree's children are emptied once at the end. A hundred presented rows
 went from 7.2 million steps a redisplay to 3.2 million, and with a button
 on each from 27.9 million to 4.6 million (`redisplay-100-rows` and
 `redisplay-100-button-rows` in the step benchmark). The rest is the cost of
-making each row's records, which is linear, and is still above the target.
+making each row's records, which is linear, and is still above the target
+for a list that draws every row; chapter 130 met it for a list that uses
+`updating-output`.
 
 The second part is the order. After matching, the fresh records are in the
 order the drawing wants, and each knows the place its old record had:
@@ -162,8 +165,9 @@ search calling `ash` to halve a number, and `ash` has no fast path for small
 integers: it works out the integer's length in bits and a power of two,
 forty times the cost of `%quotient`, the machine's own division. With that,
 and with each match's old place recorded while matching instead of searched
-for afterwards, a key costs 0.8% more steps than before step I, and a
-redraw of an unchanged picture is within its baseline.
+for afterwards, a key cost 0.8% more steps than before step I, when
+chapter 120 had left it at about 205,000, and a redraw of an unchanged
+picture stayed within its baseline.
 
 ## A tile's smallest size, and a result dragged into the form
 
@@ -276,8 +280,45 @@ Rust: nothing. Lisp: the matching and `%staying` in `ui-viewers.lisp`, the
 drop in `ui-editing.lisp`, the listener journal in `listener.lisp` and
 `journals.lisp`. JavaScript: dragging and dropping in `renderer.js`, the
 minimum size, and the page keeping three journals where it kept two. A key
-at the puzzle costs 0.8% more steps of Lisp, for far fewer changes sent to
+at the puzzle cost 0.8% more steps of Lisp, for far fewer changes sent to
 the page.
+
+## Phase 5's speed, as it stands
+
+Phase 5 set itself speed targets after the review that followed phase 4
+(chapter 101, #169), and chapters 112, 114, 115 and 120 each give the
+figures of their own step, which were right on the day and have moved
+since. This section gathers them as they are now. The step counts are
+from the step benchmark of 4 December 2026 (`tests/steps/baseline.txt`),
+which a test holds, so they are exact and current. A time in the browser
+cannot be held by a test, so the times below are the last ones measured,
+in chapter 120's round on 1 December 2026, and nobody has measured them
+since. To turn one into the other, the browser runs about eighteen million
+steps a second (chapter 130).
+
+| | first measured | now | target |
+| --- | --- | --- | --- |
+| a generic function call, one argument | 1,446 steps (chapter 101) | 132 steps | 100 steps |
+| `make-instance` of a class with one slot | 11,193 steps (chapter 101) | 641 steps | 500 steps |
+| a reader accessor | 2,079 steps (chapter 101) | 145 steps | |
+| a setf accessor | 630 steps (chapter 114) | 166 steps | |
+| `slot-value` | 643 steps (chapter 101) | 164 steps | |
+| `make-instance` of a text record | about 21,500 steps (chapter 101) | 1,656 steps | |
+| a redraw of the puzzle's picture | 389,711 steps (chapter 114) | 101,178 steps | |
+| a key at a list of a hundred rows, a button on each | 27.9 million steps (this chapter) | 4.8 million steps, 0.58 million with `updating-output` (chapter 130) | 50 ms, about 0.9 million steps |
+| a key at the Hanoi puzzle, in the browser | about 290 ms (chapter 112) | about 14 ms, 8.3 ms natively (chapter 120) | 4 ms |
+| a form at the listener, in the browser | about 90 ms, measured cold (chapter 114) | about 13 ms, 9.7 ms natively (chapter 120) | 30 ms |
+
+Two of the targets are met: a form at the listener, and a list of a hundred
+rows when the list uses `updating-output`. Three are missed: the generic
+call, `make-instance`, and a key at the puzzle, which was still more than
+three times its target when last measured. Phase 5's gate was met with
+those three still above their targets; they carried into phase 6 on #169,
+and phase 6 ended with them still missed. `make-instance` is fifteen steps
+dearer than the 626 it cost at the gate, and `slot-value` is dearer than the 143 that chapter 101
+reached because of the slot protocol, as chapter 115 tells. A key at the
+puzzle has no line in the step benchmark; the profiler counted about
+205,000 steps for it after chapter 120, and this chapter added 0.8%.
 
 ## What is still missing?
 

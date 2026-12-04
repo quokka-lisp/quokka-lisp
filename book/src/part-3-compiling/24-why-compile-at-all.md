@@ -14,13 +14,13 @@
 >
 > It is now all built, the VM, the compiler and the image, and the plan held
 > better than it deserved to. Three things it did not know: the instruction
-> set needed thirty-eight opcodes rather than thirty-four, the thirty-seventh
-> found by the *compiler* and not the VM and the thirty-eighth when `tagbody`
-> wanted a one-step `go` (chapter 28); the compiler would be able to compile
-> itself before anything could run it (chapter 29); and the hardest problem of
-> the phase would be none of this, but the fact that a garbage collection
-> cannot happen inside a mutation (chapter 28's interlude). Phase 2 later took
-> it to forty, for dynamic binding. Since then chapter 37 stopped
+> set would need more than the thirty-four opcodes its first specification
+> counted, one of them found by the *compiler* and not the VM (it has forty,
+> listed in `docs/bytecode.md`, and chapter 27 tells how the count grew); the
+> compiler would be able to compile itself before anything could run it (chapter 29);
+> and the hardest problem of the phase would be none of this, but the fact
+> that a garbage collection cannot happen inside a mutation (chapter 28's
+> interlude). Since then chapter 37 stopped
 > `symbol-name` copying, one of the tests named here was replaced, and the
 > two questions this plan left open were decided; each is told where it
 > comes up.
@@ -90,7 +90,7 @@ the same answer every time, and the answer depends only on the source text. If
 this line is inside a loop that runs a million times, that analysis happens a
 million times and produces the identical conclusion a million times.
 
-Step 5 is a **search**. `x` is found by walking a chain of environments
+Step 5 is a search. `x` is found by walking a chain of environments
 comparing symbols, so the cost depends on how deeply nested the code is and how
 many variables are in scope.
 
@@ -179,7 +179,7 @@ instructions are bigger and fewer, and the compiler is harder, because it must
 decide which value lives in which register, which is register allocation, a
 genuinely difficult problem with a literature of its own.
 
-`docs/design.md` chose **stack**, and the reason is in the sentence after the
+`docs/design.md` chose a stack machine, and the reason is in the sentence after the
 choice: *"keeps the VM small and portable, including to WASM"*. Rule 7 asks
 for a system small enough for one person to read, and register allocation is
 a large thing to add to it when the comparison is against a tree-walker that
@@ -198,14 +198,14 @@ purpose.
 A second question, independent of the first, and the one where the obvious
 answer lost.
 
-The obvious answer is **one 64-bit word per instruction**, as `[opcode: 8][a:
+The obvious answer is one 64-bit word per instruction, as `[opcode: 8][a:
 24][b: 32]`, because a `Code` object already *is* an array of raw 64-bit
 words, so nothing new is needed, decoding is two shifts, and a disassembler is
 a `for` loop. Lua does exactly this with 32-bit words and is not a slow
 language.
 
-The argument against it is memory, and it is specifically a **wasm32**
-argument. Packed bytes average **2.6 bytes against eight**, measured once the
+The argument against it is memory, and it is specifically a wasm32
+argument. Packed bytes average 2.6 bytes against eight, measured once the
 instruction set was actually written out and a real function compiled by hand;
 the guess while deciding was two, which was optimistic and is corrected in
 `docs/bytecode.md`. So roughly three times smaller rather than four, which is
@@ -291,7 +291,7 @@ plainly, it does not survive:
 > The interpreter is the **bootstrap** evaluator, not a second production one.
 > It runs the compiler, the compiler builds the image, and after that only the
 > bytecode VM runs. A form typed at a REPL, or handed to `eval`, is
-> **compiled and then run**. The interpreter stays in the binary so that an
+> compiled and then run. The interpreter stays in the binary so that an
 > image can be rebuilt from source with nothing but `cargo`, and is otherwise
 > cold.
 
@@ -370,9 +370,9 @@ same bug found after the compiler exists could be in either.
 large enough to be a real program rather than a prelude.
 
 It is also the exam that everything before it was revising for. Tier 0 was
-defined as *enough Lisp that the compiler can be interpreted*, and the honest
-status of that claim today is: as far as anyone can tell, without having
-written the compiler. Chapter 13's inventory of special operators, chapter 18's
+defined as *enough Lisp that the compiler can be interpreted*. When this
+chapter was written, that claim had been checked only as far as anyone
+could tell without having written the compiler. Chapter 13's inventory of special operators, chapter 18's
 lambda lists, chapter 21's `defstruct` all exist because something guessed the
 compiler would want them. Writing it is how the guess gets marked.
 
@@ -398,10 +398,9 @@ file cannot reach them, and could not pass this gate without being rebuilt.
 Quokka's is a state machine with explicit frames, because the browser demanded
 it in chapter 2.
 
-So phase 1 collects on a bill phase 0 paid without being asked. This is the
-third or fourth time in this book that chapter 2's constraint has turned out to
-buy something unrelated, and at this point it is less a coincidence than a
-property: *making state explicit makes it transportable*.
+So the third clause was paid for in phase 0, by chapter 2's decision to keep
+the evaluator's state in the heap, and chapter 7 has already shown a running
+computation saved and resumed.
 
 There is one thing in a running system that genuinely is not in the heap, and
 it is worth saying before it becomes a bug. Primitives are Rust function
@@ -471,7 +470,7 @@ obarray in chapter 8 *is*.
 The obvious split is to share literals when building the image and give
 run-time strings their own storage so they stay mutable. Which is right in
 shape, and the line is in the wrong place. It is not *when the string was
-made*, it is **literal or freshly made**, and literals do not stay in the
+made*, it is *literal or freshly made*, and literals do not stay in the
 compiler. They are returned, stored and passed around. Here is the state of
 the system before any of this was touched:
 
@@ -498,7 +497,7 @@ standard allows the sharing, it does not make the result debuggable.
 ### Immutability is what makes sharing sound
 
 There are two ways to protect a shared string, and the system was already
-using one. `SYMBOL-NAME` handed back a **copy**, so `(eq (symbol-name 'foo)
+using one. `SYMBOL-NAME` handed back a copy, so `(eq (symbol-name 'foo)
 (symbol-name 'foo))` was false. Safe, conforming, and it protected a shared
 thing by refusing to share it, which is the opposite of what interning is for.
 It does not copy any more: chapter 37 found every name in the package tables
@@ -534,10 +533,9 @@ quokka> (greeting)
 "hello"
 ```
 
-This is chapter 22's distinction wearing new clothes. "Do not modify literals"
-was a request, living in a document, enforced by nothing. Now it is a
-guarantee, enforced by a type. A rule that can be followed needs discipline,
-and a rule that cannot be broken needs none.
+This is chapter 22's distinction between a request and a guarantee, met
+again. "Do not modify literals" was a request, living in a document, enforced
+by nothing. Now it is a guarantee, enforced by a type.
 
 ### And a hole it opened
 
@@ -597,10 +595,10 @@ compiles itself. Chapter 29 tells the one place the two meet: an expander
 the compiler calls must exist before the forms that use it are compiled.
 
 Two figures in this plan moved after it was written, and one prediction was
-overtaken. The instruction set has forty opcodes, since phase 2 added dynamic
-binding. Rule 7's 15,000 lines of Rust were raised as later steps needed
-them, restated as a guide rather than a ceiling, and on 25 Nov 2026 dropped
-altogether (chapter 4 tells why). And the sentence about the interpreter "staying in the binary"
+overtaken. The instruction set has forty opcodes (`docs/bytecode.md`), where
+its first specification counted thirty-four. Rule 7's 15,000 lines of Rust
+were raised as later steps needed them, restated as a guide rather than a
+ceiling, and on 25 Nov 2026 dropped altogether (chapter 4 tells why). And the sentence about the interpreter "staying in the binary"
 became literally false and stayed true in spirit: the crate split put the
 interpreter in `quokka-bootstrap`, where `quokka-vm` cannot reach it, so "one
 evaluator at a time" is now a build error rather than a rule in prose.

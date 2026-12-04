@@ -11,12 +11,11 @@
 > only Part II: the reader, the evaluator, environments and frames.
 >
 > *Status: built.* `docs/bytecode.md` is the specification this chapter
-> explains, and `crates/quokka-vm/src/vm.rs` runs it. The specification's
-> count of opcodes was wrong more than once while it was being implemented,
-> and the count went from thirty-four through thirty-six, thirty-seven,
-> thirty-eight and thirty-nine to forty, the number `there_are_forty_opcodes`
-> pins; another test pins the depth the verifier computes for `fact`, the
-> function this chapter prints.
+> explains, and `crates/quokka-vm/src/vm.rs` runs it. It lists forty
+> opcodes, the number `there_are_forty_opcodes` pins; chapter 27 tells how
+> the count grew to that while the machine was being built. Another test
+> pins the depth the verifier computes for `fact`, the function this chapter
+> prints.
 
 ## Start from what already works
 
@@ -215,7 +214,7 @@ around. If operand sizes could vary, so that small numbers took one byte and
 large ones took four, then the distance a jump has to travel would depend on
 the sizes of the instructions in between, and those sizes would depend on the
 jump distances. An assembler then has to go round and round until the two
-agree. The technique has a name, **branch relaxation**, and fixing the widths
+agree. The technique is branch relaxation (chapter 24), and fixing the widths
 per opcode means it never arises.
 
 Chapter 24 has the argument for bytes over one fat word per instruction, and

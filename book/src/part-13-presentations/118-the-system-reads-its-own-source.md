@@ -42,8 +42,8 @@ form with its text exactly as `load` does (chapter 84). The warm rebuild
 (chapter 41) would do the same with the files it had just read, so that a
 rebuilt world records the same things as the one it was built from.
 
-The first build with that code ran out of its step budget. The sources are
-1.34 million characters, and timing the Lisp reader on `clos.lisp` showed
+The first build with that code ran out of its step budget. The sources were
+then 1.34 million characters, and timing the Lisp reader on `clos.lisp` showed
 about 11 microseconds a character: 15 seconds added to every build and
 every rebuild, and the test suite builds worlds many times.
 
@@ -110,8 +110,9 @@ character below U+10000, the whole of Unicode's Basic Multilingual Plane.
 A flag in the word that holds the count says which width a string has. Only
 `string_length`, `string_char`, the allocator and the heap's verifier know
 the two layouts, as before, and the flag is a bit that was always zero, so
-images made before it still load. With it the world is 5.1 MB: about 1.3 MB
-of text and 0.6 MB of definition objects and their keys.
+images made before it still load. With it the world was 5.1 MB: about 1.3 MB
+of text and 0.6 MB of definition objects and their keys. The library has
+grown since, and the browser's world was about 6 MB on 4 December 2026.
 
 ## Two faults the recording found
 

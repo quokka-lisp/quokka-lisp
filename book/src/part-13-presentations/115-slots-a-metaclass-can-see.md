@@ -129,9 +129,10 @@ search for the slot's definition with `find` and `:key`, which parses its
 keywords on every call. The review after phase 5 (#227) measured a stored
 card's reader at 1,567 steps, ten times a plain one, at a time when the
 Rolodex's list reads several slots of every card on each redraw. With the
-answer split, the same reader costs 146 steps, what a plain class's costs,
+answer split, the same reader cost 146 steps, what a plain class's cost,
 and the search is a loop of its own; a write through the protocol went from
-1,355 steps to 941.
+1,355 steps to 941. On the step benchmark of 4 December 2026 the reader is
+at 145 and the write at 943.
 
 ## A program's metaclass
 
@@ -162,4 +163,5 @@ functions, `validate-superclass`, and keeping the two wrappers right. A
 and catching a condition 27 more, since making one asks whether its class
 is plain. With the wrappers in place of the shortcut, the step benchmark
 of 4 December 2026 has `slot-value` at 164 steps, its `setf` at 153, and a
-reader accessor at 145.
+reader accessor at 145; chapter 121 ends with the rest of the phase's
+figures.

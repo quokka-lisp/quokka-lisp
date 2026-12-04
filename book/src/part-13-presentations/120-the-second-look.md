@@ -13,7 +13,8 @@
 *Status: done, issue #169. Natively, a key at the puzzle 12.1 ms → 8.3 ms
 and a form at the listener 13.3 ms → 9.7 ms. In the browser, warm, a key
 about 14 ms of the world's time and a listener form about 13 ms; the
-targets are 4 and 30.*
+targets are 4 and 30. These are still the latest measurements in
+milliseconds; chapter 121 ends with them beside today's step counts.*
 
 ## Measuring first
 
@@ -81,8 +82,8 @@ only in a collection, and a collection happens only between two mutations
 (`Heap::mutate` collects when the closure it runs has returned). A `Vm`
 lives inside one mutation, for one slice, and is made afresh for the next.
 And a function's code and constants never change after it is made. So the
-cache needs no invalidation at all, which is rare and worth stating in the
-code where someone tempted to keep the `Vm` across mutations will read it.
+cache needs no invalidation at all. The code says so, where someone tempted
+to keep the `Vm` across mutations will read it.
 
 The instructions are now decoded from the words the cache found, through a
 new `Mutation::bytes_in_words`, which reads bytes between two word indices
@@ -194,10 +195,9 @@ now joins each pass in the other direction instead.
 ## What did it cost?
 
 Rust: the fetch cache, `raw_words` and `bytes_in_words` in the heap, and
-`decode_window` shared by both decoders, about a hundred lines, most of
-them comments. Lisp: `%default-frame-p`, `%refresh-frame` and its three
-helpers, the readtable token in five places, `%child-place`, `revappend`,
-and the joiner. Two tests hold the frame to its fast path:
+`decode_window` shared by both decoders. Lisp: `%default-frame-p`,
+`%refresh-frame` and its three helpers, the readtable token in five places,
+`%child-place`, `revappend`, and the joiner. Two tests hold the frame to its fast path:
 `a_frame_with_two_bar_commands_changes_in_place` asks `%refresh-frame`
 itself whether it changed the frame in place, and
 `a_key_changes_the_frame_in_place` checks what a key at the puzzle sends
@@ -210,6 +210,12 @@ correctly but at the old price. That is the right default, since we cannot
 know what such a method draws, but it is a cost a person will not see.
 
 ## What is still missing?
+
+Three of the phase's targets are still missed. A key at the puzzle has not
+been measured in milliseconds since this round, and its last figure, about
+14 ms, is above 4. On the step benchmark of 4 December 2026 the generic
+call costs 132 steps and `make-instance` 641, both above theirs. Chapter
+121 ends with the phase's figures beside their targets.
 
 At the end of this round a key cost 205,000 steps and a listener round
 trip 238,000, from 271,000 and 299,000. The browser was slower than native

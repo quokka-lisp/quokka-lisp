@@ -102,8 +102,10 @@ seventeen files are seventeen files. They are what the project has learned to
 test so far, and the next bug will be in something none of them says.
 
 Every test also passes under **GC torture**, meaning the build and all
-seventeen files in the compiled world, with a garbage collection at every
-single allocation. A collector bug in compiled code would surface there as a
+seventeen files in the compiled world, with a garbage collection at the end
+of every mutation. That is as close to every allocation as this machine can
+come, since allocation happens only inside a mutation and collection never
+does (chapter 6). A collector bug in compiled code would surface there as a
 wrong answer.
 
 ## A test that was retired
@@ -133,7 +135,7 @@ compiled results must match. Both hold. What the phase built:
 
 | | | |
 | --- | --- | --- |
-| the instruction set | `docs/bytecode.md` | 38 opcodes, each with fixed operand widths |
+| the instruction set | `docs/bytecode.md` | 38 opcodes when the phase ended, each with fixed operand widths |
 | the machine | `vm.rs`, `code.rs` | a bytecode VM and a verifier that checks every function before it runs |
 | the compiler | `lisp/compiler/compile.lisp` | every special operator, written in tier-0 Lisp |
 | the image | `image.rs` | a heap to a file and back, mid-computation included |
@@ -157,7 +159,7 @@ re-packaged mid-bootstrap.
 
 Phase 2 grew. Its gate held, in chapter 42, and we chose to extend the phase
 to all of tier 1 rather than stop there, so Part VI runs from packages to
-arrays. The instruction set has forty opcodes
+arrays. The instruction set has forty opcodes, listed in `docs/bytecode.md`
 (`there_are_forty_opcodes` pins the number), and the seventeen files have
 been joined by many more, which is the measure of how much of Common Lisp
 arrived after this page. The seventeen still run all four ways. A file
