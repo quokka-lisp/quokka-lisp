@@ -174,7 +174,7 @@ as they appear. The world marks those blocks `:live`; the page turns the
 mark into the attribute, as it turns every other property name into what
 the browser needs.
 
-We considered leaving all of this to phase 8, with the window manager. We
+We considered leaving all of this to the environment phase, with the window manager. We
 built it now because phase 6 builds fields, which a person moves between
 with Tab, and fields built before the focus rules would have been built
 twice.

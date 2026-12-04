@@ -1023,7 +1023,7 @@
 ;;; The environment's surface
 ;;;
 ;;; Phase 4's surface is one listener (docs/display.md, decision 8); the
-;;; window manager of phase 8 will make it a tree. The command loop shows
+;;; window manager of phase 7 will make it a tree. The command loop shows
 ;;; whatever `*environment-surface*` makes, the first time it runs; the
 ;;; debugger is on, since the listener is a console that can answer it.
 

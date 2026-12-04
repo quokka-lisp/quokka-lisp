@@ -29,7 +29,7 @@
 ;;; class of another metaclass, as SBCL's does.
 (defmethod validate-superclass ((class stored-class) (superclass standard-class)) t)
 
-;;; A promise that an object never leaves this world: an export (phase 8)
+;;; A promise that an object never leaves this world: an export (phase 7)
 ;;; writes a private store empty and refuses a private object found
 ;;; anywhere else. Here it is only a class.
 (defclass private-object () ())

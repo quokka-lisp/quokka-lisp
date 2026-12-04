@@ -113,7 +113,7 @@ architecture.
 
 | Chapter | What it assumes | Quokka's answer |
 | --- | --- | --- |
-| [Editor support](https://lispcookbook.github.io/cl-cookbook/editor-support.html) | the editor is another program, talking to Lisp over a socket | the editor is Lisp objects inside the image: the listener and its editors since phase 4 (chapters 98 and 119), the rest in phase 8, and `docs/design.md`'s "Environment and UI" |
+| [Editor support](https://lispcookbook.github.io/cl-cookbook/editor-support.html) | the editor is another program, talking to Lisp over a socket | the editor is Lisp objects inside the image: the listener and its editors since phase 4 (chapters 98 and 119), the rest in phase 7, and `docs/design.md`'s "Environment and UI" |
 | [Databases](https://lispcookbook.github.io/cl-cookbook/databases.html) | the database is another process you connect to | objects stay live in the image; persistence is a property of the image, not a server |
 | [Quicklisp](https://lispcookbook.github.io/cl-cookbook/getting-started.html) | libraries are downloaded to disk, built, and loaded into a session | code lives on file hosts and is loaded into a world that is then saved |
 | [Foreign function interfaces](https://lispcookbook.github.io/cl-cookbook/ffi.html) | the foreign world is C, reached by loading a shared library | the foreign world is the browser; the general problem is open ([#19](https://github.com/quokka-lisp/quokka-lisp/issues/19)) |

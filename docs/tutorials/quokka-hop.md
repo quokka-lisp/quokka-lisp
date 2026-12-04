@@ -1,14 +1,14 @@
 # Tutorial: Quokka Hop, a platform game
 
-> *Phase 7's gate, not yet met.* This tutorial was written before the
+> *Phase 8's gate, not yet met.* This tutorial was written before the
 > environment existed, to find out what writing a small game should feel
 > like. Part of what it uses is built: viewers drawn every frame
 > (`:display-time :every-frame`, `viewer-tick`), key events as objects given
 > to `viewer-input`, the drawing functions, and inks with a light and a dark
-> version (`define-ink`). Phase 7 builds the rest: `key-name`, key-up when a
+> version (`define-ink`). Phase 8 builds the rest: `key-name`, key-up when a
 > tile loses the focus, all of `quokka-sound`, `viewer-running-changed`, and
 > images; until then those names are proposals. Systems and export belong to
-> phase 8, and editing a slot of the running game in the inspector to no
+> phase 7, and editing a slot of the running game in the inspector to no
 > phase yet. The decisions the tutorial led to are in `docs/design.md`,
 > *Games: frames, keys, sound and images*, and *Sound*. The Tower of Hanoi
 > tutorial introduces viewers, drawing and commands, and the Rolodex

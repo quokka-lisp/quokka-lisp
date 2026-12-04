@@ -9,7 +9,7 @@
 > no earlier test had: a reload that could not open a viewer.
 
 *Status: done, issue #270. Phase 6's gate is met (3 Dec 2026), minus
-systems and export, which are phase 8's.*
+systems and export, which are phase 7's.*
 
 ## What the tutorial claimed
 
@@ -48,7 +48,7 @@ changes one thing a reader sees later: the listener shows its values as
 presentations too, so a card it returns after section 5 appears as just
 its name. The tutorial says so where it first prints a card.
 
-The third was in the package. Section 8 showed the phase 8 system
+The third was in the package. Section 8 showed the phase 7 system
 definition naming `rolodex:rolodex-layout`, and the tutorial's own
 `defpackage` did not export that name, so the form was a reader error
 before it was anything else. The package exports it now.
@@ -70,7 +70,7 @@ commands that need an editor, then the editor. So the tutorial keeps its
 order and says what the warning means the first time one appears.
 
 Finally, systems. As in chapter 121, *New System*, `define-system` and
-*Start Application* are the environment proper, phase 8's. The program is
+*Start Application* are the environment proper, phase 7's. The program is
 typed into the listener, and the tutorial ends section 8 with the two forms
 that *Start Application* will one day stand for:
 
@@ -215,7 +215,7 @@ screen does are kept.
 ## What is still missing
 
 Sections 1, 8 and 11 describe systems, *Start Application*, desktops,
-commits and export, and say that they are phase 8's. Section 9 says that a
+commits and export, and say that they are phase 7's. Section 9 says that a
 reload brings back the cards and the layout. It does not promise the
 search text or an open editor: those are made by events, which are not
 journalled, and come back only from a snapshot taken after them, which the

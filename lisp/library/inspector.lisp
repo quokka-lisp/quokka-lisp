@@ -213,7 +213,7 @@
 ;;; ------------------------------------------------------------------------
 ;;; Editing a definition (#321)
 ;;;
-;;; Until the environment gives a definition an editor of its own (phase 8,
+;;; Until the environment gives a definition an editor of its own (phase 7,
 ;;; docs/design.md, *The world is a database of definitions*), *Edit* puts
 ;;; its text in the listener's form at the bottom, as Up puts an earlier
 ;;; form there (#200), and Enter installs the new version. It replaces what

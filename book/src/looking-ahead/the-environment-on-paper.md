@@ -477,7 +477,7 @@ not foresee. A world keeps two journals, one for listener forms and one
 for the data of journalled stores, after phase 5 had built three
 (chapter 117).
 
-Still ahead, for phases 7 and 8: the browser of definitions, systems and
+Still ahead, for phases 7 and 8 (the environment, then games): the browser of definitions, systems and
 homes, commits and rolling back, export and tree shaking, desktops and a
 system that opens its own layout, the restart that suggests a nearby name, the copy of a
 world for changing the compiler, sound, and replaying a world from the

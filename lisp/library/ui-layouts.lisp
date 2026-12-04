@@ -20,7 +20,7 @@
 ;;;; A layout is opened where `open-viewer` would put a viewer (decision 2):
 ;;;; the tile with the focus is split and the layout fills the new half, so
 ;;;; the listener the form was typed into stays. Desktops of their own, and
-;;;; a system's `(:layout ...)`, are phase 8's (#269).
+;;;; a system's `(:layout ...)`, are phase 7's (#269).
 
 ;;; Layout name → its specification, as `define-layout` was given it.
 (defvar %layouts (make-hash-table :test 'eq))

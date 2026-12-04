@@ -51,7 +51,7 @@ of the three tutorials could be written at this gate, but each of them
 would be written on what existed: records, styles and inks, viewers that
 redraw from their model, key tables, the command loop. Two of them run
 now, the Tower of Hanoi (chapter 121) and the Rolodex (chapter 129), each
-as a test; the third, Quokka Hop, is phase 7's gate.
+as a test; the third, Quokka Hop, is phase 8's gate.
 
 ## What it does not mean
 
@@ -60,7 +60,7 @@ splits the screen to be phase 6's, though the protocol already described
 splits. It came sooner: phase 5 put every viewer in a tile, with *Split*,
 *Zoom* and *Close* on its frame (chapter 112), and phase 6 added a layout
 of named slots (chapter 126). Desktops, and switching between them, are
-still phase 8's. Results were text, and clicking one did nothing; chapter
+still phase 7's. Results were text, and clicking one did nothing; chapter
 112 made them presentations you can click and inspect, in phase 5 as we
 had planned. The world, once the page was closed, was gone unless you had
 saved it with the button. Saving as you go, which we had put in phase 6,

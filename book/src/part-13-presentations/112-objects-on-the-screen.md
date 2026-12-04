@@ -249,4 +249,4 @@ listener; a Node test steps the puzzle to move 8 and compares the screen as
 text. At the end of this step the tutorial still needed the inks of a
 theme (`shade`, which chapter 113 built in step F) and dragging a value
 into an editor (chapter 121). What it still needs are the systems and the
-browser of phase 8.
+browser of phase 7.

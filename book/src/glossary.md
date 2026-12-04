@@ -148,7 +148,7 @@ Pronounced "could-er". Read it as "rest".
 ([Preface](what-has-to-be-built.md))
 
 <a id="change-set"></a>
-**Change set.** A named group of changes to definitions, made for one task and exported or shared as a unit. The idea is Smalltalk's; in Quokka's design a commit records one, in phase 8, not built yet. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
+**Change set.** A named group of changes to definitions, made for one task and exported or shared as a unit. The idea is Smalltalk's; in Quokka's design a commit records one, in phase 7, not built yet. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
 
 <a id="change-class"></a>
 **`change-class`.** The Common Lisp function that gives an existing instance another class, keeping it the same object: slots both classes have keep their values, and the generic function `update-instance-for-different-class` fills the rest. ([76](part-7-objects/76-changing-classes.md))
@@ -307,7 +307,7 @@ name) or a character (a string of one); `string` turns any into a string.
 ([45](part-6-self-hosting/45-sequences.md))
 
 <a id="desktop"></a>
-**Desktop.** A named arrangement of viewers that you switch between, one per task. The idea is *Rooms*, built for Interlisp-D at Xerox PARC in 1986. Quokka has one desktop so far; desktops of their own are phase 8's. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [126](part-14-tables/126-slots.md))
+**Desktop.** A named arrangement of viewers that you switch between, one per task. The idea is *Rooms*, built for Interlisp-D at Xerox PARC in 1986. Quokka has one desktop so far; desktops of their own are phase 7's. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [126](part-14-tables/126-slots.md))
 
 <a id="devtools-protocol"></a>
 **DevTools protocol.** The messages a browser's developer tools send it to inspect and drive a page: open one, evaluate an expression in it, reload it, crash it. A test can send them too, which is how the page with storage is tested in a real browser. ([117](part-13-presentations/117-a-world-that-keeps-itself.md))
@@ -1120,7 +1120,7 @@ code and data. `(* 6 7)` is a list of three things, not special syntax.
 **Sampling profiler.** A tool that stops a running program many times a second and records which function it was in, so that the functions where the time goes have the most samples. We used macOS's `sample` on the machine itself; Lisp code is measured in [steps](#step) instead. ([114](part-13-presentations/114-where-the-time-went.md), [120](part-13-presentations/120-the-second-look.md))
 
 <a id="save-point"></a>
-**Save point.** A snapshot of a whole world, data included, that can be restored. Kept apart from commits, which roll back definitions only. Phase 8's, not built yet. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
+**Save point.** A snapshot of a whole world, data included, that can be restored. Kept apart from commits, which roll back definitions only. Phase 7's, not built yet. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
 
 <a id="sbcl"></a>
 **SBCL.** Steel Bank Common Lisp, a mature Common Lisp implementation, and Quokka's [oracle](#oracle). A reference to check answers against, never something Quokka needs in order to build. ([12](part-2-reading-and-running/12-agreeing-with-something-else.md))

@@ -525,7 +525,7 @@ it. Phase 4 sent a tree of one viewer, the listener; since phase 5 step E,
 and one tile can be zoomed to fill the surface while the tree under it stays
 as it was. A tile the page already has is sent as its number alone, `(:tile
 id nil)`, so its contents stay; one it does not have is sent whole. The
-window manager proper, with desktops and templates, is phase 8's.
+window manager proper, with desktops and templates, is phase 7's.
 
 ### 9. Streams are Gray streams
 

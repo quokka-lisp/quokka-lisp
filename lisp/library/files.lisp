@@ -22,7 +22,7 @@
 ;;;;
 ;;;; The streams are Gray streams (`gray-streams.lisp`), as a program's own
 ;;;; would be, and they are instances of the standard class `file-stream`.
-;;;; Only characters: binary files come with phase 7's images and sound.
+;;;; Only characters: binary files come with phase 8's images and sound.
 
 ;;; Every file on the image host, by name.
 (defvar %image-files (make-hash-table :test 'equal))

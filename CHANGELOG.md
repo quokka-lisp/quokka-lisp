@@ -89,10 +89,11 @@ No single-floats or complex numbers, no pretty printer and no pathnames:
 files are on the image host only, named by strings, and only of
 characters.
 
-Images, sound and a frame clock for games are phase 7, and systems,
-the system browser, history, export and file sync, the environment you would
-do daily work in, are phase 8 ([`docs/design.md`](docs/design.md),
-*Roadmap*). Speed is measured but not yet where we want it: a key at the
+Systems, the system browser and an editor of definitions, history, export
+and file sync, the environment you would do daily work in, are phase 7, and
+images, sound and a frame clock for games are phase 8, the two swapped on
+4 Dec 2026 ([#323](https://github.com/quokka-lisp/quokka-lisp/issues/323);
+[`docs/design.md`](docs/design.md), *Roadmap*). Speed is measured but not yet where we want it: a key at the
 Tower of Hanoi puzzle takes about 14 ms in the browser against a target of 4
 ([#169](https://github.com/quokka-lisp/quokka-lisp/issues/169)).
 
@@ -472,7 +473,7 @@ The gate is a test: `scripts/smoke-wasm.mjs` types the tutorial into the
 listener in Node and checks every screen the tutorial describes
 ([#210](https://github.com/quokka-lisp/quokka-lisp/issues/210)). What the
 tutorial does with systems, the system browser, history and export belongs to
-phase 8, and the tutorial says so. Phase 6, *tables, fields and stores*, with
+the environment, phase 7 since #323, and the tutorial says so. Phase 6, *tables, fields and stores*, with
 the Rolodex tutorial as its gate, is next.
 
 ## The review after phase 4
@@ -495,8 +496,9 @@ The review also compared the system with the three tutorials in
 and which nothing ran. So the roadmap now has nine phases, and each
 remaining phase's gate is a tutorial that runs as written: the Tower of
 Hanoi for phase 5, the Rolodex for phase 6, Quokka Hop for phase 7 and daily
-work inside the system for phase 8
-([#156](https://github.com/quokka-lisp/quokka-lisp/issues/156);
+work inside the system for phase 8, the last two swapped since, with the
+environment's gate made the two tutorials run in full
+([#156](https://github.com/quokka-lisp/quokka-lisp/issues/156), [#323](https://github.com/quokka-lisp/quokka-lisp/issues/323);
 [`docs/design.md`](docs/design.md), *Phases 5 to 8*).
 
 ## Phase 4: a world in a browser tab with a screen of its own

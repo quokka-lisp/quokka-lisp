@@ -237,8 +237,8 @@ to 8 (chapter 103). The phases, their gates and where they stand come from
 | 4 · Renderer and live text | a form is edited and evaluated in the browser | met 27 Nov 2026, chapter 99 |
 | 5 · Presentations and commands | the Tower of Hanoi tutorial runs as written, and a reload keeps the listener | met 2 Dec 2026, chapter 121 |
 | 6 · Tables, fields and stores | the Rolodex tutorial runs as written and survives a reload | met 3 Dec 2026, chapter 129 |
-| 7 · Frames, keys, images and sound | the Quokka Hop tutorial runs at 60 frames a second | next |
-| 8 · The environment | daily work on the system happens inside the system | to come |
+| 7 · The environment | the Tower of Hanoi and the Rolodex run as written, in full | next |
+| 8 · Frames, keys, images and sound | the Quokka Hop tutorial runs at 60 frames a second | to come |
 
 The book follows the phases. Part I builds the substrate: everything
 underneath the evaluator. Part II turns text into behaviour, and ends by
@@ -478,14 +478,18 @@ The language, the compiler that compiles itself, objects, conditions,
 processes, the display, and as much of the environment as the Tower of
 Hanoi and Rolodex tutorials need are built. Four things are still to come:
 
-1. The rest of phase 7, whose gate is the Quokka Hop tutorial. Viewers drawn
+1. Phase 7, the environment proper: the browser and an editor of
+   definitions, desktops and switching between them, history, systems and
+   export, the debugger's own viewer, and file sync. *The environment, on
+   paper* describes them as designed. Its gate is the Tower of Hanoi and
+   the Rolodex run in full, systems, history, commits and export included.
+2. The rest of phase 8, whose gate is the Quokka Hop tutorial. Viewers drawn
    every frame, keys as events and the drawing functions exist; the name of
    a key, a key-up when a tile loses the focus, sound, images, and telling a
    game that its tile has stopped or started running do not. The tutorial's
-   header in `docs/tutorials/quokka-hop.md` keeps that list.
-2. Phase 8, the environment proper: desktops and switching between them,
-   the browser, history, systems and export, the debugger's own viewer, and
-   file sync. *The environment, on paper* describes them as designed.
+   header in `docs/tutorials/quokka-hop.md` keeps that list. The two phases
+   were the other way round until 4 Dec 2026 (#323), when we found that a
+   program of more than a few forms wants an editor, and Quokka Hop is one.
 3. Parts of Common Lisp that no phase has needed yet: the pretty printer,
    pathnames (a file is named by a string, chapter 128), complex numbers,
    `compile-file`, and the tools for watching a program run, `trace`,
@@ -496,7 +500,7 @@ Hanoi and Rolodex tutorials need are built. Four things are still to come:
 4. Using more than one processor: a pool of worker worlds, one per
    processor, is designed and not built (chapter 92, #132).
 
-The environment of the second item is what Quokka is for, and Part I is
+The environment of the first item is what Quokka is for, and Part I is
 the floor under it.
 
 ### What the list said at first
@@ -510,8 +514,8 @@ which grew by a clause a chapter as Parts II to XIV were written until it
 was a paragraph naming most of the book, and ended by promising the rest of
 the condition system and `loop` in phases 3 to 5. Those came in chapters 79
 to 83 and 107. The fourth entry was the environment, "designed, not built",
-and it is still the list's second item: phases 4 to 6 built the display,
-the listener and the first tools, and phase 8 is the rest.
+and it is the first item of the list above: phases 4 to 6 built the
+display, the listener and the first tools, and phase 7 is the rest.
 
 ## How to read this
 

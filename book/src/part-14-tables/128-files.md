@@ -28,7 +28,8 @@ and reads it back with `(with-open-file (in filename) ... (read in))`.
 Before this step, Quokka answered the first of these with *The function
 COMMON-LISP:WITH-OPEN-FILE is undefined*. The review after phase 5 (#211)
 found it, and noticed that files were in no phase of the plan at all: the
-design had four file hosts, and every one of them waited for phase 8.
+design had four file hosts, and every one of them waited for the
+environment phase.
 
 ## Where the file goes
 

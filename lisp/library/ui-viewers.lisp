@@ -680,7 +680,7 @@
 ;;; The surface is a tree: a viewer, or `(:split direction (weight
 ;;; layout)...)`, direction `:horizontal` (side by side) or `:vertical`.
 ;;; `open-viewer` splits it (#207); the window manager proper, with
-;;; desktops and templates, is phase 8's. One viewer can be **zoomed** to
+;;; desktops and templates, is phase 7's. One viewer can be **zoomed** to
 ;;; fill the surface for a while: the tree under it does not change, so
 ;;; zooming again puts every tile back where it was.
 

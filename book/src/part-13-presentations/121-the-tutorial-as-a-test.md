@@ -30,8 +30,8 @@ are not phase 5's at all: section 1 makes the program a *system* with a
 command, section 2 adds definitions through a browser, and section 9 commits
 from a history viewer and exports a web page. Systems, the browser and the
 history viewer are the environment proper, which the roadmap put in phase 8
-when the tutorials became gates (#156), and the gate says "minus export" for
-the last. So in phase 5 the program is typed into the listener, starting with
+when the tutorials became gates (#156) and in phase 7 since #323, and the
+gate says "minus export" for the last. So in phase 5 the program is typed into the listener, starting with
 the `defpackage` and then `(in-package :hanoi)`, and the tutorial now says so
 in a note at its head.
 
@@ -176,7 +176,7 @@ which nothing asked. Now a tile carries the answer as a property, and the
 page gives the tile's element a CSS minimum width and height. The tiles are
 CSS flex items, so a split beside a tile that cannot shrink
 further shrinks the other side instead. Dragging a border between tiles is
-the window manager's, in phase 8, and will read the same property.
+the window manager's, in phase 7, and will read the same property.
 
 Dragging a result into an editor is a little conversation between the page
 and the world, because only the world has the object. The page makes every
@@ -322,7 +322,7 @@ puzzle has no line in the step benchmark; the profiler counted about
 
 ## What is still missing?
 
-The gate excludes what phase 8 builds: systems, the browser, the history
+The gate excludes what phase 7 builds: systems, the browser, the history
 viewer and export. A disk in the picture cannot be dragged. A border between
 tiles cannot be dragged yet, though the minimum size is ready for it. The
 listener journal brings back values as text. And the walk through the

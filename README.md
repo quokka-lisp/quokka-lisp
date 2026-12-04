@@ -130,11 +130,11 @@ mdbook serve book --open     # needs `cargo install mdbook`; optional
 
 ## Where it stands
 
-Six of the nine phases on the roadmap are finished, the last on 2 Dec 2026,
-when the Tower of Hanoi tutorial first ran as written. Next is phase 6,
-tables, fields and forms over stores, with a Rolodex tutorial as its gate;
-then phase 7, images, sound and a frame clock for games; and phase 8, the
-environment you would do daily work in. There is no pretty printer and no
+Seven of the nine phases on the roadmap are finished, the last on 3 Dec
+2026, when the Rolodex tutorial first ran as written. Next is phase 7, the
+environment you would do daily work in, with the Tower of Hanoi and the
+Rolodex run in full as its gate; then phase 8, images, sound and a frame
+clock for games. There is no pretty printer and no
 pathnames yet, and Quokka is not yet as fast as we want it.
 
 [`CHANGELOG.md`](CHANGELOG.md) lists what exists, what does not, and how each

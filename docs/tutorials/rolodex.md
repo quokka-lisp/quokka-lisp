@@ -6,7 +6,7 @@
 > `scripts/smoke-wasm.mjs` types its code into the listener form by form
 > and checks each screen it describes, and a test of the browser's world
 > reloads it and finds the cards and the layout again. Three things in it
-> belong to phase 8, the environment proper: systems (*New System*,
+> belong to phase 7, the environment proper: systems (*New System*,
 > `define-system`, *Start Application*), commits, and export. Until then,
 > type the program into the listener, and open the Rolodex with the two
 > forms at the end of section 8. The decisions the tutorial led to are in
@@ -26,7 +26,7 @@ gives an application a place of its own on the screen.
 
 A program of more than a few lines gets a system of its own to hold its
 packages, which you will be able to make with *New System rolodex* once
-systems arrive in phase 8. For now, type the package's definition into the
+systems arrive in phase 7. For now, type the package's definition into the
 listener, and then go into it:
 
 ```lisp
@@ -48,7 +48,7 @@ other; your program is where they meet.
 
 A card is a class with a slot for each thing you want to remember. Its
 superclass, `private-object`, marks a card as yours, to stay in this world.
-Export arrives in phase 8: a Rolodex you export to give to someone will go
+Export arrives in phase 7: a Rolodex you export to give to someone will go
 without your cards, and Quokka will refuse to export a card it finds
 anywhere else. Until then the class is empty and nothing reads it, so your
 cards are marked before there is anything to keep them from.
@@ -75,7 +75,7 @@ keep its contents safe:
 ```
 
 `:private t` makes it a private store, which an export will write as an
-empty one (phase 8; for now nothing reads the flag). `:journalled t` means that every change to it is written to the
+empty one (phase 7; for now nothing reads the flag). `:journalled t` means that every change to it is written to the
 world's journal the moment it happens, so a card you add survives a crash a
 second later, long before the next snapshot. `:name` is only for people: the
 store's messages call it by that name, and since the variable is the name
@@ -421,7 +421,7 @@ ROLODEX> (open-viewer 'card-list :slot :main)
 #<CARD-LIST Rolodex>
 ```
 
-In phase 8 a system will say which viewer it starts with and which layout
+In phase 7 a system will say which viewer it starts with and which layout
 it uses, in two lines of its definition,
 
 ```lisp
@@ -522,7 +522,7 @@ Email and Notes. No card was lost, and nothing was restarted.
 
 ## 11. Keeping it, and giving it away
 
-*This section is phase 8's: there are no commits and no export yet.*
+*This section is phase 7's: there are no commits and no export yet.*
 
 Commit when you are happy, with a message such as *Rolodex, first version*.
 To give the Rolodex to someone, export it:

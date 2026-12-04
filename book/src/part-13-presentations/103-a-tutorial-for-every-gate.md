@@ -47,9 +47,18 @@ careful.
 We made each tutorial the gate of a phase (#156). Phase 5 ends when the
 Tower of Hanoi runs as written, phase 6 when the Rolodex does and survives
 a reload, and phase 7 when Quokka Hop runs at sixty frames a second. Phase
-8, the environment proper, keeps the gate of daily work inside the system,
-which by then has the three tutorials under it. That made nine phases,
-numbered 0 to 8, where there had been seven.
+8, the environment proper, kept the gate of daily work inside the system,
+which by then would have the three tutorials under it. That made nine
+phases, numbered 0 to 8, where there had been seven.
+
+When phase 6 was done we swapped the last two (#323, 4 Dec 2026). Typing
+programs of more than a few forms into the listener showed that it is the
+wrong place to write them, and Quokka Hop would have been written there
+too. So the environment is phase 7, with an editor and a browser of
+definitions, and games are phase 8, with Quokka Hop still their gate. The
+environment's gate became a tutorial gate as well: the Tower of Hanoi and
+the Rolodex run as written, in full, with the systems, history, commits
+and export that their own gates left out.
 
 A tutorial becomes a test through the renderer's model. The page's
 renderer (chapter 97) turns the world's messages into a page, and its

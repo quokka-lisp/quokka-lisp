@@ -255,7 +255,7 @@ console.log("a right press at x = 3.5 opened a menu, and fifty frames ticked a v
 // The Tower of Hanoi tutorial, phase 5's gate (#210): its code typed into
 // the listener form by form, as a person follows it, and each thing the
 // tutorial says the screen does, checked on the screen as text. Systems,
-// the history viewer and export are phase 8's; in phase 5 the package is
+// the history viewer and export are phase 7's; in phase 5 the package is
 // made at the listener and entered with `in-package`.
 const hanoi = new Quokka(new Uint8Array(readFileSync(new URL("world.qi", www))));
 const screen5 = new Model();
@@ -410,7 +410,7 @@ console.log("the Tower of Hanoi tutorial ran as written, sections 1 to 8");
 
 // The Rolodex tutorial, phase 6's gate (#297): its code typed into the
 // listener form by form, and each thing section 9 says the screen does,
-// checked on the screen as text. Systems and export are phase 8's; the
+// checked on the screen as text. Systems and export are phase 7's; the
 // package is made at the listener, and the layout and the list are opened
 // by the two forms section 8 ends with.
 const rolodex = new Quokka(new Uint8Array(readFileSync(new URL("world.qi", www))));

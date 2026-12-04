@@ -289,7 +289,7 @@ the page waits until the world has been idle for a second and a half: each
 change pushes the moment back, which is the technique called a *debounce*,
 and the person's pauses pay for the checkpoints. A debounce alone has a
 flaw, which the review after phase 5 found (#221): it never fires while
-changes keep coming. A tile that is drawn every frame, as phase 7's game
+changes keep coming. A tile that is drawn every frame, as phase 8's game
 will be, posts an event every sixtieth of a second, and its world was never
 checkpointed while the game was on the screen. So a checkpoint is also due
 at the latest thirty seconds after the first change it would save, which

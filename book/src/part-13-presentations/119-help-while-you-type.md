@@ -280,7 +280,7 @@ row opens the definition, with its text under the table, as Cmd-click does:
           (t (list (cons "definitions" definitions))))))
 ```
 
-Seeing the source invites changing it, and phase 8 is where a definition
+Seeing the source invites changing it, and phase 7 is where a definition
 gets an editor of its own, which installs a new version on Cmd-Enter
 (`docs/design.md`, *The world is a database of definitions*). Until then,
 *Edit*, in the inspector's bar, and *Edit Definition* on a definition's

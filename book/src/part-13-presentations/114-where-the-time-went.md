@@ -91,7 +91,7 @@ after phase 5 measured it (#236): a thousand characters cost 118,835
 steps, and 260,744 with a documentation string in each definition, about 11
 and 24 milliseconds in the browser for every key. The Hanoi tutorial's
 longest form is 600 characters, and a field of phase 6 or a definition in
-the editor of phase 8 can be far longer.
+the editor of phase 7 can be far longer.
 
 Looking for a character and copying characters is what a loop of machine
 instructions does well, so the fix is a primitive, and rule 9 is in the

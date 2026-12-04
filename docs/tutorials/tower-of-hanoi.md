@@ -4,7 +4,7 @@
 > environment existed, to find out what writing a small graphical program
 > should feel like, and it is now a test: `scripts/smoke-wasm.mjs` types its
 > code into the listener form by form and checks each screen it describes.
-> Three things in it belong to phase 8, the environment proper: systems (*New
+> Three things in it belong to phase 7, the environment proper: systems (*New
 > System*, and *Add a definition* in the browser), the history viewer, and
 > export. Until then, type the program into the listener, starting with the
 > `defpackage` and then `(in-package :hanoi)`.
