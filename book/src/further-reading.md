@@ -1,8 +1,9 @@
 # Further reading
 
-Every chapter ends with references to the specific things it leans on, and
-[Where the ideas came from](where-the-ideas-came-from.md) lists them the other
-way round, by decision, with what was taken and what was deliberately left.
+Every chapter names the specific things it leans on, chapters 15 to 59 in a
+paragraph at the end and the rest in the text, and
+[Where the ideas came from](where-the-ideas-came-from.md) collects them by
+decision, with what was taken and what was deliberately left.
 This page is the third kind: the handful of sources you would want open in a tab
 while reading the whole book, and the ones Quokka itself is checked against.
 
@@ -45,6 +46,27 @@ An open-source, **MIT-licensed** effort to gather the standard, a technical
 reference, a tutorial and how-to guides in one place. The friendliest of
 these if you are learning the language rather than implementing it.
 
+| | |
+| --- | --- |
+| [Technical reference](https://lisp-docs.github.io/cl-language-reference/) | the standard's text with community-written explanations and examples |
+| [Tutorial](https://lisp-docs.github.io/docs/tutorial) | Common Lisp from the beginning, for someone who has not written any |
+| [How-to guides](https://lisp-docs.github.io/docs/howto) | task-shaped: how to do a particular thing |
+| dpANS3R+ | the draft ANSI Common Lisp was made from, freely available, linked from the site |
+
+Two things make this the right first stop for a reader of *this* book.
+
+The first is the **licence**. It is MIT, which is Quokka's licence (rule 8), so
+its text and examples can be used here without a lawyer. The HyperSpec's
+cannot, because it is derived from the published standard under permission that
+does not extend to copying it into other projects. That distinction has had
+practical consequences for how Quokka's tests are written; see below.
+
+The second is that the technical reference carries **examples**. The standard
+itself is a specification, written to be unambiguous rather than teachable,
+and it frequently says something precise that is hard to picture. A worked
+example beside it is often the difference between reading a paragraph and
+understanding it.
+
 ### [The Common Lisp Cookbook](https://lispcookbook.github.io/cl-cookbook/)
 
 Task-shaped rather than specification-shaped: *how do I do this*, with worked
@@ -59,10 +81,15 @@ worth reading before writing the corresponding part of Quokka:
 | | |
 | --- | --- |
 | [Data structures](https://lispcookbook.github.io/cl-cookbook/data-structures.html) · [Strings](https://lispcookbook.github.io/cl-cookbook/strings.html) · [Arrays](https://lispcookbook.github.io/cl-cookbook/arrays.html) | what chapter 19 built, and the sequence, string and array functions that followed in chapters 45 and 55 |
-| [Error handling](https://lispcookbook.github.io/cl-cookbook/error_handling.html) | restarts and `handler-bind`, which chapter 20 left for phase 3 |
+| [Error handling](https://lispcookbook.github.io/cl-cookbook/error_handling.html) | restarts and `handler-bind`, which chapter 20 left out and chapters 80 and 82 built |
 | [Macros and backquote](https://lispcookbook.github.io/cl-cookbook/macros.html) | chapters 15 and 17, from a user's side rather than an implementer's |
 | [Equality](https://lispcookbook.github.io/cl-cookbook/equality.html) | `eq`, `eql`, `equal`, `equalp` — Quokka has all four since chapter 45, and this is the clearest account of what each is for |
-| [Iteration](https://lispcookbook.github.io/cl-cookbook/iteration.html) | `loop`, `dolist`, `do` — all outside tier 0 by rule 5; `dolist`, `dotimes`, `do` and `do*` are library macros from chapter 45, and `loop` waits for tier 2 |
+| [Iteration](https://lispcookbook.github.io/cl-cookbook/iteration.html) | `loop`, `dolist`, `do` — all outside tier 0 by rule 5; `dolist`, `dotimes`, `do` and `do*` are library macros from chapter 45, and `loop` is a port of MIT LOOP from chapter 107 |
+
+**Licence**: BSD-style. Redistribution and use, with or without modification,
+provided the copyright notice, the condition and the disclaimer are reproduced
+with it. Permissive and compatible with rule 8, with an obligation attached,
+which matters below.
 
 #### The chapters that look irrelevant, and are not
 
@@ -86,7 +113,7 @@ architecture.
 
 | Chapter | What it assumes | Quokka's answer |
 | --- | --- | --- |
-| [Editor support](https://lispcookbook.github.io/cl-cookbook/editor-support.html) | the editor is another program, talking to Lisp over a socket | the editor is Lisp objects inside the image — phases 4 to 6, and `docs/design.md`'s "Environment and UI" |
+| [Editor support](https://lispcookbook.github.io/cl-cookbook/editor-support.html) | the editor is another program, talking to Lisp over a socket | the editor is Lisp objects inside the image: the listener and its editors since phase 4 (chapters 98 and 119), the rest in phase 8, and `docs/design.md`'s "Environment and UI" |
 | [Databases](https://lispcookbook.github.io/cl-cookbook/databases.html) | the database is another process you connect to | objects stay live in the image; persistence is a property of the image, not a server |
 | [Quicklisp](https://lispcookbook.github.io/cl-cookbook/getting-started.html) | libraries are downloaded to disk, built, and loaded into a session | code lives on file hosts and is loaded into a world that is then saved |
 | [Foreign function interfaces](https://lispcookbook.github.io/cl-cookbook/ffi.html) | the foreign world is C, reached by loading a shared library | the foreign world is the browser; the general problem is open ([#19](https://github.com/quokka-lisp/quokka-lisp/issues/19)) |
@@ -100,9 +127,12 @@ evaluate the form at point, jump to a definition, show a function's arguments
 while you type it, macroexpand in place, inspect the last value, find callers.
 
 Quokka has no boundary to reach across, so none of SLIME's *machinery* applies.
-Its *list* applies completely — it is thirty years of people finding out what a
-Lisp environment must do, and it is the specification for phase 4 whether or not
-anybody writes it down as one. The Cookbook even carries the counterexample
+Its *list* applies completely: it is thirty years of people finding out what a
+Lisp environment must do. We used it as a specification. Help while you type
+(chapter 119) takes SLIME's Meta-p for the previous form, its completion of
+`m-v-b` to `multiple-value-bind`, and Meta-. to open a definition, each moved
+to the Alt key, and lists SLIME's autodoc among what is still missing. The
+Cookbook even carries the counterexample
 itself: its LispWorks IDE page describes an IDE written in Common Lisp and
 running in the same image as your program, which is Quokka's model, not Emacs's.
 
@@ -113,12 +143,22 @@ has a name, **prevalence** (from the Prevayler project), and it is the
 Quokka-shaped answer: a log of changes plus periodic snapshots, instead of a
 separate process you serialise into and out of.
 
-Which is worth noticing, because Quokka has **half of it already**. Saving an
-image is a snapshot. What `docs/design.md` does not yet describe is a log of
-what happened since the last one, which is the difference between losing the
-work since your last save and losing nothing. A user who wanted a database in Quokka would
-not connect to one; they would define structures and rely on the image, and the
-quality of that experience is a VM decision nobody has made yet ([#24](https://github.com/quokka-lisp/quokka-lisp/issues/24)).
+Quokka has both halves now. Saving an image is a snapshot. The log of what
+happened since the last one, which is the difference between losing the work
+since your last save and losing nothing, came in phase 5. A program that puts
+its objects in a journalled store has every command that changes them
+written to a journal, following bknr.datastore, the Common Lisp form of
+Prevayler (chapter 116), and a world in a browser tab takes its own
+snapshots and replays its journals when it is opened again (chapter 117). A
+user who wants a database in Quokka does not connect to one; they define
+classes, put their objects in a store, and rely on the world.
+
+When this page was first written none of that existed, and it called the
+quality of that experience "a VM decision nobody has made yet"
+([#24](https://github.com/quokka-lisp/quokka-lisp/issues/24)). It turned out
+to need almost nothing from the VM: the stores are a Lisp library with no
+Rust in it, and the journals live in the host's storage, reached by two new
+host requests.
 
 **Quicklisp** is Common Lisp's library manager: an index of several thousand
 libraries plus a downloader, so that `(ql:quickload "mito")` fetches a library
@@ -137,32 +177,6 @@ Quicklisp is the evidence about which way to go.
 So these are not things Quokka will never have. They are things Quokka will
 have to answer differently, from a reference that is honest about what the
 question is.
-
-**Licence**: BSD-style. Redistribution and use, with or without modification,
-provided the copyright notice, the condition and the disclaimer are reproduced
-with it. Permissive and compatible with rule 8, with an obligation attached,
-which matters below.
-
-| | |
-| --- | --- |
-| [Technical reference](https://lisp-docs.github.io/cl-language-reference/) | the standard's text with community-written explanations and examples |
-| [Tutorial](https://lisp-docs.github.io/docs/tutorial) | Common Lisp from the beginning, for someone who has not written any |
-| [How-to guides](https://lisp-docs.github.io/docs/howto) | task-shaped: how to do a particular thing |
-| dpANS3R+ | the draft ANSI Common Lisp was made from, freely available, linked from the site |
-
-Two things make this the right first stop for a reader of *this* book.
-
-The first is the **licence**. It is MIT, which is Quokka's licence (rule 8), so
-its text and examples can be used here without a lawyer. The HyperSpec's
-cannot, because it is derived from the published standard under permission that
-does not extend to copying it into other projects. That distinction has had
-practical consequences for how Quokka's tests are written; see below.
-
-The second is that the technical reference carries **examples**. The standard
-itself is a specification, written to be unambiguous rather than teachable,
-and it frequently says something precise that is hard to picture. A worked
-example beside it is often the difference between reading a paragraph and
-understanding it.
 
 ### [The Common Lisp HyperSpec](http://www.lispworks.com/documentation/HyperSpec/Front/index.htm)
 
@@ -256,6 +270,7 @@ Named here because they come up repeatedly, with the chapters that use them.
 | Jones, Hosking & Moss, *The Garbage Collection Handbook* (2nd ed., 2023) | chapters 3–6, and chapter 11 on how a collector knows which words are references |
 | Steele, *Common Lisp the Language*, 2nd edition (1990) | predates the standard and is wrong in places, but explains *why* where the standard only says *what* — especially its chapter 29 on conditions |
 | Pitman, "Exceptional Situations in Lisp" (1990) | why conditions are not exceptions — chapter 20 |
+| Kiczales, des Rivières & Bobrow, *The Art of the Metaobject Protocol* (1991) | a complete CLOS in Lisp, and the protocol for looking inside one — chapters 73, 78 and 115 |
 
 ## Systems worth reading
 
@@ -296,8 +311,7 @@ notice preserved. Compatible with rule 8, which makes it unusual among the
 references on this page: the HyperSpec can only be cited, but Oberon's actual
 code could be adapted with attribution if it were ever the right thing to do.
 
-Four modules are worth reading before the corresponding part of Quokka gets
-built:
+Four modules are worth reading beside the corresponding part of Quokka:
 
 | | |
 | --- | --- |

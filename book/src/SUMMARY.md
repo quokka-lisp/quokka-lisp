@@ -140,7 +140,7 @@
 - [Editing a form in the browser](part-12-display/99-editing-a-form-in-the-browser.md)
 - [Drawing](part-12-display/100-drawing.md)
 
-# Part XIII · Presentations and commands
+# Part XIII · Presentations, and what they stand on
 
 - [Measured for being right](part-13-presentations/101-measured-for-being-right.md)
 - [When something goes wrong](part-13-presentations/102-when-something-goes-wrong.md)

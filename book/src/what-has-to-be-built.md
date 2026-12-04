@@ -51,39 +51,34 @@ Almost every runtime is built from the same five pieces.
               └─────────────┘
 ```
 
-**1. The reader.** Turns text into structure. You type `(* 6 7)`, and the reader
-produces something the machine can work with: a list containing the symbol
-`*` and the numbers 6 and 7. In most languages this part is called a *parser*
-and it is a large, fiddly thing. In Lisp it is unusually small, for a reason we
-will come to.
+1. The **reader** turns text into structure. You type `(* 6 7)`, and the
+   reader produces something the machine can work with: a list containing the
+   symbol `*` and the numbers 6 and 7. In most languages this part is called a
+   *parser* and it is a large, fiddly thing. In Lisp it is unusually small, for
+   a reason we will come to.
+2. A **value** is a piece of data as it is represented in memory. The number
+   42, the character `q`, a list and a function all have to be *some
+   arrangement of bits*, and something has to be able to tell which is which.
+   This sounds like plumbing. It turns out to constrain everything else.
+3. The **heap** is a big region of memory where values that are too big to fit
+   in one machine word actually live. A list, a piece of text or an object
+   occupies space in the heap, and something has to hand that space out.
+4. The collector takes memory back. Memory is finite, and a program running
+   for an hour will create millions of values it then stops needing.
+   Something has to notice that and reclaim the space. This is **garbage
+   collection**: the system works out, automatically and while the program
+   runs, which values nobody can reach any more, and takes their memory back.
+   You never write "I am finished with this"; it is deduced.
+5. The **evaluator** is the part that actually runs your program. It takes the
+   structure the reader produced and *does* it: looks up what `*` means, works
+   out 6 and 7, multiplies them.
 
-**2. Values.** How a piece of data is represented in memory. The number 42, the
-character `q`, a list and a function all have to be *some arrangement of bits*,
-and something has to be able to tell which is which. This sounds like
-plumbing. It turns out to constrain everything else.
-
-**3. The heap.** A big region of memory where values that are too big to fit in
-one machine word actually live. A list, a piece of text or an object
-occupies space in the heap, and something has to hand that space out.
-
-**4. The collector.** Memory is finite. A program running for an hour will
-create millions of values it then stops needing. Something has to notice that
-and reclaim the space. This is **garbage collection**: the system works out,
-automatically and while the program runs, which values nobody can reach any more,
-and takes their memory back. You never write "I am finished with this"; it is
-deduced.
-
-**5. The evaluator.** The part that actually runs your program. It takes the
-structure the reader produced and *does* it: looks up what `*` means, works out
-6 and 7, multiplies them.
-
-Plus one more, which is not really a part but is how you meet the system:
-
-**The REPL.** Read, Eval, Print, Loop. A prompt that reads what you type,
-evaluates it, prints the result, and comes back for more. Lisp invented this in
-1964 and it is now everywhere: a Python prompt, a browser console, a database
-shell. It is four of the five parts wired in a circle, which makes it the
-cheapest possible way to have something to show.
+There is one more, which is not really a part but is how you meet the system.
+The **REPL**, short for Read, Eval, Print, Loop, is a prompt that reads what
+you type, evaluates it, prints the result, and comes back for more. Lisp
+invented this in 1964 and it is now everywhere: a Python prompt, a browser
+console, a database shell. It is four of the five parts wired in a circle,
+which makes it the cheapest possible way to have something to show.
 
 ## Why Lisp makes this unusually tractable
 
@@ -106,13 +101,13 @@ the number 6, the number 7. Exactly the same kind of list you would get from
 writing a list of data. Lisp's syntax *is* its data structure, and both are
 called an **S-expression** (short for "symbolic expression").
 
-Two large consequences:
+This has two large consequences:
 
-- **The reader is tiny.** It produces lists. It does not need to know about `if`
+- The reader is tiny. It produces lists. It does not need to know about `if`
   or function definitions or operator precedence, because there is no
   precedence and no statement grammar. Everything is a list.
-- **The evaluator consumes the same structure the reader produces.** No separate
-  parse-tree types. One representation, used by everything.
+- The evaluator consumes the same structure the reader produces. There are no
+  separate parse-tree types, only one representation, used by everything.
 
 And a third, which is the reason Lisp people make such a fuss: since code is
 data, a program can build and manipulate programs as easily as it manipulates
@@ -190,14 +185,14 @@ not by how sophisticated it is.
 ### And one more ordering, which is the whole strategy
 
 There is a third kind of order at work, and it is strange enough to have its
-own chapter. The compiler is written **in Lisp**, the language it compiles,
+own chapter. The compiler is written *in Lisp*, the language it compiles,
 so something must be able to run Lisp before the compiler exists. That
 something is a deliberately slow tree-walking interpreter, written in Rust,
 which is what most of this book builds. It runs the compiler exactly once, and
 is then never needed again.
 
-[The thing that builds itself](the-bootstrap.md) is that idea in full. It is
-the most powerful thing in the project and the easiest to walk past.
+[The thing that builds itself](the-bootstrap.md) tells that idea in full, and
+why the shape of the whole project follows from it.
 
 ## The constraint that cuts across everything
 
@@ -225,36 +220,117 @@ three other things, which is a recurring shape worth watching for.
 
 ## The map
 
-Part I builds the substrate: everything underneath the evaluator. Part II turns
-text into behaviour, and ends by asking whether any of it is correct. Together
-they are **phase 0 and tier 0**, which are finished: `(fact 20)` runs, the
-collector survives being run at every opportunity, and seventeen files of
-Common Lisp agreed with a real one. Part III starts **phase 1**, where the
-language stops being defined in Rust; its first chapters were written before
-the work and say so at the top, and are left as written so that the later ones
-can correct them. Part IV is the compiler, which is a Lisp program rather than
-a piece of the runtime, a different kind of thing, and the place where most
-of the decisions are still provisional. Part V is the image, where the system
-learns to save itself to a file and start from one, and where two decisions
-made in Part I for unrelated reasons turn out to be what makes it possible.
+The work runs in **phases**, each ending at a **gate**: something we can
+show working, through the real program, before the next phase starts. The
+first plan had seven phases. The review after phase 4 found that the
+tutorials written as the system's target had never been run, made each of
+them the gate of a phase, and so the roadmap became nine phases, numbered 0
+to 8 (chapter 103). The phases, their gates and where they stand come from
+`docs/design.md`:
 
-Phase 1's gate is met, in that an image saves, reloads and resumes a
-computation it stopped in the middle of, and since chapter 32 the world inside that image is
-compiled, with nothing interpreted left in it. Chapter 33 checks that the
+| Phase | Its gate | Where it stands |
+| --- | --- | --- |
+| 0 · Spike | `(fact 20)` runs; the collector survives a stress test | done, Part II |
+| 1 · Bytecode and image | an image saves, reloads and resumes where it left off | done, Part V |
+| 2 · Self-hosting | the compiled compiler reproduces itself; tier 1 is measured against the standard's tests | met 25 Nov 2026, chapter 71 |
+| 3 · Conditions and processes | a function is fixed from inside its error and its frame retried | met 27 Nov 2026, chapter 93 |
+| 4 · Renderer and live text | a form is edited and evaluated in the browser | met 27 Nov 2026, chapter 99 |
+| 5 · Presentations and commands | the Tower of Hanoi tutorial runs as written, and a reload keeps the listener | met 2 Dec 2026, chapter 121 |
+| 6 · Tables, fields and stores | the Rolodex tutorial runs as written and survives a reload | met 3 Dec 2026, chapter 129 |
+| 7 · Frames, keys, images and sound | the Quokka Hop tutorial runs at 60 frames a second | next |
+| 8 · The environment | daily work on the system happens inside the system | to come |
+
+The book follows the phases. Part I builds the substrate: everything
+underneath the evaluator. Part II turns text into behaviour, and ends by
+asking whether any of it is correct. Together they are **phase 0 and tier
+0**: `(fact 20)` runs, the collector survives being run at every
+opportunity, and at the end of phase 0 seventeen files of Common Lisp agreed
+with a real one. Part III starts **phase 1**, where the language stops being
+defined in Rust; its first chapters were written before the work and say so
+at the top, and the later ones tell where the plan went differently. Part IV
+is the compiler, which is a Lisp program rather than a piece of the runtime,
+a different kind of thing. Part V is the image, where the system learns to
+save itself to a file and start from one, and where two decisions made in
+Part I for unrelated reasons turn out to be what makes it possible.
+
+Phase 1's gate is an image that saves, reloads and resumes a computation it
+stopped in the middle of, and since chapter 32 the world inside that image
+is compiled, with nothing interpreted left in it. Chapter 33 checks that the
 compiled world agrees with the interpreted one on every test file, and with
-that **phase 1 is finished**: the language is defined by a Lisp file compiled
+that phase 1 is finished: the language is defined by a Lisp file compiled
 by itself, and the interpreter is only what builds the first image. Part VI is
 **phase 2**, self-hosting, and it opens as Part III did: with a plan written
-before the work, kept so that what happens can correct it. Its gate falls in
-the middle rather than at the end, at chapter 42, where the compiler is shown
-to compile itself into exactly the same code; the chapters after it build the
-rest of tier 1 and measure it against the standard's own test suite.
-Part VII is **phase 3**, which builds towards a debugger in which a
+before the work. The compiler is shown to compile itself into exactly the
+same code at chapter 42, in the middle of the part; the chapters after it
+build the rest of tier 1 and measure it against the standard's own test
+suite, and chapter 71 meets the gate.
+
+Part VII begins **phase 3**, which builds towards a debugger in which a
 function can be fixed from inside an error and the call retried. It starts
 with objects: first a type system, then CLOS, the object system that the
 condition system and every later tool dispatch through. Part VIII builds the
 condition system on it: conditions that are objects, handlers that run where
 the error happened, and restarts.
+
+Part IX gives a world a memory of its own definitions. Each one keeps the
+text it was defined from, with its comments (chapter 84), and the world
+notes what each definition uses, so that when a macro changes it can find
+the functions compiled with the old one and compile them again (chapter 85).
+
+Part X is the stack as a debugger sees it. Chapter 86 makes every frame
+keep the call that made it, and chapter 87 leaves everything above a frame
+and runs its call again. Chapter 88 lets a running world wait for a person
+to type, and chapter 89 puts restarts, kept definitions and kept calls
+together into a debugger in the terminal.
+
+Part XI is processes. Chapter 90 lets the machine take turns between
+computations, each with its own stack, and chapter 91 gives programs
+threads and locks under SBCL's names. Chapter 92 adds channels in the
+manner of Go, and the plan for using more than one processor, which is
+decided and not built. Chapter 93 meets phase 3's gate through the real
+program. The story of processes does not end here: two chapters of Part
+XIII, 104 and 105, change how a process waits and where its special
+bindings live.
+
+Part XII is **phase 4**, the display. Chapter 94 sets out the protocol
+between a world and the page it draws on, chapter 95 lets a program define
+streams of its own, and chapter 96 turns output into records the world
+keeps. Chapter 97 is the renderer that draws them in the page, chapter 98
+the listener, a read-eval-print loop in which any earlier form can be edited
+and run again, and chapter 99 meets the gate. Chapter 100 adds pictures,
+drawn as SVG.
+
+Part XIII is **phase 5**, the largest. It opens with the review after phase
+4: what it measured and how five costs came down (chapter 101), what went
+wrong when something failed (102), and how each tutorial became a phase's
+gate (103). Chapters 104 to 106 are the phase's one change of the image
+format: processes that park when they wait, a value cell for each process,
+and arrays packed a byte or a double to an element. Chapters 107 to 109 are
+`loop` and the rest of what a beginner following a book meets first, and
+the faults those let the test suite find. Then the screen: chapter 110
+keeps it turning while a form runs, chapter 111 settles which of two
+matching records survives a redraw, chapter 112 adds presentations,
+commands and the inspector, and chapter 113 themes as Lisp objects. Chapter
+114 is the first round of speed work, chapter 115 the slot protocol a
+store needs, chapter 116 stores with a journal, chapter 117 a world in a
+browser tab that keeps itself, chapter 118 the system's own source in the
+world, chapter 119 help while you type, chapter 120 the third round of speed
+work, and chapter 121 meets the gate, with the Tower of Hanoi tutorial run
+as a test.
+
+Part XIV is **phase 6**, tables, fields and stores. Chapter 122 makes
+events objects that a viewer handles by methods, and lets every part of the
+screen be reached from the keyboard. Chapter 123 adds tables, laid out by
+the page, chapter 124 fields bound to places and checked by their
+presentation types, chapter 125 commands that take more than one argument
+or ask first, chapter 126 layouts of named slots, chapter 127 undo, and
+chapter 128 files kept in the world. Chapter 129 meets the gate, with the
+Rolodex tutorial run as a test, and chapter 130 lets a viewer draw again
+only the rows whose inputs changed.
+
+The last chapter, *The environment, on paper*, is the design of what a
+person sees and uses once the phases are done, written before phase 4
+began. Phases 4 to 6 have built much of it, and it says what and where.
 
 Each chapter answers one question.
 
@@ -390,7 +466,7 @@ Each chapter answers one question.
 | 128 | [Files](part-14-tables/128-files.md) | Where does a file go in a world that may live in a browser tab, and what does closing a stream that failed half way leave behind? |
 | 129 | [The Rolodex as a test](part-14-tables/129-the-rolodex-as-a-test.md) | What did the Rolodex tutorial claim that was not true, and why could a reload not open its viewer? |
 | 130 | [Drawing only what changed](part-14-tables/130-drawing-only-what-changed.md) | How can a viewer drawn again after every event leave alone the rows that did not change? |
-| — | [The environment, on paper](looking-ahead/the-environment-on-paper.md) | What will a person see and use once phases 4 to 6 are built, and what changes when a program is a live database of definitions instead of a pile of files? |
+| — | [The environment, on paper](looking-ahead/the-environment-on-paper.md) | What did we decide a person would see and use once phases 4 to 8 are built, and what changes when a program is a live database of definitions instead of a pile of files? |
 
 Chapters 3 and 4 come before 5 and 6 because of the contracts-first rule: 3
 explains what garbage collection needs, 4 settles the contract that follows from
@@ -398,81 +474,44 @@ it, and only then do 5 and 6 build the thing.
 
 ## What is not here yet
 
-Still to come, and deliberately so:
-- **The rest of the language.** All twenty-five of Common Lisp's special
-  operators exist — twenty-two in tier 0, along with macros, lambda lists,
-  keywords, vectors, strings, hash tables, `setf`, a minimal **condition
-  system**, `defstruct` and multiple values; `progv`, `load-time-value` and
-  `symbol-macrolet` in tier 1, compiled only (chapter 44); and the list,
-  sequence and string functions (chapter 45); basic `format` (chapter
-  46); integers of any size (chapter 47); double floats (chapter 48); and
-  ratios (chapter 70).
-  Tier 1 is measured against ansi-test (chapter 49), and chapters 50 to 69
-  close the gaps it listed: declarations, symbols' cells, printing readably
-  and with shared structure, `compile`, the rest of the package system, every
-  kind of array, which moved from tier 2 into tier 1, bit fields, the reader's
-  readtable case, character names and syntax types, `equalp` hash tables and
-  `sxhash`, reading `#1=` labels, `defstruct` with all its options, the
-  condition types the standard names, what a macro's expander is given,
-  arrays of element type `nil`, setf functions, dotted and circular
-  lists, what the compiler skipped, and the standard condition types'
-  lattice.
-  Chapter 70 adds ratios, the last numbers of tier 1. Chapter 72 begins
-  tier 2 with the type system, `typep` and `subtypep`, and chapter 73 adds
-  classes and instances, chapter 74 generic functions, chapter 75
-  printing objects through `print-object`, chapter 76 what happens to
-  instances when their class changes, chapter 77 the other ways of
-  combining a generic function's methods, and chapter 78 the metaobject
-  protocol's readers and the measurement of CLOS as a whole. Chapter 79
-  makes conditions instances of condition classes, and chapter 80 adds
-  handlers that run where a condition is signalled, and chapter 81 sends
-  the machine's own errors through them; chapter 82 adds restarts, and
-  chapter 83 measures the whole. Chapter 84 begins Part IX, the world's
-  definitions, which keep their source, and chapter 85 what they use.
-  Part X is the stack as the debugger sees it: chapter 86 makes every
-  frame keep its call, and chapter 87 retries one; chapter 88 lets a world
-  read its console, and chapter 89 is the terminal debugger. Part XI is
-  processes: chapter 90 lets the machine take turns between computations,
-  and chapter 91 gives programs threads and locks; chapter 92 adds Go's
-  channels, and the plan for using more than one processor. Chapter 93
-  meets phase 3's gate: a function fixed from inside its error and its
-  frame retried, through the real program. Part XII is phase 4, the
-  display: chapter 94 plans the protocol between a world and its page and
-  lets a world wait for a person without costing anything, and chapter 95
-  lets a program define streams. Chapter 96 makes output into records the
-  world keeps, and viewers that redraw only what changed; chapter 97 draws
-  them in the page; chapter 98 is the listener, live text in which any
-  earlier form can be edited and run again; chapter 99 meets phase 4's
-  gate, a form edited and evaluated in the browser; and chapter 100 adds
-  pictures, shapes drawn as SVG. Part XIII is phase 5, and opens with the
-  review after phase 4: chapter 101 what it measured and how five costs came
-  down, chapter 102 what went wrong when something failed, and chapter 103
-  how each tutorial became a phase's gate and the roadmap nine phases.
-  Chapters 104 to 106
-  are its one change of image format (waiting that parks, a value cell for
-  each process, packed arrays), chapters 107 to 109 the library a book needs
-  and what it let the tests find, chapter 110 a screen that keeps turning
-  while a form runs, chapter 111 which of two matching records survives, and
-  chapter 112 presentations, commands and the inspector, chapter 113
-  themes as Lisp objects, chapter 114 the first round of speed work, chapter 115 the slot protocol, chapter 116 journalled stores, chapter 117 a world that keeps itself, chapter 118 the system's own source in the world, chapter 119 help while you type, chapter 120 the third round of speed work, and chapter 121 phase 5's gate, the Tower of Hanoi tutorial run as a test. Part XIV is phase 6, tables, fields and stores, and opens with chapter 122, events as objects that a viewer handles by methods, and the keyboard alone; chapter 123 adds tables, laid out by the page, chapter 124 fields bound to places, checked by their presentation types, and chapter 125 commands of more than one argument, a question asked before a command runs, and objects drawn by their type, chapter 126 layouts of named slots, chapter 127 undo, chapter 128 files kept in the world, chapter 129 phase 6's gate, the Rolodex tutorial run as a test, and chapter 130 `updating-output`, which draws again only the output whose inputs changed.
-  Still to come are the
-  rest of the condition system, `loop` and the rest, in phases 3 to 5.
-- **Bytecode**, which is two things. A **bytecode VM** in Rust that executes a
-  compact instruction set faster than anything can walk a tree, and a
-  **compiler**, written in Lisp, that translates source into those instructions.
-  Both Rust pieces are deliberately dumb; all the judgement is in the Lisp one.
-  This is phase 1; chapters 24 to 26 are the plan, the machine and the
-  addressing, and chapter 12 is what makes it safe to attempt.
-- **Self-hosting**, the moment the compiler compiles itself and the result is
-  identical to what the interpreter produced. After that the Rust nearly stops
-  growing, and every further feature of the language is Lisp. See
-  [The thing that builds itself](the-bootstrap.md).
-- **The environment**: editor, debugger and windows, all of them Lisp objects
-  inside the same running image. It is designed, not built: *The environment,
-  on paper*, after Part VIII, describes what phases 4 to 6 aim at and why.
+The language, the compiler that compiles itself, objects, conditions,
+processes, the display, and as much of the environment as the Tower of
+Hanoi and Rolodex tutorials need are built. Four things are still to come:
 
-That last one is what Quokka is actually for. Everything in Part I is the floor
-it stands on.
+1. The rest of phase 7, whose gate is the Quokka Hop tutorial. Viewers drawn
+   every frame, keys as events and the drawing functions exist; the name of
+   a key, a key-up when a tile loses the focus, sound, images, and telling a
+   game that its tile has stopped or started running do not. The tutorial's
+   header in `docs/tutorials/quokka-hop.md` keeps that list.
+2. Phase 8, the environment proper: desktops and switching between them,
+   the browser, history, systems and export, the debugger's own viewer, and
+   file sync. *The environment, on paper* describes them as designed.
+3. Parts of Common Lisp that no phase has needed yet: the pretty printer,
+   pathnames (a file is named by a string, chapter 128), complex numbers,
+   `compile-file`, and the tools for watching a program run, `trace`,
+   `step` and `apropos`. Each is on the list of what the measurement
+   against the standard counts as deferred, `tests/ansi/deferred.lisp`.
+   Binary files, and file hosts other than the image's, are later too
+   (chapter 128, #257).
+4. Using more than one processor: a pool of worker worlds, one per
+   processor, is designed and not built (chapter 92, #132).
+
+The environment of the second item is what Quokka is for, and Part I is
+the floor under it.
+
+### What the list said at first
+
+When this chapter was first written the list had four entries. Three are
+built and are told above: bytecode, a VM in Rust that runs a compact
+instruction set and a compiler in Lisp that produces it (phase 1, Parts III
+to V); self-hosting, the compiler compiling itself
+into the same code (phase 2, chapter 42); and the rest of the language,
+which grew by a clause a chapter as Parts II to XIV were written until it
+was a paragraph naming most of the book, and ended by promising the rest of
+the condition system and `loop` in phases 3 to 5. Those came in chapters 79
+to 83 and 107. The fourth entry was the environment, "designed, not built",
+and it is still the list's second item: phases 4 to 6 built the display,
+the listener and the first tools, and phase 8 is the rest.
 
 ## How to read this
 

@@ -16,7 +16,7 @@ be wrong.
 Quokka is one live Lisp world: a small virtual machine written in Rust, running
 a subset of Common Lisp, with the editor, the debugger, the window system and
 your own code all living as objects in the same image. It runs in a browser
-through WebAssembly, and natively inside a desktop shell. It takes its soul from
+through WebAssembly, and natively as a terminal program, `quokka`. It takes its soul from
 the Lisp machines of the 1980s, its malleability from Smalltalk, and its
 insistence on being small from Oberon.
 
@@ -87,8 +87,10 @@ Code is real code from the repository, not pseudocode, though it is sometimes
 shortened. Where a chapter describes something not yet built or not yet decided,
 it says so.
 
-Each chapter ends with references to what it leans on.
-[Further reading](further-reading.md) collects the few sources worth keeping
+Each chapter names the sources it leans on, chapters 15 to 59 in a
+paragraph at the end and the others in the text, and
+[Where the ideas came from](where-the-ideas-came-from.md) collects them by
+decision. [Further reading](further-reading.md) collects the few sources worth keeping
 open throughout, chiefly [the Common Lisp Documentation
 Project](https://lisp-docs.github.io/), which is where to read the standard
 this system is measured against, and which is MIT-licensed as this project is.

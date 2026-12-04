@@ -115,3 +115,13 @@ through all of it. ansi-test was run again after each step, and stayed at
 Phase 4 starts from here: a display protocol, a renderer in the browser,
 and one viewer of live text in which a form can be edited and evaluated
 (`docs/design.md`).
+
+Processes come back two parts later, in Part XIII, which is phase 5.
+Chapter 102 tells what the review after phase 4 found missing from them:
+the cleanups of a computation that is given up, and what happens when two
+threads intern one name. Two of the three chapters of phase 5's one change
+of image format are about processes. Chapter 104 lets a process leave the
+scheduler while it waits, until something wakes it, instead of testing and
+yielding in a loop, and gives programs `sleep` and timeouts. Chapter 105
+gives each process a value cell for the special variables it binds, so that
+a switch no longer swaps every binding open.
