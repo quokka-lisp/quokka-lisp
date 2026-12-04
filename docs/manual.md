@@ -302,7 +302,12 @@ and the editor says which version it made; a mistake goes to the debugger
 in the listener. The title says *edited* while the text has changes not
 installed, and *Close* then asks first; *Revert* puts back the installed
 text, a newer one if it was installed from elsewhere meanwhile. A layout
-with a slot named `:editor` gets the editor there. `(open-viewer 'some-viewer)` at the listener
+with a slot named `:editor` gets the editor there. *Browser* in the
+listener's bar, or `(quokka-env:browse)`, opens the **browser**: packages
+in one column, the person's first, and the chosen package's definitions in
+the next, under a heading for each kind. Pressing a definition shows it in
+the inspector; the browser's *Edit* opens it in an editor, and *Add
+Definition* opens an empty editor in the chosen package. `(open-viewer 'some-viewer)` at the listener
 splits the tile with the focus and shows a new viewer in the other half;
 `docs/tutorials/tower-of-hanoi.md` builds one, and its code, as it is typed,
 is `tests/tutorials/tower-of-hanoi.lisp`. A viewer lines up a list with
@@ -440,7 +445,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3441 :REPLACED 2442)`, and the numbers
+- Every rebuild reports `(:FORMS 3479 :REPLACED 2467)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its
@@ -611,9 +616,9 @@ profiler built into the machine behind the `step-profile` feature (#169):
 cargo test --release -p quokka-wasm --features step-profile profile_ -- --ignored --nocapture
 ```
 
-runs two measurements, forms at the listener and keys at the Tower of
-Hanoi, and prints each function's *self* and *inclusive* share of the
-samples. The machine underneath is profiled with an ordinary native
+runs the measurements, forms at the listener (alone and beside the Tower
+of Hanoi), keys at the Tower of Hanoi and packages chosen in the browser,
+and prints each function's *self* and *inclusive* share of the samples. The machine underneath is profiled with an ordinary native
 profiler (`sample` on macOS) on `quokka` running a loop. Measure the page
 warm: a browser compiles wasm again at a higher tier after a while.
 

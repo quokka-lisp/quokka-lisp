@@ -96,6 +96,12 @@
       (quokka-ui:command-button stream 'bench-row)
       (terpri stream))))
 (defvar *updating-rows* (make-instance 'updating-rows :buttons t))
+;;; The browser (#325): drawn again with nothing changed, as after every
+;;; event while it is on the screen, and with a package chosen, alternately
+;;; the 978-name `COMMON-LISP` and the smaller `QUOKKA-UI`.
+(defvar *browser* (make-instance 'quokka-env:system-browser))
+(setf (quokka::%browser-package *browser*) (find-package "QUOKKA-UI"))
+(quokka::%redisplay-contents *browser*)
 
 ;;; What the page sends as a person types (#236): an `:edit` carries the
 ;;; editor's whole text, here a thousand characters of definitions, and in

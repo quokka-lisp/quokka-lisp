@@ -186,7 +186,7 @@ enter(first, "(defun twice (x) (* 3 x))", ["meta"]);
 enter(model.focus.id, "(twice 21)");
 const screen = model.dump();
 console.log(screen);
-const want = `== Listener == {Upload File} {New Definition} {-Zoom-} {Split} {-Close-}
+const want = `== Listener == {Upload File} {New Definition} {Browser} {-Zoom-} {Split} {-Close-}
 CL-USER> [(defun twice (x) (* 3 x))]
 ~TWICE~
 edited · ran again below

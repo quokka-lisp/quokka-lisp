@@ -134,7 +134,8 @@ Seven of the nine phases on the roadmap are finished, the last on 3 Dec
 2026, when the Rolodex tutorial first ran as written. Phase 7, the
 environment you would do daily work in, is under way, with the Tower of
 Hanoi and the Rolodex run in full as its gate: a definition has an editor of
-its own, which installs it on Cmd-Enter. Then comes phase 8, images, sound and a frame
+its own, which installs it on Cmd-Enter, and a browser lists every package's
+definitions. Then comes phase 8, images, sound and a frame
 clock for games. There is no pretty printer and no
 pathnames yet, and Quokka is not yet as fast as we want it.
 

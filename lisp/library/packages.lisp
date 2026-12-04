@@ -930,6 +930,8 @@
     ;; `definition-editor.lisp`
     "DEFINITION-EDITOR" "INSTALL-DEFINITION" "REVERT-DEFINITION" "EDIT-DEFINITION"
     "NEW-DEFINITION"
+    ;; `browser.lisp`
+    "SYSTEM-BROWSER" "BROWSE" "BROWSER-EDIT" "ADD-DEFINITION" "OPEN-BROWSER"
     ;; `files.lisp`, and the listener's Upload File and Download File (#306)
     "IMAGE-FILES"))
 

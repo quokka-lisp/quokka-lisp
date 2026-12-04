@@ -117,6 +117,8 @@ uses one to make it impossible to hold a value across a garbage collection.
 **Byte vector.** A vector of element type `(unsigned-byte 8)`, which Quokka keeps packed, eight bytes to a word, as a raw object the collector copies without looking inside. Before chapter 106 such a vector took a whole word for each byte. ([106](part-13-presentations/106-bytes-and-doubles.md))
 
 <a id="bytecode"></a>
+**Browser.** The viewer that lists the world's packages and the definitions in each, under a heading for each kind, Smalltalk's system browser with Lisp's packages for its columns. ([132](part-15-environment/132-the-browser.md))
+
 **Bytecode.** A compact artificial instruction set that a [VM](#vm) executes, rather than the machine's own instructions. Smaller and more portable than compiling to real machine code, and much faster than re-reading the source each time. The VM that runs it is Rust and deliberately dumb; the compiler that produces it is Lisp. Chapter 24 is the plan and chapter 25 the machine. ([24](part-3-compiling/24-why-compile-at-all.md))
 
 <a id="cache-value"></a>

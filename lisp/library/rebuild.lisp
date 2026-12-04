@@ -57,7 +57,7 @@
     "lisp/library/ui-tables.lisp" "lisp/library/ui-commands.lisp"
     "lisp/library/ui-fields.lisp" "lisp/library/ui-layouts.lisp" "lisp/library/ui-editing.lisp"
     "lisp/library/listener.lisp" "lisp/library/inspector.lisp"
-    "lisp/library/definition-editor.lisp"
+    "lisp/library/definition-editor.lisp" "lisp/library/browser.lisp"
     "lisp/library/stores.lisp" "lisp/library/journals.lisp"
     "lisp/library/rebuild.lisp" "lisp/library/packages.lisp"))
 
@@ -109,6 +109,10 @@
     (clrhash %constructors)
     (clrhash %method-initargs-cache)
     (clrhash %plain-class-cache)
+    ;; The browser's lists, and the columns it has drawn, hold the
+    ;; definitions just replaced: a new generation draws them again.
+    (setq %browser-cache nil
+          %browser-generation (list :browser))
     ;; The REPL's variables (`eval.lisp`) hold the forms and values before
     ;; this one, and the host loop adds the form that asked for the rebuild
     ;; and its report when it returns. A world rebuilt from a rebuilt world

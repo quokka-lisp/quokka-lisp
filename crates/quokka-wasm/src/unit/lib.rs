@@ -2987,6 +2987,136 @@ fn the_definition_editor_keeps_unsaved_text() {
     assert!(!closed.contains("Edit · HELLO"), "{closed}");
 }
 
+// ---- the browser (#325) ---------------------------------------------------------
+
+/// A press on presentation TARGET with the first button.
+fn select(q: &mut Quokka, target: u64) -> String {
+    q.post_event(&format!(
+        "(:pointer :target {target} :action :down :x 1 :y 1 :button 0)"
+    ));
+    settle(q)
+}
+
+/// A listener with a package of a few definitions, and the browser opened
+/// from the listener's bar.
+fn shop_browser() -> (Quokka, String) {
+    let (mut q, first) = listener();
+    let browser = node_id(&first, "BUTTON", " (:LABEL \"Browser\"").expect("Browser");
+    type_forms(
+        &mut q,
+        &first,
+        &[
+            "(defpackage :shop (:use :common-lisp))",
+            "(in-package :shop)",
+            "(defvar *rate* 2)",
+            "(defun price () 1)",
+            "(defclass item () ())",
+            "(in-package :cl-user)",
+        ],
+    );
+    let opened = click(&mut q, browser);
+    (q, opened)
+}
+
+/// *Browser* lists the person's packages, then the system's under a
+/// heading; a press on a package lists its definitions under a heading for
+/// each kind, the package's own first; a press on one shows it in the
+/// inspector, and the browser's *Edit* opens it in an editor.
+#[test]
+fn the_browser_lists_packages_and_their_definitions() {
+    let (mut q, opened) = shop_browser();
+    assert!(opened.contains("(:TITLE T) \"Browser\")"), "{opened}");
+    for text in [
+        "\"packages\n",
+        "\"the system\n",
+        "\"COMMON-LISP\"",
+        "\"QUOKKA-UI\"",
+    ] {
+        assert!(opened.contains(text), "{text}: {opened}");
+    }
+    assert!(
+        opened.find("\"SHOP\"") < opened.find("\"the system\n"),
+        "a person's packages first: {opened}"
+    );
+    assert!(
+        opened.contains("\"No definitions yet.\n"),
+        "CL-USER, the listener's package, is selected: {opened}"
+    );
+    let shop = presentation_before(&opened, "\"SHOP\"");
+    let listed = select(&mut q, shop);
+    let at = |text: &str| {
+        listed
+            .find(text)
+            .unwrap_or_else(|| panic!("{text}: {listed}"))
+    };
+    assert!(at("\"package\n") < at("\"variables\n"), "{listed}");
+    assert!(at("\"variables\n") < at("\"*RATE*\""), "{listed}");
+    assert!(at("\"*RATE*\"") < at("\"classes\n"), "{listed}");
+    assert!(at("\"classes\n") < at("\"ITEM\""), "{listed}");
+    assert!(at("\"ITEM\"") < at("\"functions\n"), "{listed}");
+    assert!(at("\"functions\n") < at("\"PRICE\""), "{listed}");
+    let price = presentation_before(&listed, "\"PRICE\"");
+    let inspected = select(&mut q, price);
+    assert!(
+        inspected.contains("\"Inspector · definition\""),
+        "{inspected}"
+    );
+    assert!(inspected.contains("(defun price () 1)"), "{inspected}");
+    assert!(
+        inspected.contains(" :INK :ACCENT)"),
+        "the row is marked where it is: {inspected}"
+    );
+    assert!(
+        !inspected.contains("\"functions\n"),
+        "and the column is not drawn again: {inspected}"
+    );
+    // Pressing the chosen package again keeps the chosen definition.
+    select(&mut q, shop);
+    let edit = tile_button(&opened, "Browser", "Edit");
+    let edited = click(&mut q, edit);
+    assert!(edited.contains("\"Edit · PRICE\""), "{edited}");
+}
+
+/// A package renamed at the listener is listed under its new name: the
+/// columns are cached on the packages' names, which a rename changes and a
+/// count of them does not.
+#[test]
+fn the_browser_sees_a_renamed_package() {
+    let (mut q, first) = listener();
+    let browser = node_id(&first, "BUTTON", " (:LABEL \"Browser\"").expect("Browser");
+    let typed = type_forms(&mut q, &first, &["(defpackage :shop (:use :common-lisp))"]);
+    let input = listener_input(&typed);
+    let opened = click(&mut q, browser);
+    let shop = presentation_before(&opened, "\"SHOP\"");
+    select(&mut q, shop);
+    let renamed = type_in(&mut q, input, "(rename-package :shop :store)", "Enter");
+    assert!(renamed.contains("\"STORE\""), "{renamed}");
+}
+
+/// *Add Definition* opens an empty editor in the selected package, and
+/// what it installs is listed at once.
+#[test]
+fn add_definition_opens_an_editor_in_the_package() {
+    let (mut q, opened) = shop_browser();
+    let add = tile_button(&opened, "Browser", "Add Definition");
+    let shop = presentation_before(&opened, "\"SHOP\"");
+    select(&mut q, shop);
+    let editor_opened = click(&mut q, add);
+    assert!(
+        editor_opened.contains("\"a new definition, read in SHOP\""),
+        "{editor_opened}"
+    );
+    let editor = focused(&editor_opened);
+    let text = "(defun tax () 3)";
+    edit(&mut q, editor, text);
+    let installed = press(&mut q, editor, "Enter", "Enter", ":meta", text.len());
+    assert!(installed.contains("\"Edit · TAX\""), "{installed}");
+    assert!(
+        installed.contains("\"TAX\""),
+        "the browser lists it: {installed}"
+    );
+}
+
 /// *New Definition* opens an empty editor, and the first install makes it
 /// the editor of what its text defined.
 #[test]
@@ -3118,6 +3248,28 @@ fn profile_listener_round_trips_beside_hanoi() {
     eprintln!("400 round trips beside Hanoi: {:?}", start.elapsed());
     #[cfg(feature = "step-profile")]
     eprintln!("{}", quokka_vm::vm::profile::report(120));
+}
+
+/// Packages chosen in the browser, `COMMON-LISP` and `QUOKKA-UI` in turn
+/// (#325).
+#[test]
+#[ignore]
+fn profile_browser_packages() {
+    let (mut q, opened) = shop_browser();
+    let common = presentation_before(&opened, "\"COMMON-LISP\"");
+    let ui = presentation_before(&opened, "\"QUOKKA-UI\"");
+    select(&mut q, common);
+    select(&mut q, ui);
+    #[cfg(feature = "step-profile")]
+    quokka_vm::vm::profile::reset();
+    let start = std::time::Instant::now();
+    for _ in 0..3 {
+        select(&mut q, common);
+        select(&mut q, ui);
+    }
+    eprintln!("6 packages chosen: {:?}", start.elapsed());
+    #[cfg(feature = "step-profile")]
+    eprintln!("{}", quokka_vm::vm::profile::report(60));
 }
 
 /// The right and left arrows pressed at the Tower of Hanoi.

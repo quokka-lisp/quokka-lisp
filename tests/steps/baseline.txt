@@ -43,8 +43,10 @@ draw-rectangle 3532
 redisplay-picture 101178
 redisplay-frame 5742
 redisplay-100-rows 3244759
-redisplay-100-button-rows 4849270
-redisplay-100-updating-rows 583085
+redisplay-100-button-rows 4890670
+redisplay-100-updating-rows 583928
+redisplay-browser-unchanged 12718
+browser-choose-package 15545620
 ash-right 119
 ash-left 101
 logand 90
@@ -58,7 +60,7 @@ get-universal-time 94
 parse-edit-1000 14908
 parse-edit-escaped-1000 39228
 token-at-end-1000 65916
-complete-mapc 552800
+complete-mapc 553346
 complete-2300-names 4992019
 indent-after-five-lines 23878
 indent-at-1000 63903

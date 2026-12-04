@@ -450,7 +450,7 @@ depends on it, which is why they are written down now.
 ## What has been built, and what is still missing
 
 When this chapter was written, all of it was missing. Phases 4 to 6, and
-the first step of phase 7, have built much of it since, as designed:
+the first steps of phase 7, have built much of it since, as designed:
 
 | Designed here | Built in |
 | --- | --- |
@@ -464,6 +464,7 @@ the first step of phase 7, have built much of it since, as designed:
 | Zoom, Split and Close on a tile | chapter 112 |
 | layout templates with named slots, the Rolodex's `:main` and `:detail` among them | chapter 126 |
 | an editor for one definition, which Cmd-Enter installs at once | chapter 131 |
+| the browser's columns from packages to definitions, grouped by kind | chapter 132 |
 | the six functions of the viewer protocol, under the names proposed above | `ui-viewers.lisp`; chapters 111, 112 and 121 tell the ones they use |
 
 Some of it was built differently from the design. Who-calls is not a
@@ -478,7 +479,7 @@ not foresee. A world keeps two journals, one for listener forms and one
 for the data of journalled stores, after phase 5 had built three
 (chapter 117).
 
-Still ahead, for phases 7 and 8 (the environment, then games): the browser of definitions, systems and
+Still ahead, for phases 7 and 8 (the environment, then games): the browser's column of systems, systems and
 homes, commits and rolling back, export and tree shaking, desktops and a
 system that opens its own layout, the restart that suggests a nearby name, the copy of a
 world for changing the compiler, sound, and replaying a world from the
