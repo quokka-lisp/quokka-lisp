@@ -58,5 +58,7 @@ get-universal-time 94
 parse-edit-1000 14908
 parse-edit-escaped-1000 39228
 token-at-end-1000 65916
-complete-mapc 552072
+complete-mapc 552800
 complete-2300-names 4992019
+indent-after-five-lines 23878
+indent-at-1000 63903

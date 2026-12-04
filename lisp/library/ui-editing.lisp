@@ -21,25 +21,32 @@
 ;;; Lisp editors
 
 ;;; The keys every Lisp editor gives the world rather than the browser. Tab
-;;; leaves the editor otherwise, which a person typing code never wants.
+;;; leaves the editor otherwise, which a person typing code never wants;
+;;; Tab and Enter indent (#322), and Shift-Enter stays the browser's plain
+;;; new line.
 ;;; The Meta of Emacs is Alt here: the browser's own Meta is Cmd on a Mac,
 ;;; and Chrome never gives the page Cmd-N or Cmd-W, so Meta-n could not be
 ;;; had at all. The page names a key held with Alt by its place on the
 ;;; keyboard, since Option on a Mac turns `.` and `p` into other characters
 ;;; (`keyName` in `renderer.js`).
-(defvar %lisp-editor-keys '("Tab" "Alt+."))
+(defvar %lisp-editor-keys '("Tab" "Alt+." "Enter"))
 
 ;;; An editor whose text is Lisp read in PACKAGE: it completes names, opens
 ;;; them, and has its delimiters marked. KEYS are the editor's own, to which
 ;;; the Lisp editor's are added.
 (defun make-lisp-editor (&key (package *package*) keys (text ""))
   (make-instance 'editor-record :package package :text text
-                                :properties (list :keys (append keys %lisp-editor-keys)
+                                :properties (list :keys (%with-lisp-editor-keys keys)
                                                   :syntax (editor-syntax))))
 
 ;;; Give a Lisp editor a new key table, keeping the Lisp editor's keys in it.
 (defun %set-lisp-editor-keys (editor keys)
-  (setf (record-property editor :keys) (append keys %lisp-editor-keys)))
+  (setf (record-property editor :keys) (%with-lisp-editor-keys keys)))
+
+;;; KEYS and then the Lisp editor's keys that KEYS does not have already:
+;;; the listener's own table starts with Enter.
+(defun %with-lisp-editor-keys (keys)
+  (append keys (remove-if (lambda (key) (member key keys :test #'equal)) %lisp-editor-keys)))
 
 ;;; ------------------------------------------------------------------------
 ;;; The syntax a page marks delimiters by (#202)
@@ -319,6 +326,315 @@
                 (multiple-value-bind (symbol status) (find-symbol name package)
                   (values symbol (if status t nil)))
                 (values nil nil)))))))
+
+;;; ------------------------------------------------------------------------
+;;; Indentation (#322)
+;;;
+;;; Tab indents the line the caret is on, and Enter starts the next line
+;;; indented, as SLIME does in Emacs with `tab-always-indent` set to
+;;; `complete`: Tab completes the name before the caret only on a line that
+;;; is already indented right, with the caret past its indentation. The
+;;; rules are SLIME's `common-lisp-indent-function`, cut down to the ones a
+;;; person meets in a book:
+;;;
+;;; 1. A form whose operator has a body indents the body two columns past
+;;;    its open parenthesis. The forms before the body, the distinguished
+;;;    ones (a `defun`'s name and lambda list), line up with the first
+;;;    argument, or go four columns in on a line of their own.
+;;; 2. Any other call lines its arguments up under the first argument when
+;;;    that is on the operator's line, and under the operator when not.
+;;; 3. A list that is data lines up under its first element: one that is
+;;;    quoted or a vector, or whose first element is a list, a string, a
+;;;    number or a keyword.
+;;;
+;;; Where the body starts is the one thing the world must be asked, and it
+;;; is why this is Lisp and not the page's: for the Common Lisp operators
+;;; it is a table, as SLIME keeps one, and for any other macro it is where
+;;; `&body` comes in its lambda list, which only the world knows.
+
+;;; Where the body of each Common Lisp operator that has one starts: the
+;;; number of distinguished forms before it, and the operators with that
+;;; number. SLIME's table, with each entry cut down to its body; `if` has
+;;; three distinguished forms and no body, so a test, then and else that
+;;; start lines of their own go four in.
+(defvar %standard-indentation
+  '((0 locally progn tagbody with-standard-io-syntax)
+    (1 block case catch ccase ctypecase defconstant define-symbol-macro defpackage
+     defparameter defstruct defvar do-all-symbols do-external-symbols do-symbols dolist
+     dotimes ecase etypecase eval-when flet handler-bind handler-case labels lambda let
+     let* macrolet multiple-value-prog1 print-unreadable-object prog prog* prog1
+     restart-bind restart-case return-from symbol-macrolet the typecase unless
+     unwind-protect when with-compilation-unit with-hash-table-iterator
+     with-input-from-string with-open-file with-open-stream with-output-to-string
+     with-package-iterator with-simple-restart)
+    (2 defclass defgeneric define-compiler-macro define-condition define-modify-macro
+     define-setf-expander defmacro defmethod defsetf deftype defun destructuring-bind do
+     do* multiple-value-bind prog2 progv with-accessors with-condition-restarts with-slots)
+    (3 if)))
+
+;;; The lists open at UPTO in TEXT, the innermost first, or `:string` when
+;;; UPTO is inside a string, a `|...|` name or a block comment. Each is
+;;; `((open . quoted) . starts)`: where its opening character is, whether it
+;;; is data (quoted, or a vector), and where each of its elements starts,
+;;; the last first. An element starts at a quote, a backquote, a comma or a
+;;; `#'` in front of it. Strings, comments and characters are skipped as the
+;;; reader skips them, by the readtable's rules, as `%editor-tokens` does;
+;;; nothing past UPTO is looked at, since what follows a line cannot change
+;;; where it goes.
+(defun %open-lists (text upto)
+  (let* ((i 0) (stack nil)
+         ;; Where the quote, backquote, comma or `#'` before the next
+         ;; element is: it starts the element, and what follows is in it.
+         (prefix nil)
+         (tables (%editor-scan-tables))
+         (stops (car tables)) (classes (cdr tables)) (readtable *readtable*))
+    (flet ((element (at)
+             (when (and stack (null prefix))
+               (rplacd (car stack) (cons at (cdr (car stack)))))
+             (setq prefix nil))
+           (class (char)
+             (let ((code (char-code char)))
+               (if (< code 128) (aref classes code) (%editor-char-class readtable char)))))
+      (do () ((not (< i upto)) stack)
+        (let* ((char (aref text i))
+               (entry (class char)))
+          (cond ((eq entry :whitespace) (setq i (+ i 1)))
+                ((or (eq entry :token)
+                     (and (cdr entry)
+                          (not (and (eq (car entry) #'%read-dispatch) (< (+ i 1) upto)))))
+                 ;; A token can reach past the line's start only through
+                 ;; an escape: the line is then inside a `|...|` name.
+                 (let ((end (%editor-token-end text i upto stops)))
+                   (when (>= end upto) (return :string))
+                   (element i)
+                   (setq i (if (> end i) end (+ i 1)))))
+                ((and (eq (car entry) #'%read-dispatch) (< (+ i 1) upto))
+                 (let* ((sub (aref text (+ i 1)))
+                        (function (get-dispatch-macro-character char sub))
+                        (sub-entry (class sub)))
+                   (cond ((eq function #'%read-block-comment)
+                          (let ((end (%editor-block-end text (+ i 2) upto char sub 1)))
+                            (when (>= end upto) (return :string))
+                            (setq i end)))
+                         ((eq function #'%read-sharp-backslash)
+                          (element i)
+                          (setq i (%editor-token-end text (min upto (+ i 3)) upto stops)))
+                         ;; `#(`, a vector: data.
+                         ((and (consp sub-entry) (eq (car sub-entry) #'%read-list))
+                          (element i)
+                          (push (list (cons (+ i 1) t)) stack)
+                          (setq i (+ i 2)))
+                         (t (unless prefix (element i))
+                            (setq prefix i i (+ i 2))))))
+                (t
+                 (let ((function (car entry)))
+                   (cond ((eq function #'%read-list)
+                          (let ((quoted (and prefix
+                                             (eq (car (class (aref text prefix))) #'%read-quote))))
+                            (element i)
+                            (push (list (cons i quoted)) stack)
+                            (setq i (+ i 1))))
+                         ((eq function #'%read-close)
+                          (setq stack (cdr stack) prefix nil i (+ i 1)))
+                         ((eq function #'%read-string)
+                          (let ((end (%editor-string-end text (+ i 1) upto char stops)))
+                            (when (>= end upto) (return :string))
+                            (element i)
+                            (setq i end)))
+                         ((eq function #'%read-comment)
+                          (setq i (%editor-line-end text i upto)))
+                         ;; A quote, a backquote, a comma, or a macro
+                         ;; character a program added.
+                         (t (unless prefix (element i))
+                            (setq prefix i i (+ i 1))))))))))))
+
+;;; How far AT is from the start of its line.
+(defun %column-of (text at)
+  (- at (%line-start text at)))
+
+(defun %line-start (text at)
+  (do ((i at (- i 1)))
+      ((or (eql i 0) (eq (aref text (- i 1)) #\Newline)) i)))
+
+(defun %indent-blank-p (char) (or (eq char #\Space) (eq char #\Tab)))
+
+;;; Where the spaces and tabs from START end.
+(defun %indentation-end (text start)
+  (let ((n (length text)))
+    (do ((i start (+ i 1)))
+        ((or (>= i n) (not (%indent-blank-p (aref text i)))) i))))
+
+(defun %same-line-p (text from to)
+  (null (%position-of-char #\Newline text from to)))
+
+;;; An open list's elements, in order.
+(defun %list-elements (list) (reverse (cdr list)))
+
+;;; What the first element of the open list LIST is, if it can be an
+;;; operator: the symbol, found in PACKAGE and never made, or the token's
+;;; text in capitals for a name nobody has defined. Nil for data: a list
+;;; that is quoted, empty, or headed by anything but a symbol, or by a
+;;; keyword.
+(defun %list-operator (text list package)
+  (let ((first (car (%list-elements list))))
+    (when (and first (not (cdr (car list))))
+      (let ((char (aref text first)))
+        (unless (consp (%editor-char-class *readtable* char))
+          (let* ((end (%editor-token-end text first (length text) (car (%editor-scan-tables))))
+                 (token (subseq text first end)))
+            (multiple-value-bind (symbol found) (%token-symbol token package)
+              (cond (found (if (keywordp symbol) nil symbol))
+                    ((eq char #\:) nil)
+                    ;; A number, as far as its first characters say: `1`,
+                    ;; `-2`, `.5`. A name such as `1+` was found above.
+                    ((or (digit-char-p char)
+                         (and (> (length token) 1) (member char '(#\+ #\- #\.))
+                              (digit-char-p (char token 1))))
+                     nil)
+                    (t (string-upcase token))))))))))
+
+;;; Where the `&body` of a macro's lambda list comes, counted in the forms
+;;; before it, or nil when it has none.
+(defun %body-position (lambda-list)
+  (do ((rest lambda-list (cdr rest))
+       (count 0))
+      ((atom rest) nil)
+    (let ((part (car rest)))
+      (cond ((or (eq part '&whole) (eq part '&environment)) (setq rest (cdr rest)))
+            ((eq part '&body) (return count))
+            ((eq part '&optional))
+            ((member part '(&rest &key &aux &allow-other-keys)) (return nil))
+            (t (setq count (+ count 1)))))))
+
+;;; Where the body of the open list at the head of STACK starts, or nil for
+;;; a call. Some lists take their rule from where they stand: a local
+;;; function of `flet`, `labels` or `macrolet`, and a clause of
+;;; `handler-case` or `restart-case`, have a lambda list and then a body.
+(defun %indentation-body (text stack operator package)
+  (let ((list (car stack)) (parent (cadr stack)) (grandparent (caddr stack)))
+    (cond ((and grandparent
+                (member (%list-operator text grandparent package) '(flet labels macrolet))
+                (eql (car (car parent)) (cadr (%list-elements grandparent))))
+           1)
+          ((and parent
+                (member (%list-operator text parent package) '(handler-case restart-case))
+                (not (eql (car (car list)) (cadr (%list-elements parent)))))
+           1)
+          ((stringp operator)
+           ;; A name not defined yet: SLIME's guess from how it starts.
+           (cond ((and (> (length operator) 3) (string= operator "DEF" :end1 3)) 2)
+                 ((and (> (length operator) 5) (string= operator "WITH-" :end1 5)) 1)
+                 (t nil)))
+          ((eq (symbol-package operator) (find-package "COMMON-LISP"))
+           (dolist (group %standard-indentation nil)
+             (when (member operator (cdr group)) (return (car group)))))
+          ((macro-function operator)
+           (let ((lambda-list (ignore-errors (%lambda-list-of operator))))
+             (and (consp lambda-list) (%body-position (car lambda-list)))))
+          ((fboundp operator) nil)
+          (t (let ((name (symbol-name operator)))
+               (%indentation-body text stack name package))))))
+
+;;; The column the line starting at LINE-START in TEXT goes in, its names
+;;; read in PACKAGE; or nil when the line starts inside a string, a `|...|`
+;;; name or a block comment, whose text is the person's own.
+(defun %lisp-indentation (text line-start package)
+  (let ((stack (%open-lists text line-start)))
+    (cond ((eq stack :string) nil)
+          ((null stack) 0)
+          (t
+           (let* ((list (car stack))
+                  (column (%column-of text (car (car list))))
+                  (elements (%list-elements list))
+                  (operator (%list-operator text list package)))
+             (cond ((null elements) (+ column 1))
+                   ((null operator) (%column-of text (car elements)))
+                   (t
+                    (let* ((arguments (cdr elements))
+                           (aligned (and arguments
+                                         (%same-line-p text (car elements) (car arguments))))
+                           (body (%indentation-body text stack operator package)))
+                      (cond ((and body (>= (length arguments) body)) (+ column 2))
+                            (aligned (%column-of text (car arguments)))
+                            (body (+ column 4))
+                            (t (%column-of text (car elements))))))))))))
+
+(defun %indentation-string (column) (make-string column :initial-element #\Space))
+
+;;; Tab: indent the caret's line, or complete the name before the caret on
+;;; a line already indented right; with a selection, indent its lines.
+(defun %indent-or-complete (editor)
+  (let* ((text (editor-text editor))
+         (n (length text))
+         (start (min (editor-start editor) n))
+         (end (max start (min (editor-end editor) n))))
+    (if (< start end)
+        (%indent-lines editor start end)
+        (let* ((line (%line-start text start))
+               (indented (%indentation-end text line))
+               (column (%lisp-indentation text line (editor-package editor))))
+          (if (or (null column) (and (eql column (- indented line)) (>= start indented)))
+              (%complete-name editor)
+              ;; The range starts at the newline before the line, so that a
+              ;; caret inside the old indentation ends after the new one: the
+              ;; page moves a caret inside a replaced range to its end, and
+              ;; leaves one at its start where it is.
+              (let ((from (if (> line 0) (- line 1) line)))
+                (replace-editor-text editor from indented
+                                     (concatenate 'string
+                                                  (if (> line 0) (string #\Newline) "")
+                                                  (%indentation-string column)))))))))
+
+;;; Indent every line from the one START is on to the one END is on, as one
+;;; change. Each line is worked out after the ones above it have moved,
+;;; since an argument lines up with where the one above it now is. A blank
+;;; line stays empty, and a line inside a string stays as it is. A
+;;; selection that starts inside its first line ends as a caret after the
+;;; last one: the page moves a caret inside the replaced range to its end.
+(defun %indent-lines (editor start end)
+  (let* ((text (editor-text editor))
+         (first (%line-start text start))
+         (stop (%editor-line-end text (if (eql (%line-start text end) end) (max start (- end 1)) end)
+                                 (length text)))
+         (work text)
+         (line first))
+    (do () ((> line (+ stop (- (length work) (length text)))))
+      (let* ((indented (%indentation-end work line))
+             (blank (or (>= indented (length work)) (eq (aref work indented) #\Newline)))
+             (column (%lisp-indentation work line (editor-package editor))))
+        (when column
+          (when blank (setq column 0))
+          (setq work (concatenate 'string (subseq work 0 line) (%indentation-string column)
+                                  (subseq work indented)))
+          (setq indented (+ line column)))
+        (setq line (+ (%editor-line-end work indented (length work)) 1))))
+    (replace-editor-text editor first stop
+                         (subseq work first (+ stop (- (length work) (length text)))))))
+
+;;; Enter in a Lisp editor: a new line, indented. The spaces on either side
+;;; of the caret go, so that no line ends in spaces and the new one starts
+;;; at its indentation; inside a string they are the string's, and stay.
+;;; The page leaves a caret at the start of a replaced range where it is, so
+;;; a range that would start at the caret (spaces after it, or a selection)
+;;; starts a character earlier, which it puts back: the caret is then inside
+;;; the range and lands after the new line's indentation, as for Tab.
+(defun %newline-and-indent (editor)
+  (let* ((text (editor-text editor))
+         (n (length text))
+         (start (min (editor-start editor) n))
+         (end (max start (min (editor-end editor) n)))
+         (from (do ((i start (- i 1)))
+                   ((or (eql i 0) (not (%indent-blank-p (aref text (- i 1))))) i)))
+         (to (%indentation-end text end))
+         (column (%lisp-indentation (concatenate 'string (subseq text 0 from) (string #\Newline)
+                                                 (subseq text to))
+                                    (+ from 1) (editor-package editor))))
+    (if column
+        (let ((back (if (and (eql from start) (> to from) (> from 0)) 1 0)))
+          (replace-editor-text editor (- from back) to
+                               (concatenate 'string (subseq text (- from back) from)
+                                            (string #\Newline) (%indentation-string column))))
+        (replace-editor-text editor start end (string #\Newline)))))
 
 ;;; ------------------------------------------------------------------------
 ;;; Opening a name (#203)
@@ -797,7 +1113,10 @@
         ((typep event 'editor-point) (%open-name-at editor (or (event-start event) 0)) t)
         ((not (typep event 'key-press)) nil)
         ((and (equal (event-key event) "Tab") (null (event-modifiers event)))
-         (%complete-name editor)
+         (%indent-or-complete editor)
+         t)
+        ((and (equal (event-key event) "Enter") (null (event-modifiers event)))
+         (%newline-and-indent editor)
          t)
         ;; By its place on the keyboard (Option-. on a Mac is `≥`), or by
         ;; the key, when the page could not say the place.

@@ -5,13 +5,15 @@
 > environment presentations and an inspector (chapter 112), and kept every
 > definition's source, the system's own included (chapters 84 and 118). This
 > chapter uses all of that to help while you type: Up brings back a form
-> you entered before, Tab completes a name, a parenthesis with no partner is
-> drawn in red, and a click on a name opens its definition. They are the
+> you entered before, Tab indents a line and completes a name, a
+> parenthesis with no partner is drawn in red, and a click on a name opens
+> its definition. They are the
 > things a beginner following a book misses first. The chapter is also about
 > a boundary that runs through every interactive system: what the screen
 > must decide by itself, at once, and what it may ask the program about.
 
-*Status: done, step H of phase 5, issues #200 to #203.*
+*Status: done, step H of phase 5, issues #200 to #203; indentation came
+on 4 Dec 2026, #322.*
 
 ## What the page decides, and what it asks
 
@@ -31,9 +33,9 @@ carries a *key table*, the keys the world wants, announced in advance, and
 the page stops the browser only for those. The world keeps the rules; the
 page applies them without asking.
 
-The four kinds of help divide the same way. Completion and opening a name
-ask the world, once a keypress, because only the world knows which symbols
-exist, what they name, and where they were defined. History and the
+The kinds of help divide the same way. Completion, indentation and opening
+a name ask the world, once a keypress, because only the world knows which
+symbols exist, what they name, and where they were defined. History and the
 delimiter marks need an answer before the next keystroke, so the world
 tells the page the rules in advance, and the page applies them itself.
 
@@ -78,8 +80,9 @@ newest form, as readline keeps it.
 
 ## Completion
 
-Tab with the caret at the end of a name asks the world for the names that
-could complete it. The world first has to find the name, and the text
+Tab with the caret at the end of a name, on a line already indented right
+(see *Indentation* below), asks the world for the names that could
+complete it. The world first has to find the name, and the text
 around it is Lisp, not words: `"car"` is a string, `; car` a comment and
 `#\c` a character, and none of them holds a name. So `%editor-tokens`
 walks the text up to the caret, asking of each character what the current
@@ -336,6 +339,122 @@ types at the caret and the world's change is just before it; a general
 answer to two people editing one text at once is much harder, and is not
 needed here.
 
+## Indentation
+
+Lisp is read by its indentation. Nobody counts the parentheses of a
+definition twenty lines long; the eye follows the left edge, where a body
+sits two columns in from the form that owns it and the arguments of a call
+line up under each other. So an editor for Lisp indents for you, and until
+4 Dec 2026 ours did not. Tab only completed, and did nothing on a line with
+no name before the caret, and Enter in an unfinished form put the next line
+in column 0. We found it by typing a definition of several lines into the
+listener and indenting every line with the space bar (#322).
+
+We took SLIME's rule, which is Emacs with `tab-always-indent` set to
+`complete`. Tab indents the line the caret is on, and only on a line that
+is already indented right, with the caret past the indentation, does it
+complete the name before the caret. Enter starts the next line at its
+indentation, and drops the spaces on either side of the caret, so that no
+line ends in spaces. Tab with a selection indents every line in it. We
+considered a key of its own for indenting, which would have left Tab to
+completion; but a line is indented far more often than a name is
+completed, and a person who has used Emacs with SBCL presses Tab.
+
+Where a line goes depends on the form it is in. SLIME's
+`common-lisp-indent-function` has many rules, and we took the three that
+the code in a book meets:
+
+1. A form whose operator has a body indents the body two columns past its
+   open parenthesis. The forms before the body are its *distinguished*
+   forms, such as a `defun`'s name and lambda list. They line up with the
+   first argument, or go four columns in when they start a line of their
+   own, so that they stand apart from the body.
+2. Any other call lines its arguments up under the first argument when that
+   is on the operator's line, and under the operator when it is not.
+3. A list that is data lines up under its first element: a quoted list, a
+   vector, or a list headed by another list, a string, a number or a
+   keyword, such as a `let`'s bindings or a property list.
+
+Here are all three at work, as Tab leaves a definition typed flush left:
+
+<!-- example -->
+```lisp
+(defun area (shape)
+  (let ((w (width shape))
+        (h (height shape)))
+    (if (circle-p shape)
+        (* pi w w)
+        (* w h))))
+```
+
+The body of `defun` and of `let` is two columns in. The second binding
+lines up under the first, since the bindings are data. And `if` has three
+distinguished forms and no body, so its then and else line up under its
+test. In the code the rules are the last `cond`:
+
+```lisp
+(defun %lisp-indentation (text line-start package)
+  (let ((stack (%open-lists text line-start)))
+    (cond ((eq stack :string) nil)
+          ((null stack) 0)
+          (t
+           (let* ((list (car stack))
+                  (column (%column-of text (car (car list))))
+                  (elements (%list-elements list))
+                  (operator (%list-operator text list package)))
+             (cond ((null elements) (+ column 1))
+                   ((null operator) (%column-of text (car elements)))
+                   (t
+                    (let* ((arguments (cdr elements))
+                           (aligned (and arguments
+                                         (%same-line-p text (car elements) (car arguments))))
+                           (body (%indentation-body text stack operator package)))
+                      (cond ((and body (>= (length arguments) body)) (+ column 2))
+                            (aligned (%column-of text (car arguments)))
+                            (body (+ column 4))
+                            (t (%column-of text (car elements))))))))))))
+```
+
+The one thing the rules need to know is where an operator's body starts,
+and that is why indentation is Lisp in the world and not JavaScript in the
+page. For the Common Lisp operators it is a table, as SLIME keeps one
+(`%standard-indentation`): `defun` has two distinguished forms, `when` one,
+`progn` none. For any other macro it is where `&body` comes in its lambda
+list, which the world keeps with every definition (chapter 84). To the
+compiler `&body` means exactly what `&rest` means; the standard has both so
+that a tool like this one can tell a body from a list of arguments (CLHS
+3.4.4). So a macro is indented the way it is written from the moment it is
+defined: `(defmacro with-card ((var name) &body body) ...)` has one
+distinguished form and then a body. A name that nobody has defined yet is
+guessed from how it starts, as SLIME guesses: one that starts with `def` as
+a defining form, one that starts with `with-` as a macro with one
+distinguished form. A few lists take their rule from where they stand. A
+local function of `flet`, `labels` or `macrolet`, and a clause of
+`handler-case` or `restart-case`, have a lambda list and then a body,
+whatever their first element names.
+
+To find the list a line is in, the world reads the text from its start up
+to the line, with the readtable's rules, as `%editor-tokens` does for
+completion (`%open-lists`). For each list still open it keeps where the
+list opens, whether it is quoted, and where each of its elements starts. A
+parenthesis inside a string, a comment or `#\(` is skipped. A line that
+starts inside a string, a `|...|` name or a block comment is left as it is,
+since its spaces belong to the text.
+
+Moving the caret needed one trick. When Tab indents a line whose caret is
+inside the old indentation, the caret should end up after the new one. The
+page moves a caret that lies inside a replaced range to the range's end,
+and leaves a caret at the range's start where it is, as the last section
+described; a caret at the very start of the line would be at the start of
+the old indentation and would stay there. So Tab replaces from the newline
+before the line. The caret is then inside the range and lands after the
+new indentation, and the page needed no change. Enter has the same problem
+when the spaces after the caret are replaced too, and its range starts a
+character early, with that character put back. A selection that Tab
+indents is replaced as one range, so one that starts inside its first line
+ends as a caret after the last; keeping it would need the page to be told
+where to put the selection, which it cannot be yet.
+
 ## Two traps in the library
 
 We made two mistakes on the way, and the library sets both traps for anyone
@@ -377,6 +496,16 @@ milliseconds a time, which the next round of speed work looks at. Matching
 the 2,277 `%` names is now most of the 3.5 million steps that
 `(quokka::%` and Tab costs.
 
+Indentation added no Rust and no JavaScript. Enter in the listener already
+asked the world whether the form was finished, so indenting the new line
+costs no round trip of its own. Each line read costs the text from its
+start: about 24,000 steps after five lines of a definition, and 64,000 at
+the end of a thousand characters, both in the step benchmark. Tab with a
+selection reads the text again for each line, so it grows with the square
+of the length; for a definition that is nothing a person notices, and a
+whole file indented at once would want the lists of one line carried to
+the next.
+
 ## What is still missing
 
 Several things were proposed and left for later:
@@ -385,10 +514,13 @@ Several things were proposed and left for later:
    arguments, as SLIME's autodoc does. It would use the same lookups and
    the same anchor under the caret.
 2. Searching back through the history as you type, readline's Control-r.
-3. Tab to indent a line when there is nothing to complete.
-4. Completion as you type. We chose Tab only, since a list that opens by
+3. Completion as you type. We chose Tab only, since a list that opens by
    itself is noise for a beginner reading a book beside the screen.
-5. Syntax colouring, which wants `contenteditable` or a renderer of its
+4. Syntax colouring, which wants `contenteditable` or a renderer of its
    own.
-6. Delimiter pairs other than the standard ones. A program that writes its
+5. Delimiter pairs other than the standard ones. A program that writes its
    own reader macro for `[` cannot yet tell the page that `]` closes it.
+6. Indentation a program chooses for itself. A macro written with `&rest`
+   where `&body` was meant, or one with a shape of its own such as `loop`'s
+   clauses, cannot yet say how it is indented, as SLIME lets a symbol carry
+   a `common-lisp-indent-function` property.

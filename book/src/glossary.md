@@ -333,6 +333,8 @@ name) or a character (a string of one); `string` turns any into a string.
 <a id="display-protocol"></a>
 **Display protocol.** The messages a world sends the page that shows it, saying what to draw and what changed, and the events the page sends back, saying what the person did. In Quokka both are S-expressions, carried by two host requests, `%display` and `%await-event`. ([94](part-12-display/94-a-screen-the-world-does-not-own.md))
 
+**Distinguished form.** One of the forms a macro takes before its body: a `defun`'s name and lambda list, a `let`'s bindings, a `when`'s test. An editor indents them apart from the body, which goes two columns in; it learns where the body starts from a table for the standard operators and, for any other macro, from where `&body` comes in its lambda list. `&body` means the same as `&rest` to the compiler and exists to tell tools exactly this (CLHS 3.4.4). The name is SLIME's. ([119](part-13-presentations/119-help-while-you-type.md))
+
 <a id="diverse-double-compiling"></a>
 **Diverse double-compiling.** Compiling a compiler's source with two *different* compilers and comparing the results, as a defence against a compiler that hides something in itself (Wheeler, 2005). Quokka's C1 (compiled by the interpreted compiler) against C2 (by the compiled one) is a small instance. ([42](part-6-self-hosting/42-the-fixpoint.md))
 

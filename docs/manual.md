@@ -224,8 +224,8 @@ python3 -m http.server -d crates/quokka-wasm/www 8080
 
 The page is the **environment** (phase 4,
 `docs/display.md`): the listener, where a form typed and entered with
-**Enter** is evaluated and its value shown under it. **Shift-Enter** makes a
-new line; Enter in an unfinished form does too. Any earlier form can be
+**Enter** is evaluated and its value shown under it. Enter in an unfinished
+form makes a new line, indented; **Shift-Enter** makes a plain one. Any earlier form can be
 edited and run again with **Cmd-Enter** (or Ctrl-Enter): it runs as a new
 entry at the bottom, and the old results are struck through. An error opens
 the debugger in the listener, as at a terminal; type a restart's number, or
@@ -235,15 +235,19 @@ The listener's editors help while you type (phase 5 step H):
 - **Up** on the first line of the form at the bottom brings back the form
   entered before it, and **Down** on its last line goes forward again.
   **Alt-p** and **Alt-n** (Option on a Mac) do the same wherever the caret is.
-- **Tab** completes the name before the caret. It matches hyphenated parts
-  too: `m-v-b` finds `multiple-value-bind`. When several names match, a list
-  opens: Up and Down choose, Enter or Tab take one, Escape closes it. Past
-  200 matches, the list shows the shortest names first and counts the rest.
+- **Tab** indents the line the caret is on, as SLIME does; with a selection,
+  every line in it (#322). On a line already indented right, with the caret
+  past the indentation, Tab completes the name before the caret. It matches
+  hyphenated parts too: `m-v-b` finds `multiple-value-bind`. When several
+  names match, a list opens: Up and Down choose, Enter or Tab take one,
+  Escape closes it. Past 200 matches, the list shows the shortest names
+  first and counts the rest.
 - A parenthesis with no partner is drawn bold red. The partner of the one
   at the caret is drawn green.
 - **Cmd-click** a name (Ctrl-click elsewhere), or press **Alt-.** with the
   caret on it, to open its definition in the inspector.
-- **Escape** and then **Tab** leaves the editor, since Tab alone completes.
+- **Escape** and then **Tab** leaves the editor, since Tab alone indents and
+  completes.
 
 The keyboard reaches everything (#241). **F6** and **Shift-F6** move the
 focus to the next and the previous tile (*Next Tile*, *Previous Tile*). Tab
@@ -429,7 +433,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3398 :REPLACED 2413)`, and the numbers
+- Every rebuild reports `(:FORMS 3414 :REPLACED 2428)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its

@@ -62,7 +62,8 @@
 
 ;;; The keys an entry's editor gives the listener rather than the browser,
 ;;; besides a Lisp editor's own (`ui-editing.lisp`). Shift-Enter is not
-;;; among them, so it makes a new line.
+;;; among them, so it makes a plain new line, where Enter in a form not
+;;; finished makes an indented one (#322).
 (defvar %listener-keys '("Enter" "Meta+Enter" "Control+Enter"))
 
 ;;; And the entry at the bottom also recalls earlier forms (#200): Up on the
@@ -178,11 +179,11 @@
                      ;; While a form runs, no other starts inside it.
                      ((%listener-busy listener) t)
                      ;; Enter at the bottom runs a whole form, and makes a
-                     ;; new line in one that is not finished.
+                     ;; new line, indented, in one that is not finished.
                      ((and (not run) (eq entry (%input-entry listener)))
                       (if (%source-complete-p (editor-text target))
                           (%run-input listener entry)
-                          (%insert-newline target))
+                          (%newline-and-indent target))
                       t)
                      ;; Cmd-Enter runs a form anywhere.
                      (run
@@ -190,13 +191,7 @@
                           (%run-input listener entry)
                           (%run-again listener entry))
                       t)
-                     (t (%insert-newline target) t)))))))
-
-(defun %insert-newline (editor)
-  (let* ((text (editor-text editor))
-         (start (min (editor-start editor) (length text)))
-         (end (max start (min (editor-end editor) (length text)))))
-    (replace-editor-text editor start end (string #\Newline))))
+                     (t (%newline-and-indent target) t)))))))
 
 ;;; ------------------------------------------------------------------------
 ;;; History (#200)

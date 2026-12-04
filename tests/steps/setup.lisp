@@ -114,6 +114,12 @@
 (defvar *edit-escaped-1000*
   (bench-edit (bench-text "(defun next-state (state) \"Answer the \\\"next\\\" state.\" state)" 1000)))
 (defvar *edit-package* (find-package "COMMON-LISP-USER"))
+;;; Enter or Tab asks where a line goes (#322), reading the text from its
+;;; start: after five lines of a definition, and on the last line of the
+;;; thousand characters above.
+(defvar *indent-text*
+  (format nil "(defun area (shape)~%  (let ((w (width shape))~%        (h (height shape)))~%    (if (circle-p shape)~%        (* pi w w)~%"))
+(defvar *edit-last-line* (quokka::%line-start *edit-text* 1000))
 ;; A package of a fixed 2,300 names that begin with `%`, about as many as
 ;; QUOKKA sees, for Tab after `(bench-names::%` (#238): QUOKKA's own grow with
 ;; every helper the library gains, and would move the count with them.

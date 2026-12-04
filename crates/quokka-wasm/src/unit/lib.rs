@@ -853,14 +853,27 @@ fn a_form_entered_in_the_listener_is_evaluated() {
     assert!(printed.contains("NIL \":DONE\")"), "{printed}");
 }
 
-/// Enter in a form that is not finished makes a new line instead.
+/// Enter in a form that is not finished makes a new line instead,
+/// indented: a call's arguments line up under the first, a body goes two
+/// columns in (#322).
 #[test]
 fn enter_in_an_unfinished_form_makes_a_new_line() {
     let (mut q, first) = listener();
     let editor = focused(&first);
     let after = type_in(&mut q, editor, "(+ 1", "Enter");
     // A change to a range, so that typing the page took since stays (step H).
-    assert!(after.contains(":EDIT (4 4 \"\n\" \"\")"), "{after}");
+    assert!(after.contains(":EDIT (4 4 \"\n   \" \"\")"), "{after}");
+    // The spaces before the caret go, so the line does not end in them.
+    let after = type_in(&mut q, editor, "(defun f (x)  ", "Enter");
+    assert!(after.contains(":EDIT (12 14 \"\n  \" \"  \")"), "{after}");
+    // Spaces after the caret go too; the range starts a character early, so
+    // that the page puts the caret inside it and so after the new line.
+    q.post_event(&format!(
+        "(:edit :target {editor} :text \"(+ 1 2\" :start 4 :end 4)"
+    ));
+    settle(&mut q);
+    let after = press(&mut q, editor, "Enter", "Enter", "", 4);
+    assert!(after.contains(":EDIT (3 5 \"1\n   \" \"1 \")"), "{after}");
 }
 
 /// An earlier form, edited and run with Cmd-Enter, runs as a new entry
@@ -2553,6 +2566,10 @@ fn a_listener_editor_announces_its_syntax_and_keys() {
         "{first}"
     );
     assert!(first.contains("\"Tab\" \"Alt+.\""), "{first}");
+    assert!(
+        first.contains("\"Alt+n\" \"Tab\" \"Alt+.\")"),
+        "the listener's Enter, not a Lisp editor's as well: {first}"
+    );
 }
 
 /// Up brings back the forms entered before, newest first; Down goes the
@@ -2619,6 +2636,56 @@ fn tab_completes_a_name_from_what_the_package_sees() {
     assert!(
         !taken.contains("\"Escape\""),
         "the editor's own keys again: {taken}"
+    );
+}
+
+/// Tab indents the caret's line, as SLIME does: only on a line already
+/// indented right, with the caret past the indentation, does it complete.
+/// With a selection it indents every line in it, as one change (#322).
+#[test]
+fn tab_indents_and_then_completes() {
+    let (mut q, first) = listener();
+    let id = focused(&first);
+    edit(&mut q, id, "(defun f (x)\nbody");
+    let indented = press(&mut q, id, "Tab", "Tab", "", 17);
+    // From the newline before the line, so that a caret inside the old
+    // indentation would end after the new one.
+    assert!(
+        indented.contains(":EDIT (12 13 \"\n  \" \"\n\")"),
+        "{indented}"
+    );
+    edit(&mut q, id, "(defun f (x)\n  (m-v-b");
+    let completed = press(&mut q, id, "Tab", "Tab", "", 21);
+    assert!(
+        completed.contains(":EDIT (16 21 \"multiple-value-bind\" \"m-v-b\")"),
+        "{completed}"
+    );
+    // A line inside a string is the person's text, and only completes.
+    edit(&mut q, id, "(print \"one\ntwo");
+    let string = press(&mut q, id, "Tab", "Tab", "", 15);
+    assert!(!string.contains(":EDIT"), "{string}");
+    let text = "(when x\ny\n   z)";
+    edit(&mut q, id, text);
+    q.post_event(&format!(
+        "(:key :target {id} :key \"Tab\" :code \"Tab\" :modifiers () :start 0 :end {})",
+        text.chars().count()
+    ));
+    let region = settle(&mut q);
+    assert!(
+        region.contains(":EDIT (0 15 \"(when x\n  y\n  z)\" \"(when x\ny\n   z)\")"),
+        "{region}"
+    );
+    // A line of spaces inside a string keeps them.
+    let text = "(print \"a\n   \nb\")";
+    edit(&mut q, id, text);
+    q.post_event(&format!(
+        "(:key :target {id} :key \"Tab\" :code \"Tab\" :modifiers () :start 0 :end {})",
+        text.chars().count()
+    ));
+    let kept = settle(&mut q);
+    assert!(
+        kept.contains(":EDIT (0 17 \"(print \\\"a\n   \nb\\\")\""),
+        "{kept}"
     );
 }
 
