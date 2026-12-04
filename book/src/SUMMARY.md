@@ -182,6 +182,7 @@
 - [The browser](part-15-environment/132-the-browser.md)
 - [A package as text](part-15-environment/133-a-package-as-text.md)
 - [Desktops](part-15-environment/134-desktops.md)
+- [Help](part-15-environment/135-help.md)
 
 # Looking ahead
 

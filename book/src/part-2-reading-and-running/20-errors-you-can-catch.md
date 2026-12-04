@@ -249,6 +249,22 @@ freed enough to be warned again. A program that stays near the limit is
 told each time round, which is slow, but each time is true. A test sheds a
 third of what it holds each time it is told, and is told three times.
 
+The machine finds the heap full in two ways, and both now grant the
+reserve. An allocation that passes the limit sets a flag, which the next
+step sees. A primitive asked for something that cannot fit, `make-array`
+of a thousand elements with nine hundred words left, refuses before it
+allocates, and returns the error itself. At first only the flag granted
+the reserve, so a refused `make-array` was told with whatever room was
+left. Making the condition and reporting it at the top level then filled
+that room, and the heap filled a second time. If that happened while the
+top level could still catch it, all was well. If it happened only after
+the top level had given up the form, which its `abort` restart does by
+unwinding to it, nothing was left to catch the second condition and the
+machine stopped. Which of the two happened turned on a few hundred words,
+so the test above passed from the day it was written and failed the day
+the library grew by a help viewer (#336). A second test now fills the heap at eight sizes
+a little apart, and failed at most of them before the fix.
+
 ## Where the line fell
 
 Small, for once.

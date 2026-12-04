@@ -199,6 +199,9 @@ turns out to be. ([28](part-4-the-compiler/28-a-compiler-in-the-language-it-comp
 <a id="command-loop"></a>
 **Command loop.** The environment's top level: wait for an event, give it to the viewer it is for, redraw what changed, and wait again. Only the command loop touches output records; another process posts work to it. A listener form runs in a thread of its own, and when it reads a line it asks the command loop for an editor and parks until Enter. ([96](part-12-display/96-output-records.md), [110](part-13-presentations/110-the-command-loop-keeps-turning.md))
 
+<a id="command-table"></a>
+**Command table.** The table of the [commands](#command) a program understands, from which its keys, menus and command line are worked out. Genera's Help key listed the command table in force; Quokka's is `%commands`, and its help viewer lists it, so a command anyone defines is listed at once. ([135](part-15-environment/135-help.md))
+
 <a id="compare-and-swap"></a>
 **Compare-and-swap.** One indivisible step that changes a place to a new value only if the place still holds an expected old value, and answers what it held. When two threads try at once, exactly one succeeds and the other sees what the first wrote, so it settles a race without a lock. Quokka's `%compare-and-swap-svref` is one primitive, which no process switch can interrupt; the [mutex](#mutex) and the wait queue are built on it. ([91](part-11-processes/91-threads.md), [104](part-13-presentations/104-waiting-that-parks.md))
 
@@ -344,6 +347,9 @@ name) or a character (a string of one); `string` turns any into a string.
 
 <a id="diverse-double-compiling"></a>
 **Diverse double-compiling.** Compiling a compiler's source with two *different* compilers and comparing the results, as a defence against a compiler that hides something in itself (Wheeler, 2005). Quokka's C1 (compiled by the interpreted compiler) against C2 (by the compiled one) is a small instance. ([42](part-6-self-hosting/42-the-fixpoint.md))
+
+<a id="documentation-string"></a>
+**Documentation string.** A string at the start of a function's body, or in a class or variable's definition, that says what it does; `documentation` gives it back. A string that is a function's whole body is the value it returns instead (CLHS 3.4.11). A command's is its function's, and the help shows it. ([84](part-9-definitions/84-definitions-keep-their-source.md), [135](part-15-environment/135-help.md))
 
 <a id="dotted-pair"></a>
 **Dotted pair.** A [cons cell](#cons-cell) whose [cdr](#cdr) is not a list, written `(a . b)`. A list is the common case of a cons cell, not the only one; the dot is how you write the general case. Also called an *improper list*. ([8](part-2-reading-and-running/08-text-becomes-structure.md))

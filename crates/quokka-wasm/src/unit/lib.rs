@@ -422,7 +422,7 @@ fn frames_raw_keys_and_pointers_reach_a_viewer() {
     let first = q_ids(&mut seen, &settle(&mut q));
     assert_eq!(
         first,
-        "((:RESET (:TILE R1 (:EVENTS (:KEY-DOWN :KEY-UP) :KEYS (\"F6\" \"Shift+F6\" \"F8\" \"Shift+F8\") :EVERY-FRAME T) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Ticker\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"0.00 NIL\"))) :PROTOCOL 2) (:FOCUS R1))"
+        "((:RESET (:TILE R1 (:EVENTS (:KEY-DOWN :KEY-UP) :KEYS (\"F6\" \"Shift+F6\" \"F8\" \"Shift+F8\" \"F1\") :EVERY-FRAME T) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Ticker\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"0.00 NIL\"))) :PROTOCOL 2) (:FOCUS R1))"
     );
     q.post_event("(:frame :seconds 0.25)");
     q.post_event("(:frame :seconds 0.25)");
@@ -586,7 +586,7 @@ fn the_environment_shows_its_surface_and_redraws_what_changed() {
     let (mut q, first) = counter();
     assert_eq!(
         q_ids(&mut seen, &first),
-        "((:RESET (:TILE R1 (:KEYS (\"F6\" \"Shift+F6\" \"F8\" \"Shift+F8\")) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Counter\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"count 0\"))) :PROTOCOL 2) (:FOCUS R1))"
+        "((:RESET (:TILE R1 (:KEYS (\"F6\" \"Shift+F6\" \"F8\" \"Shift+F8\" \"F1\")) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Counter\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"count 0\"))) :PROTOCOL 2) (:FOCUS R1))"
     );
     assert!(q.busy(), "waiting for the person");
     q.post_event("(:key :key \"ArrowUp\" :code \"ArrowUp\")");
@@ -1697,6 +1697,100 @@ fn close_desktop_asks_and_shows_the_one_before() {
     assert!(closed.contains("(in-package :closing)"), "{closed}");
     let named = at_listener(&mut q, &closed, "(mapcar #'desktop-name (desktops))");
     assert!(named.contains("(\\\"Desktop 1\\\")"), "{named}");
+}
+
+// ---- help (#335) ------------------------------------------------------------
+
+/// F1 opens the help beside the listener: every command, grouped by what it
+/// applies to, with its keys and what it does, and then every key. The Help
+/// button beside the command line, and *help* typed on it, give the help
+/// that is open the focus and open no second one. A command a person
+/// defines is listed as soon as it is defined.
+#[test]
+fn help_lists_every_command_and_every_key() {
+    let (mut q, first) = listener();
+    let form = focused(&first);
+    q.post_event(&format!("(:key :target {form} :key \"F1\" :code \"F1\")"));
+    let shown = settle(&mut q);
+    for text in [
+        "\"Commands\n",
+        "\"On every tile\n",
+        "\"Next Desktop\n",
+        "(:INK :DIM) \"F8\")",
+        "\"Show the next desktop.\"",
+        "\"In a listener\n",
+        "\" Then click a string.\"",
+        "\"Keys for commands\n",
+        "\"While typing\n",
+        "\"Escape, then Tab\"",
+        "\"Anywhere\n",
+    ] {
+        assert!(shown.contains(text), "{text}: {shown}");
+    }
+    let help = focused(&shown);
+    assert_ne!(help, form, "{shown}");
+
+    // Back to the listener with F6, then the button: the open help gets
+    // the focus back, and nothing is drawn again.
+    q.post_event(&format!("(:key :target {help} :key \"F6\" :code \"F6\")"));
+    let back = settle(&mut q);
+    assert!(!back.contains(&format!("(:FOCUS {help})")), "{back}");
+    let button = node_id(&first, "BUTTON", " (:LABEL \"Help\" :ENABLED T")
+        .expect("the Help button beside the command line");
+    let again = click(&mut q, button);
+    assert!(again.contains(&format!("(:FOCUS {help})")), "{again}");
+    assert!(!again.contains("\"Commands\n"), "{again}");
+
+    let line = node_id(
+        &first,
+        "EDITOR",
+        " (:TEXT \"\" :START 0 :END 0 :KEYS (\"Enter\" \"Escape\"))",
+    )
+    .expect("the command line's editor");
+    type_in(&mut q, line, "help", "Enter");
+
+    let defined = at_listener(
+        &mut q,
+        &first,
+        "(quokka-ui:define-command (shout :applies-to quokka-ui:viewer :keys (:f2)) (v) \
+           \"Shout at the tile.\" \
+           (declare (ignore v)) \
+           nil)",
+    );
+    assert!(defined.contains("\"Shout\""), "{defined}");
+    assert!(defined.contains("\"Shout at the tile.\""), "{defined}");
+    assert!(defined.contains("\"F2\""), "{defined}");
+    let counted = at_listener(
+        &mut q,
+        &defined,
+        "(count-if (lambda (v) (typep v 'quokka-env:help-viewer)) (quokka-ui:visible-viewers))",
+    );
+    assert!(
+        counted.contains("\"1\""),
+        "one help, opened three ways: {counted}"
+    );
+}
+
+/// The keys an editor handles while you type are written out in the help
+/// by hand, since no command names them: every key the listener, a Lisp
+/// editor, the definition editor and the command line ask the page for
+/// must be named in a row of `%typing-key-help`.
+#[test]
+fn the_help_names_every_key_an_editor_asks_for() {
+    let (mut q, first) = listener();
+    let missing = at_listener(
+        &mut q,
+        &first,
+        "(let ((named (mapcan (lambda (row) (copy-list (second row))) quokka::%typing-key-help))) \
+           (cons :missing \
+                 (remove-if (lambda (key) (member key named :test #'string=)) \
+                            (mapcar (lambda (key) (if (consp key) (car key) key)) \
+                                    (append quokka::%listener-keys quokka::%history-keys \
+                                            quokka::%lisp-editor-keys \
+                                            quokka::%definition-editor-keys \
+                                            '(\"Enter\" \"Escape\"))))))",
+    );
+    assert!(missing.contains("\"(:MISSING)\""), "{missing}");
 }
 
 // ---- drawing (#143) --------------------------------------------------------

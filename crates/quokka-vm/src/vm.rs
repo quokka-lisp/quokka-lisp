@@ -1576,6 +1576,19 @@ impl<'a, 'h> Vm<'a, 'h> {
         if the_programs && !self.signalling {
             if let Some(handler) = self.machine_error_handler() {
                 if let Some((type_name, message)) = crate::condition::type_and_message(&e) {
+                    // A heap too full for what a primitive was asked to make
+                    // (`make-array`, a bindings vector) is told in the
+                    // reserve, as a heap that filled under an allocation is
+                    // in `step_here` (#159, #336). Told without it, making
+                    // and reporting the condition took whatever room was
+                    // left, and when that ran out only after the top level's
+                    // `abort` had unwound, the second `storage-condition`
+                    // found no restart and stopped the machine: whether it
+                    // did turned on a few hundred words. A reserve already
+                    // out stays out; `grant_reserve` refuses a second.
+                    if matches!(e, EvalError::HeapExhausted) {
+                        self.mc.grant_reserve();
+                    }
                     let args = self.machine_error_arguments(type_name, &message, &e, culprit);
                     self.signalling = true;
                     let transition = self.call_value(handler, &args, false);

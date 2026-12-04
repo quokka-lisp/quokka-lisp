@@ -428,7 +428,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3554 :REPLACED 2510)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3574 :REPLACED 2523)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -4337,4 +4337,52 @@ fn help_while_you_type_asks_every_name_safely() {
          => NIL\n=> \"%handler-case\"\n=> PAIRS\n=> \"()\"\n=> \"(){}\"\n=> \"(){)\"\n\
          => \"()<)[]\"\n"
     );
+}
+
+/// However much room is left when a primitive refuses to make something
+/// for a full heap, the program is told in the reserve, so the top level
+/// reports the `storage-condition` and reads the next form (#336). Told
+/// without the reserve, making and reporting the condition used what room
+/// was left, and when that ran out only after the top level's `abort` had
+/// unwound, a second `storage-condition` found no restart and stopped the
+/// machine, at heap sizes a library a few hundred words larger moved
+/// `a_full_heap_is_a_storage_condition` onto. Without the
+/// fix, about two sizes in three near this heap's failed, in runs that
+/// repeat every sixteen steps of the soft limit (64 words of hard limit
+/// each), as the leftover goes round a 1000-slot array and its cons; eight
+/// sizes two steps apart cover a run wherever the world's size puts it. A
+/// heap half this size collected at other moments and never failed.
+#[test]
+fn a_full_heap_is_told_however_little_room_is_left() {
+    use quokka_vm::vm::{eval_source, Outcome};
+    for step in (0..16usize).step_by(2) {
+        let size = (1usize << 15) + step;
+        let mut heap = quokka_vm::image::load(compiled_image(), size).expect("the image loads");
+        let mut host = quokka_vm::host::NullHost::default();
+        let mut said = Vec::new();
+        eval_source(
+            &mut heap,
+            "(defvar *keep* nil) \
+             (defun fill-up () (do () (nil) (push (make-array 1000) *keep*))) \
+             (fill-up) \
+             (+ 1 2)",
+            u64::MAX,
+            20_000,
+            &mut host,
+            |outcome| {
+                said.push(match outcome {
+                    Outcome::Values(values) => Outcome::primary(&values).to_string(),
+                    Outcome::Error { message, .. } => format!("; {message}"),
+                    Outcome::Failed(e) => format!("; failed: {e}"),
+                });
+                true
+            },
+        )
+        .expect("the world reads");
+        assert!(
+            said[2].starts_with("; out of heap"),
+            "size {size}: {said:?}"
+        );
+        assert_eq!(said[3], "3", "size {size}: {said:?}");
+    }
 }

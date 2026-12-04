@@ -940,6 +940,8 @@
     "SYSTEM-BROWSER" "BROWSE" "BROWSER-EDIT" "ADD-DEFINITION" "OPEN-BROWSER"
     "PACKAGE-TEXT" "INSTALL-PACKAGE-TEXT" "REVERT-PACKAGE-TEXT" "OPEN-PACKAGE-TEXT"
     "EDIT-PACKAGE-AS-TEXT"
+    ;; `help.lisp` (#335)
+    "HELP" "HELP-VIEWER"
     ;; `files.lisp`, and the listener's Upload File and Download File (#306)
     "IMAGE-FILES"))
 

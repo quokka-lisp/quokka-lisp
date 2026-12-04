@@ -75,7 +75,13 @@
                         :when ,(%command-option-function test first rest)
                         :when-form ',test
                         :confirm ,(%command-option-function confirm first rest)
-                        :documentation ,(getf options :documentation)
+                        ;; Its documentation, or else the body's string,
+                        ;; found as `defun` finds one, among the leading
+                        ;; declarations, which the help lists (#335): the
+                        ;; `defun` above is not a recorded definition of
+                        ;; its own.
+                        :documentation ,(or (getf options :documentation)
+                                            (%body-documentation body))
                         :arguments (list ,@(mapcar (lambda (p)
                                                      (if (consp p)
                                                          `(list ',(car p) ,(cadr p))
@@ -972,6 +978,11 @@
     (add-record prompt (%text-record "Command: "))
     (add-record row prompt)
     (add-record row editor)
+    ;; *Help* beside it, for the list of what can be typed here (#335):
+    ;; the command line is where a person who does not know the commands
+    ;; looks first.
+    (let ((help (find-command 'help)))
+      (when help (add-record row (%command-button-record help line))))
     (add-record (viewer-record line) row)
     (add-record (viewer-record line) answer)
     (setf (%command-line-editor line) editor
@@ -1112,9 +1123,15 @@
     (setf (%command-line-pending line) pending)
     (%command-line-say line (format nil "~A: click ~A."
                                     (%command-title (command-name command))
-                                    (if (eq type t)
-                                        "anything shown"
-                                        (format nil "a ~A" (%type-heading type)))))))
+                                    (%thing-text type)))))
+
+;;; What is to be clicked, as the command line and the help name it:
+;;; "anything shown", "a card", "an image file".
+(defun %thing-text (type)
+  (if (or (eq type t) (null type))
+      "anything shown"
+      (let ((name (substitute #\Space #\- (%type-heading type))))
+        (format nil "~:[a~;an~] ~A" (find (char name 0) "aeiou") name))))
 
 ;;; A click on a presentation while the command line waits for one: if it
 ;;; is of the type the command wants next, it is that argument, and once

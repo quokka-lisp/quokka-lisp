@@ -239,7 +239,7 @@ CL-USER> [(twice 21)]
 63
 CL-USER> []
 
-Command: []
+Command: []{Help}
 `;
 if (screen !== want) {
   console.error(`the listener's screen should have read:\n${want}`);

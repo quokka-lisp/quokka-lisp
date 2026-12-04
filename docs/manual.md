@@ -264,6 +264,17 @@ desktop from a layout template with `(quokka-ui:open-desktop :name "Shop"
 renames one with `(setf (quokka-ui:desktop-name desktop) "Shop")`. Every
 desktop, with its tiles and zoom, is kept across a reload.
 
+**Help** (#335): press **F1**, the **Help** button at the end of the
+command line, or type *help* on it, for a tile listing every command you
+can type on the command line, grouped by what it applies to, with its keys
+and what it does, and then every key: the keys of commands, the keys an
+editor handles while you type, and the page's own. A command you define
+with `define-command` is listed as soon as it is defined, with its
+documentation string as its description. The keys an editor handles are
+written out in `%typing-key-help` (`lisp/library/help.lisp`): a key added
+to an editor's key table must be added there too, or
+`the_help_names_every_key_an_editor_asks_for` fails.
+
 **Stop** (Cmd-period, or Ctrl-period) abandons a
 form that will not end, and **Save world** downloads the world as an image
 — serve it as `world.qi` to carry on from it.
@@ -459,7 +470,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3554 :REPLACED 2510)`, and the numbers
+- Every rebuild reports `(:FORMS 3574 :REPLACED 2523)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its
