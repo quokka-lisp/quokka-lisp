@@ -86,7 +86,8 @@ that runs once a form has finished treats a pinned one differently
   (let* ((stream (%listener-stream listener))
          (output (listener-entry-output entry))
          (pinned (listener-entry-package entry))
-         (before (or pinned (listener-package listener))))
+         (was (listener-package listener))
+         (before (or pinned was)))
     (if pinned
         ;; An entry read in a package of its own leaves the listener's.
         (setq package (listener-package listener))
@@ -101,6 +102,10 @@ go into the journal, and the journal gained a ninth field, whether the
 entry was pinned, so that a reload shows the entry with its note again.
 An entry journalled before this step has eight fields, and is read as one
 that was not pinned. *Run Again* on a pinned entry runs it pinned too.
+`was`, the package the listener was in, came later: *New System* (chapter
+136) runs an entry that is not pinned above the form at the bottom, and
+when such an entry leaves another package, the prompt of the form at the
+bottom is drawn again to name it.
 
 With that, installing is short (`definition-editor.lisp`):
 

@@ -1719,7 +1719,7 @@ fn help_lists_every_command_and_every_key() {
         "(:INK :DIM) \"F8\")",
         "\"Show the next desktop.\"",
         "\"In a listener\n",
-        "\" Then click a string.\"",
+        "\" Then type a name.\"",
         "\"Keys for commands\n",
         "\"While typing\n",
         "\"Escape, then Tab\"",
@@ -3275,25 +3275,27 @@ fn shop_browser() -> (Quokka, String) {
     (q, opened)
 }
 
-/// *Browser* lists the person's packages, then the system's under a
-/// heading; a press on a package lists its definitions under a heading for
-/// each kind, the package's own first; a press on one shows it in the
+/// *Browser* lists the person's systems, none yet, then the packages in
+/// no system, chosen since the listener's package is one, and the
+/// system's; a press on a package lists its definitions under a heading
+/// for each kind, the package's own first; a press on one shows it in the
 /// inspector, and the browser's *Edit* opens it in an editor.
 #[test]
 fn the_browser_lists_packages_and_their_definitions() {
     let (mut q, opened) = shop_browser();
     assert!(opened.contains("(:TITLE T) \"Browser\")"), "{opened}");
     for text in [
+        "\"systems\nnone yet\n\"",
+        "\"other packages\"",
+        "\"the system\"",
         "\"packages\n",
-        "\"the system\n",
-        "\"COMMON-LISP\"",
-        "\"QUOKKA-UI\"",
+        "\"COMMON-LISP-USER\"",
     ] {
         assert!(opened.contains(text), "{text}: {opened}");
     }
     assert!(
-        opened.find("\"SHOP\"") < opened.find("\"the system\n"),
-        "a person's packages first: {opened}"
+        !opened.contains("\"QUOKKA-UI\""),
+        "the system's packages wait to be chosen: {opened}"
     );
     assert!(
         opened.contains("\"No definitions yet.\n"),
@@ -3371,6 +3373,189 @@ fn add_definition_opens_an_editor_in_the_package() {
     assert!(
         installed.contains("\"TAX\""),
         "the browser lists it: {installed}"
+    );
+}
+
+// ---- systems (#327) -----------------------------------------------------------
+
+/// The command line's editor, in what the environment first showed.
+fn command_line(first: &str) -> u64 {
+    node_id(
+        first,
+        "EDITOR",
+        " (:TEXT \"\" :START 0 :END 0 :KEYS (\"Enter\" \"Escape\"))",
+    )
+    .expect("the command line's editor")
+}
+
+/// `define-system` names a system's packages, and a package is in one
+/// system: naming it in another is an error, and Continue moves it. The
+/// browser lists the systems first, a system's packages when it is
+/// chosen, the system's own when *the system* is, and the `define-system`
+/// under its package's *systems*.
+#[test]
+fn the_browser_lists_systems_then_the_rest() {
+    let (mut q, first) = listener();
+    let browser = node_id(&first, "BUTTON", " (:LABEL \"Browser\"").expect("Browser");
+    let typed = type_forms(
+        &mut q,
+        &first,
+        &[
+            "(use-package :quokka-ui)",
+            "(defpackage :cafe (:use :common-lisp))",
+            "(defpackage :loose (:use :common-lisp))",
+            "(define-system :cafe (:packages :cafe :later) (:documentation \"Coffee.\"))",
+        ],
+    );
+    let checked = at_listener(
+        &mut q,
+        &typed,
+        "(format nil \"~A|~A|~A|~A\" \
+           (mapcar #'package-name (system-packages \"Cafe\")) \
+           (handler-case (find-system :nope) (error (c) (remove #\\\" (princ-to-string c)))) \
+           (handler-case (define-system tea (:packages :cafe)) (error (c) c)) \
+           (progn (handler-bind ((error #'continue)) (define-system tea (:packages :cafe))) \
+                  (list (system-name (package-system :cafe)) (system-packages :cafe))))",
+    );
+    assert!(
+        checked.contains(
+            "(CAFE)|There is no system named nope.|The package CAFE is in the system cafe already, \
+             and a package is in one system; it cannot also be in tea.|(tea NIL)"
+        ),
+        "{checked}"
+    );
+    // Put CAFE back, by defining CAFE's system again and continuing.
+    let back = at_listener(
+        &mut q,
+        &checked,
+        "(handler-bind ((error #'continue)) (define-system :cafe (:packages :cafe :later)))",
+    );
+    let opened = click(&mut q, browser);
+    let cafe = presentation_before(&opened, "\"cafe\"");
+    assert!(
+        opened.find("\"cafe\"") < opened.find("\"tea\""),
+        "in the order they were defined: {opened}"
+    );
+    assert!(opened.contains("\"LOOSE\""), "in no system: {opened}");
+    assert!(!opened.contains("\"CAFE\""), "CAFE is cafe's: {back}");
+    // CL-USER, the listener's package, is chosen, and the `define-system`
+    // typed there is listed under its heading, the first column's being
+    // the other.
+    assert_eq!(opened.matches("\"systems\n").count(), 2, "{opened}");
+    assert!(
+        opened.rfind("\"systems\n") < opened.rfind("\"cafe\""),
+        "{opened}"
+    );
+    // The columns are put back record by record (`updating-output`): the
+    // first column's records stay, and only what changed is sent.
+    let chosen = select(&mut q, cafe);
+    assert!(chosen.contains("\"CAFE\""), "{chosen}");
+    let system = presentation_before(&opened, "\"the system\"");
+    let own = select(&mut q, system);
+    assert!(own.contains("\"QUOKKA-UI\""), "{own}");
+    assert!(!own.contains("\"LOOSE\""), "{own}");
+}
+
+/// *New System* asks for a name on the command line, says why one cannot
+/// be a name and waits for another, and makes the package and the system
+/// in the listener, whose package becomes the new one; typed with the
+/// command, the name is its argument, and the browser's button asks for
+/// it the same way.
+#[test]
+fn new_system_makes_a_package_and_a_system() {
+    let (mut q, first) = listener();
+    let line = command_line(&first);
+    let asked = type_in(&mut q, line, "New System", "Enter");
+    assert!(
+        asked.contains("New System: type a new system name."),
+        "{asked}"
+    );
+    let refused = type_in(&mut q, line, "my shop", "Enter");
+    assert!(
+        refused.contains("cannot name a system: a name is letters and digits, and - . or _ after the first. New System: type a new system name."),
+        "{refused}"
+    );
+    let made = type_in(&mut q, line, "Cafe", "Enter");
+    for text in [
+        "(defpackage :cafe\n  (:use :common-lisp))\n\n(in-package :cafe)\n\n(quokka-ui:define-system :cafe\n  (:packages :cafe))",
+        "\"from New System\"",
+        "\"CAFE> \"",
+        "\"Edit · \\\"CAFE\\\"\"",
+    ] {
+        assert!(made.contains(text), "{text}: {made}");
+    }
+    let typed = type_in(&mut q, line, "new system  cafe ", "Enter");
+    assert!(
+        typed
+            .contains("There is a package named CAFE already. New System: type a new system name."),
+        "{typed}"
+    );
+    let browser = tile_button(&first, "Listener", "Browser");
+    let opened = click(&mut q, browser);
+    let button =
+        node_id(&opened, "BUTTON", " (:LABEL \"New System\" :ENABLED T").expect("New System");
+    let pressed = click(&mut q, button);
+    assert!(
+        pressed.contains("New System: type a new system name."),
+        "{pressed}"
+    );
+    let shop = type_in(&mut q, line, "shop", "Enter");
+    assert!(shop.contains("\"SHOP> \""), "{shop}");
+}
+
+/// *Start Application* opens a desktop named after the system, laid out by
+/// its layout with its main view in `:main`, and shows that desktop when
+/// asked again; a system typed that is not one is told on the line, and
+/// one with no main view does not apply.
+#[test]
+fn start_application_opens_the_systems_desktop() {
+    let (mut q, first) = listener();
+    let line = command_line(&first);
+    let typed = type_forms(
+        &mut q,
+        &first,
+        &[
+            "(defpackage :cafe (:use :common-lisp :quokka-ui))",
+            "(in-package :cafe)",
+            "(define-layout cafe-layout () (:side-by-side (:slot :main) (:slot :detail)))",
+            "(define-viewer menu () () (:title \"Menu\"))",
+            "(define-system :cafe (:packages :cafe) (:main-view menu) (:layout cafe-layout))",
+            "(define-system :plain (:packages))",
+        ],
+    );
+    assert!(typed.contains("\"CAFE> \""), "{typed}");
+    let asked = type_in(&mut q, line, "Start Application", "Enter");
+    assert!(
+        asked.contains("Start Application: type or click a system."),
+        "{asked}"
+    );
+    let wrong = type_in(&mut q, line, "tea", "Enter");
+    assert!(
+        wrong.contains(
+            "There is no system named \\\"tea\\\". Start Application: type or click a system."
+        ),
+        "{wrong}"
+    );
+    let plain = type_in(&mut q, line, "plain", "Enter");
+    assert!(
+        plain.contains("Start Application does not apply now: the system has no main view."),
+        "{plain}"
+    );
+    let started = type_in(&mut q, line, "start application cafe", "Enter");
+    for text in ["\"Menu\"", "\"Detail\"", "\"cafe\""] {
+        assert!(started.contains(text), "{text}: {started}");
+    }
+    type_in(&mut q, line, "Previous Desktop", "Enter");
+    type_in(&mut q, line, "Start Application cafe", "Enter");
+    let back = type_in(&mut q, line, "Previous Desktop", "Enter");
+    let named = at_listener(
+        &mut q,
+        &back,
+        "(list (mapcar #'desktop-name (desktops)) (system-name (find-system 'cafe)))",
+    );
+    assert!(
+        named.contains("((\\\"Desktop 1\\\" \\\"cafe\\\") \\\"cafe\\\")"),
+        "one desktop for the application: {named}"
     );
 }
 
@@ -3737,7 +3922,9 @@ fn profile_listener_round_trips_beside_hanoi() {
 #[test]
 #[ignore]
 fn profile_browser_packages() {
-    let (mut q, opened) = shop_browser();
+    let (mut q, first) = shop_browser();
+    let system = presentation_before(&first, "\"the system\"");
+    let opened = select(&mut q, system);
     let common = presentation_before(&opened, "\"COMMON-LISP\"");
     let ui = presentation_before(&opened, "\"QUOKKA-UI\"");
     select(&mut q, common);

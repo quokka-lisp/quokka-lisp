@@ -140,7 +140,7 @@ names it replaced. The first rebuild reported `(:FORMS 373 :REPLACED 316)`,
 and chapter 43 made it 421 and 348. The number is asserted by `rebuild` in
 `differential.rs`, which makes every rebuilt world the tests use, so every
 library form added since has had to change it on purpose. On 5 Dec 2026 it
-was `(:FORMS 3574 :REPLACED 2523)`.
+was `(:FORMS 3619 :REPLACED 2558)`.
 
 ## What the first rebuild found
 

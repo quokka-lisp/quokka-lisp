@@ -8,11 +8,11 @@
 > definitions in each, and it ends with what it cost to draw a list of nine
 > hundred rows on a screen that is drawn again after every event.
 
-*Status: done, step B of phase 7 (#325). Systems, the column in front of
-packages, are step D (#327); a package opened as one text is chapter 133
-(#334).*
+*Status: done, step B of phase 7 (#325). The column of systems in front
+of the packages came with step D (#327, chapter 136); a package opened as
+one text is chapter 133 (#334).*
 
-## Two columns
+## Three columns
 
 Smalltalk's system browser has four columns: categories of classes, the
 classes in the chosen category, the protocols of the chosen class (groups
@@ -23,9 +23,11 @@ columns go from the largest grouping to the smallest.
 
 A Lisp package is a flatter thing. It holds functions, macros, classes,
 variables and methods side by side, and a method belongs to a generic
-function, not to a class. So Quokka's browser has two columns. The first
-lists packages: the person's own first, by name, and then, under the
-heading *the system*, `COMMON-LISP` and Quokka's own packages. The second
+function, not to a class. So Quokka's browser has three columns. The
+first lists groups of packages: the systems, each a program by its name
+(chapter 136), then *other packages*, the person's packages that are in
+no system, and last *the system*, `COMMON-LISP` and Quokka's own packages.
+The second lists the packages of the chosen group, by name. The third
 lists the definitions of the chosen package, with a heading for each kind
 over the definitions of that kind. We considered a column for the kinds,
 which would follow Smalltalk more closely, and did not build it: it would
@@ -54,7 +56,16 @@ button. The browser's own bar has *Edit* for the marked definition, and
 *Add Definition*, which opens an empty definition editor in the chosen
 package, and *Open as Text*, which opens the chosen package as one text
 (chapter 133). *Browser* in the listener's bar opens the browser with the
-listener's package chosen, and so does `(quokka-env:browse)` from a form.
+listener's package chosen, and its group with it, and so does
+`(quokka-env:browse)` from a form.
+
+The browser was built with two columns, before there were systems. The
+first listed the packages, the person's own first, by name, and then,
+under the heading *the system*, `COMMON-LISP` and Quokka's own packages;
+the second was the definitions. When chapter 136 gave programs names, the
+packages moved one column to the right, and the two parts of the old list
+became two choices in the new first column, beside the systems. Nothing
+else about choosing a package changed.
 
 ## Which package is a definition in?
 
@@ -93,7 +104,7 @@ person's definitions the two answers nearly always agree, since you read
 
 ## A list of nine hundred rows
 
-The first version drew both columns again after every event, as most
+The first version drew its columns again after every event, as most
 viewers are drawn, and we knew before trying that this would not do. The
 command loop draws every viewer on the screen again after every command
 (chapter 96), a key at the listener included, and `COMMON-LISP` has nine
@@ -104,30 +115,35 @@ everything the columns depend on:
 
 ```lisp
     (updating-output (stream :unique-id :columns
-                             :cache-value (cons package (%browser-world))
+                             :cache-value (cons (cons (%browser-group viewer) package) (%browser-world))
                              :cache-test #'%same-browser-columns-p)
 ```
 
-The first part is the chosen package. The rest, the world as the browser
-sees it, has three parts:
+The first part is the chosen group and package. The rest, the world as
+the browser sees it, has four parts:
 
 ```lisp
 (defun %browser-world ()
-  (list* %browser-generation %definition-count (mapcar #'package-name (list-all-packages))))
+  (list* %browser-generation %systems-epoch %definition-count
+         (mapcar #'package-name (list-all-packages))))
 ```
 
 A new definition anywhere makes `%definition-count` larger. The packages
 are there by name, since renaming a package changes no count: our first
 version counted the packages, and a review of this step found that a
 renamed package, or one deleted and made again in the same form, left the
-old names on the screen. The third part covers the warm rebuild, which
+old names on the screen. `%browser-generation` covers the warm rebuild, which
 records the system's definitions afresh from the files under the same
 count (chapter 41). A rebuild puts a fresh cons in `%browser-generation`,
 and the test compares it with `eq`, so the columns are drawn again from the
 new definitions. A counter would have done the same job, but a rebuild may
-not depend on a number that differs between two rebuilds. While none of
-these changes, putting the columns back costs about 13,000 steps, under a
-millisecond, after each event.
+not depend on a number that differs between two rebuilds.
+`%systems-epoch` is a fresh cons in the same way, made whenever a system
+is defined, since a system that names an existing package changes the
+groups without a new definition count or a new package. While none of
+these changes, putting the columns back cost about 13,000 steps, under a
+millisecond, after each event. The browser of chapter 136, with a column
+more and a button under the columns, costs about 17,000.
 
 Choosing a package was another matter. We added a form to the step
 benchmark that chooses `COMMON-LISP` and `QUOKKA-UI` in turn (`tests/steps/`,
@@ -141,7 +157,7 @@ and sorting the chosen package's was most of the rest of the Lisp work,
 since the sort compared file names at every step and `string<` parses its
 keyword arguments on each call. Each definition's place in the order is now
 worked out once, as an integer, and the sort compares integers; and what
-the browser works out is kept while the world, in the same three parts, is
+the browser works out is kept while the world, in the same four parts, is
 the same, since a person goes back and forth between packages.
 
 The largest cost was neither. It was reconciliation, the step after a
@@ -189,8 +205,7 @@ remove that cost, and would belong to the platform, for every viewer.
 
 ## What is still missing
 
-Systems, the column in front of packages, come with step D. The browser
-finds a definition by its package and kind, not by searching for part of
+The browser finds a definition by its package and kind, not by searching for part of
 its name. It lists what a package defines, not the live objects a
 definition holds, such as the cards in `*cards*`, which the design's last
 column shows. A package opened as one text, to change several

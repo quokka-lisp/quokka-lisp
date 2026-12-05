@@ -98,7 +98,8 @@
     (define-condition . :condition) (deftype . :type) (defsetf . :setf-expander)
     (define-setf-expander . :setf-expander) (define-modify-macro . :macro)
     (define-compiler-macro . :compiler-macro) (define-symbol-macro . :symbol-macro)
-    (define-method-combination . :method-combination) (defpackage . :package)))
+    (define-method-combination . :method-combination) (defpackage . :package)
+    (define-system . :system)))
 
 ;;; The kind and name FORM defines, as two values, or nil. A method's name
 ;;; is its generic function's name, its qualifiers and its specializers, as
@@ -116,6 +117,11 @@
             (:package (values kind (if (or (stringp name) (symbolp name) (characterp name))
                                        (string name)
                                        name)))
+            ;; A system by its name in lower case, as `define-system`
+            ;; names it (#327).
+            (:system (values kind (if (or (stringp name) (symbolp name))
+                                      (string-downcase (string name))
+                                      name)))
             (t (values kind name))))
         nil)))
 

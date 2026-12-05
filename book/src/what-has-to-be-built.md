@@ -479,6 +479,7 @@ Each chapter answers one question.
 | 133 | [A package as text](part-15-environment/133-a-package-as-text.md) | How is a whole package changed as one text, when the world keeps it as separate definitions? |
 | 134 | [Desktops](part-15-environment/134-desktops.md) | How does one screen become several, one per task, without anything that works on one screen learning that there are others? |
 | 135 | [Help](part-15-environment/135-help.md) | How does the environment tell you every command you can type and every key, and stay true when anyone defines a new one? |
+| 136 | [Systems](part-15-environment/136-systems.md) | How does a program kept in the world, as definitions in packages, get a name, a place in the browser and a command that starts it? |
 | — | [The environment, on paper](looking-ahead/the-environment-on-paper.md) | What did we decide a person would see and use once phases 4 to 8 are built, and what changes when a program is a live database of definitions instead of a pile of files? |
 
 Chapters 3 and 4 come before 5 and 6 because of the contracts-first rule: 3

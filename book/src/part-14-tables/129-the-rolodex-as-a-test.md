@@ -9,7 +9,8 @@
 > no earlier test had: a reload that could not open a viewer.
 
 *Status: done, issue #270. Phase 6's gate is met (3 Dec 2026), minus
-systems and export, which are phase 7's.*
+systems and export, which are phase 7's; systems came with step D (#327,
+chapter 136).*
 
 ## What the tutorial claimed
 
@@ -70,14 +71,22 @@ commands that need an editor, then the editor. So the tutorial keeps its
 order and says what the warning means the first time one appears.
 
 Finally, systems. As in chapter 121, *New System*, `define-system` and
-*Start Application* are the environment proper, phase 7's. The program is
-typed into the listener, and the tutorial ends section 8 with the two forms
-that *Start Application* will one day stand for:
+*Start Application* were the environment proper, phase 7's, and not built
+yet. So the program was typed into the listener, and the tutorial ended
+section 8 with the two forms that *Start Application* would one day stand
+for:
 
 ```lisp
 (open-layout 'rolodex-layout)
 (open-viewer 'card-list :slot :main)
 ```
+
+Chapter 136 built systems. Section 1 now makes the package with *New
+System rolodex*, and section 8 follows the two forms with the system's
+definition and *Start Application rolodex*, which opens the same layout on
+a desktop of its own. The gate still types the program as forms, the
+`defpackage` and the two forms included, and keeps the Rolodex beside the
+listener; systems have tests of their own.
 
 ## The gate
 
@@ -214,8 +223,8 @@ screen does are kept.
 
 ## What is still missing
 
-Sections 1, 8 and 11 describe systems, *Start Application*, desktops,
-commits and export, and say that they are phase 7's. Section 9 says that a
+Section 11 describes commits and export, and says that they are still
+to come in phase 7. Section 9 says that a
 reload brings back the cards and the layout. It does not promise the
 search text or an open editor: those are made by events, which are not
 journalled, and come back only from a snapshot taken after them, which the

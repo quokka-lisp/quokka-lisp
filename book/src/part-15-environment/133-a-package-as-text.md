@@ -323,5 +323,5 @@ its own and so no stretch, and the macro call that made it is not in the
 text either. A text that uses `#.` does not install, since it is read with
 `*read-eval*` false. A line typed directly in front of a stretch's first
 line counts as the stretch before's, so the dot appears on the wrong one
-until the install, which cuts the text properly. And the systems that
-group packages, the browser's missing first column, come with step D.
+until the install, which cuts the text properly. A system (chapter 136)
+cannot yet be opened as one text of all its packages.

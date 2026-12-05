@@ -317,7 +317,7 @@ name) or a character (a string of one); `string` turns any into a string.
 ([45](part-6-self-hosting/45-sequences.md))
 
 <a id="desktop"></a>
-**Desktop.** A named arrangement of viewers that you switch between, one per task: a tree of tiles with its zoom, its focus and its layout's slots. The idea is *Rooms*, built for Interlisp-D at Xerox PARC in 1986. A strip above the tiles shows the desktops, F8 and Shift-F8 move between them, and an application will open on one of its own. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [126](part-14-tables/126-slots.md), [134](part-15-environment/134-desktops.md))
+**Desktop.** A named arrangement of viewers that you switch between, one per task: a tree of tiles with its zoom, its focus and its layout's slots. The idea is *Rooms*, built for Interlisp-D at Xerox PARC in 1986. A strip above the tiles shows the desktops, F8 and Shift-F8 move between them, and *Start Application* opens a [system](#system)'s main view on one of its own. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [126](part-14-tables/126-slots.md), [134](part-15-environment/134-desktops.md), [136](part-15-environment/136-systems.md))
 
 <a id="devtools-protocol"></a>
 **DevTools protocol.** The messages a browser's developer tools send it to inspect and drive a page: open one, evaluate an expression in it, reload it, crash it. A test can send them too, which is how the page with storage is tested in a real browser. ([117](part-13-presentations/117-a-world-that-keeps-itself.md))
@@ -1343,7 +1343,7 @@ shadows it. `define-symbol-macro` makes a global one, which any lexical binding 
 **Syntax type.** What a character is to the reader: whitespace, a *constituent* (an ordinary character of a [token](#token)), a single escape `\`, a multiple escape `|`, or a [reader macro](#reader-macro) character. `set-syntax-from-char` gives one character another's type. ([58](part-6-self-hosting/58-the-readers-last-gaps.md))
 
 <a id="system-asdf"></a>
-**System.** A named group of packages that load and travel together, from ASDF's `defsystem` in Common Lisp practice. Common Lisp has no sub-packages, so a system is how related packages are kept together. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
+**System.** A named group of packages that load and travel together, from ASDF's `defsystem` in Common Lisp practice. Common Lisp has no sub-packages, so a system is how related packages are kept together. In Quokka, `define-system` names a program's packages, the viewer it starts with and the layout of its desktop; a package is in at most one system, and *Start Application* opens the program. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [136](part-15-environment/136-systems.md))
 
 <a id="system-call"></a>
 **System call.** How a program asks an operating system's kernel to do
@@ -1431,6 +1431,9 @@ and delivered it again, which was *almost* right. ([23](part-2-reading-and-runni
 
 <a id="type-specifier"></a>
 **Type specifier.** A Lisp object naming a set of objects: a symbol such as `integer`, a list such as `(integer 0 9)` or `(or string symbol)`, or a name a program gave one with `deftype`. `typep` asks whether one object is in the set, `subtypep` whether one set lies inside another. ([72](part-7-objects/72-what-is-a-type.md))
+
+<a id="typed-argument"></a>
+**Typed argument.** An argument of a [command](#command) given as text on the command line instead of by clicking an object, as CLIM's `accept` reads one: *New System shop*. An argument can be typed when its [presentation type](#presentation-type) is a kind of string or has a `parse-input` method, which turns the text into the object or says why it cannot. ([136](part-15-environment/136-systems.md))
 
 <a id="unbound"></a>
 **Unbound.** A variable or function cell with no value at all, which is not `nil`, since `nil` is a value. Reading one is an error. Inside, the cell holds a marker only Rust can see, so that the difference between "this variable does not exist" and "this variable holds the empty list" is one the system can tell; `boundp` asks, and `makunbound` puts the marker back. ([8](part-2-reading-and-running/08-text-becomes-structure.md), [44](part-6-self-hosting/44-the-last-three.md))

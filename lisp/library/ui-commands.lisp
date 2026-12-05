@@ -311,6 +311,23 @@
               (append (record-properties button) (list :why why))))
       button)))
 
+;;; A button for a command given fewer arguments than it takes: pressing it
+;;; asks for the rest on the command line, as typing its name there does
+;;; (#327), so that *New System* can have a button although it needs a
+;;; name. Whether it applies is asked with the arguments not yet known as
+;;; nil, as a command's `:when` is asked while the line waits.
+(defun %asking-button-record (command object label arguments)
+  (multiple-value-bind (enabled reason) (%command-state command object arguments)
+    (let ((button (%make-button (or label (command-label command))
+                                enabled
+                                (lambda () (%ask-on-command-line (cons command (cons object arguments))))
+                                (command-name command))))
+      (unless enabled
+        (setf (record-properties button)
+              (append (record-properties button)
+                      (list :why (%command-why command reason)))))
+      button)))
+
 ;;; A click on a button presses it, if it applies.
 (defun %click (target)
   (when (and (typep target 'button-record) (record-property target :enabled))
@@ -324,7 +341,8 @@
 ;;; `(command-button stream 'edit-card card)`: ARGUMENTS are the command's,
 ;;; after the viewer for a command on a viewer, and all of them for one on
 ;;; a presentation type, so the call reads as a call of the command, which
-;;; is what pressing the button is (#303). NAME may be `(name :label
+;;; is what pressing the button is (#303). Given fewer, the button asks
+;;; for the rest on the command line (#327). NAME may be `(name :label
 ;;; "Open")`, as `define-command` names its options.
 (defun command-button (stream name &rest arguments)
   (let* ((label (and (consp name) (getf (cdr name) :label)))
@@ -333,14 +351,17 @@
          (target (stream-record-stream (if (member stream '(t nil)) *standard-output* stream)))
          (on-viewer (or (%viewer-command-p command) (null arguments)))
          (object (if on-viewer %drawing-viewer (car arguments)))
-         (arguments (if on-viewer arguments (cdr arguments))))
+         (arguments (if on-viewer arguments (cdr arguments)))
+         (takes (length (command-arguments command)))
+         (given (+ 1 (length arguments))))
     (unless target (error "~S cannot show a button" stream))
-    (unless (= (length (command-arguments command)) (+ 1 (length arguments)))
+    (when (> given (max 1 takes))
       (error "~A takes ~D argument~:P after what it applies to, not ~D"
-             (%command-title name) (max 0 (- (length (command-arguments command)) 1))
-             (length arguments)))
+             (%command-title name) (max 0 (- takes 1)) (- given 1)))
     (add-record (stream-container target)
-                (%command-button-record command object label :ask nil arguments))
+                (if (< given takes)
+                    (%asking-button-record command object label arguments)
+                    (%command-button-record command object label :ask nil arguments)))
     (setf (%stream-current target) nil)
     name))
 
@@ -1008,6 +1029,7 @@
   nil)
 (defmethod viewer-frame-cache-value ((line command-line)) (list :command-line))
 (defmethod viewer-commands ((line command-line)) nil)
+(defmethod viewer-focus-record ((line command-line)) (%command-line-editor line))
 
 (defun %command-line-say (line text)
   (%replace-text (%command-line-answer line) text))
@@ -1090,40 +1112,185 @@
     t))
 
 (defun %run-typed-command (line text)
-  (setf (%command-line-pending line) nil)
+  (let ((pending (%command-line-pending line)))
+    (setf (%command-line-pending line) nil)
+    ;; While a command waits for an argument that can be typed, the line
+    ;; typed is that argument (#327); Escape forgets the command.
+    (if (and pending
+             (%accepts-typed-p (%next-argument-type pending))
+             (string/= (%single-spaced text) ""))
+        (%supply-typed-argument line pending (string-trim '(#\Space #\Tab) text))
+        (%run-command-text line text))))
+
+(defun %run-command-text (line text)
   (multiple-value-bind (command candidates) (%find-typed-command text)
-    (let ((target (if (member %command-target (%tile-viewers)) %command-target (car (%tile-viewers)))))
-      (cond ((string= (%single-spaced text) "") (%command-line-say line ""))
-            (candidates (%command-line-say line (%could-mean text candidates)))
-            ((null command)
-             (%command-line-say line (format nil "There is no command named ~A." (%single-spaced text))))
-            ((null (command-applies-to command))
-             (%command-line-say line "")
-             (funcall (command-name command)))
-            ((%viewer-command-p command)
-             (cond ((not (typep target (command-applies-to command)))
-                    (%command-line-say line (format nil "~A does not apply to ~A."
-                                                    (%command-title (command-name command))
-                                                    (viewer-title target))))
-                   ((not (%command-enabled-p command target))
-                    (%command-line-say line (%command-why command
-                                                           (nth-value 1 (%command-state command target)))))
-                   ((not (%single-argument-p command))
-                    (%ask-for-argument line (list command target)))
-                   (t (%command-line-say line "")
-                      (%run-command-on command target))))
-            (t (%ask-for-argument line (list command)))))))
+    ;; Nothing is named by the whole line: the start of it may name a
+    ;; command, and the rest be its next argument, *New System shop*.
+    (multiple-value-bind (command typed)
+        (if (or command candidates) (values command nil) (%split-typed-command text))
+      (let ((target (if (member %command-target (%tile-viewers)) %command-target (car (%tile-viewers)))))
+        (cond ((string= (%single-spaced text) "") (%command-line-say line ""))
+              (candidates (%command-line-say line (%could-mean text candidates)))
+              ((null command)
+               (%command-line-say line (format nil "There is no command named ~A." (%single-spaced text))))
+              ((null (command-applies-to command))
+               (%command-line-say line "")
+               (funcall (command-name command)))
+              ((%viewer-command-p command)
+               (cond ((not (typep target (command-applies-to command)))
+                      (%command-line-say line (format nil "~A does not apply to ~A."
+                                                      (%command-title (command-name command))
+                                                      (viewer-title target))))
+                     ((not (%command-enabled-p command target))
+                      (%command-line-say line (%command-why command
+                                                             (nth-value 1 (%command-state command target)))))
+                     (typed (%supply-typed-argument line (list command target) typed))
+                     ((not (%single-argument-p command))
+                      (%ask-for-argument line (list command target)))
+                     (t (%command-line-say line "")
+                        (%run-command-on command target))))
+              (typed (%supply-typed-argument line (list command) typed))
+              (t (%ask-for-argument line (list command))))))))
+
+;;; ------------------------------------------------------------------------
+;;; Typed arguments (#327)
+;;;
+;;; An argument can be given by typing it when the line can turn text into
+;;; one of its type: a string type, whose text is the argument, or a type
+;;; with its own `parse-input`, as the Rolodex's `email-address` and the
+;;; systems' `system` have. This is the other half of CLIM's `accept`,
+;;; which takes an object of a type either way, clicked or typed. Any
+;;; other type is only clicked: reading arbitrary text as a Lisp object
+;;; would make the command line a second listener.
+
+(defun %accepts-typed-p (type)
+  (and type
+       (not (eq type t))
+       (or (presentation-subtypep type 'string)
+           (%find-presentation-method 'parse-input type))
+       t))
+
+;;; COMMAND's argument at INDEX, `(name type)`. The first argument of a
+;;; command on a presentation type is written without one, `(card)`, and
+;;; its type is what the command applies to.
+(defun %command-argument (command index)
+  (let ((argument (nth index (command-arguments command))))
+    (if (and (eql index 0) argument (not (%viewer-command-p command)))
+        (list (first argument) (or (command-applies-to command) t))
+        argument)))
+
+;;; The type of the next argument PENDING's command takes, `(command
+;;; argument...)` holding those given.
+(defun %next-argument-type (pending)
+  (second (%command-argument (car pending) (length (cdr pending)))))
+
+;;; The type of the first argument the command line asks COMMAND for: the
+;;; one after the viewer for a command on a viewer, else its first; nil for
+;;; one that takes none.
+(defun %first-asked-type (command)
+  (cond ((null (command-applies-to command)) nil)
+        ((%viewer-command-p command) (second (%command-argument command 1)))
+        (t (second (%command-argument command 0)))))
+
+;;; A command whose whole title, label or function name begins TEXT, and
+;;; is followed by more, as two values: the command, and the rest of TEXT,
+;;; as typed but for the spaces around it. Only a command whose first
+;;; argument asked can be typed; the longest name wins, so that *New
+;;; System Draft* would be the command *New System Draft* if there were
+;;; one, with nothing typed after it. Nil if none.
+(defun %split-typed-command (text)
+  (let ((wanted (%single-spaced text))
+        (best nil)
+        (words 0))
+    (dolist (command %commands)
+      (when (%accepts-typed-p (%first-asked-type command))
+        (dolist (name (list (%command-title (command-name command))
+                            (command-label command)
+                            (symbol-name (command-name command))))
+          (let ((length (length name)))
+            (when (and (stringp name)
+                       (> (length wanted) (+ length 1))
+                       (char= (char wanted length) #\Space)
+                       (string-equal wanted name :end1 length)
+                       (> (%word-count name) words))
+              (setq best command
+                    words (%word-count name)))))))
+    (if best
+        (values best (%after-words text words))
+        nil)))
+
+(defun %word-count (name)
+  (+ 1 (count #\Space (%single-spaced name))))
+
+;;; TEXT after its first N words, without the spaces around it: the rest
+;;; is kept as it was typed, two spaces inside a name included.
+(defun %after-words (text n)
+  (let ((at 0) (end (length text)))
+    (dotimes (i n)
+      (declare (ignorable i))
+      (do () ((or (>= at end) (not (member (char text at) '(#\Space #\Tab))))) (setq at (+ at 1)))
+      (do () ((or (>= at end) (member (char text at) '(#\Space #\Tab)))) (setq at (+ at 1))))
+    (string-trim '(#\Space #\Tab) (subseq text at))))
+
+;;; TEXT as the next argument PENDING's command takes: parsed by
+;;; `parse-input`, and if it is not one of the argument's type, the line
+;;; says why and keeps waiting for it, typed again or clicked.
+(defun %supply-typed-argument (line pending text)
+  (multiple-value-bind (value complaint)
+      (handler-case (values (parse-input (%next-argument-type pending) text) nil)
+        (parse-error (condition) (values nil (princ-to-string condition))))
+    (if complaint
+        (progn
+          (setf (%command-line-pending line) pending)
+          (%command-line-say line (format nil "~A ~A" complaint (%asking-text pending))))
+        (%given-argument line (car pending) (append (cdr pending) (list value))))))
+
+;;; COMMAND has been given GIVEN, what it applies to first: ask for the
+;;; next argument, or run it, or say why it does not apply.
+(defun %given-argument (line command given)
+  (cond ((< (length given) (length (command-arguments command)))
+         (%ask-for-argument line (cons command given)))
+        (t (setf (%command-line-pending line) nil)
+           (multiple-value-bind (enabled reason)
+               (%command-state command (car given) (cdr given))
+             (if enabled
+                 (progn (%command-line-say line "")
+                        (%run-command-on command (car given) (cdr given)))
+                 (%command-line-say line (%command-why command reason)))))))
 
 ;;; Wait for the next argument PENDING's command takes, `(command argument
 ;;; ...)` holding those given: the next left press on a presentation of
-;;; its type supplies it (#303).
+;;; its type supplies it (#303), or, for a type that can be typed, the next
+;;; line (#327).
 (defun %ask-for-argument (line pending)
-  (let* ((command (car pending))
-         (type (second (nth (length (cdr pending)) (command-arguments command)))))
-    (setf (%command-line-pending line) pending)
-    (%command-line-say line (format nil "~A: click ~A."
-                                    (%command-title (command-name command))
-                                    (%thing-text type)))))
+  (setf (%command-line-pending line) pending)
+  (%command-line-say line (%asking-text pending)))
+
+;;; Ask on the command line for the arguments PENDING's command still
+;;; needs, as a button for it does, and give the line the focus.
+(defun %ask-on-command-line (pending)
+  (let ((line *command-line*))
+    (unless line
+      (error "~A needs the command line, and there is none."
+             (%command-title (command-name (car pending)))))
+    (%given-argument line (car pending) (cdr pending))
+    (when (%command-line-pending line)
+      (%focus-viewer line))))
+
+(defun %asking-text (pending)
+  (format nil "~A: ~A."
+          (%command-title (command-name (car pending)))
+          (%argument-asking-text (%command-argument (car pending) (length (cdr pending))))))
+
+;;; How the line asks for ARGUMENT, `(name type)`: "click a card", "type a
+;;; name", "type or click a system". A plain string is named by its
+;;; parameter, since "type a string" says nothing.
+(defun %argument-asking-text (argument)
+  (let ((type (second argument)))
+    (cond ((not (%accepts-typed-p type)) (format nil "click ~A" (%thing-text type)))
+          ((presentation-subtypep type 'string)
+           (format nil "type ~A" (%thing-text (if (eq type 'string) (first argument) type))))
+          (t (format nil "type or click ~A" (%thing-text type))))))
 
 ;;; What is to be clicked, as the command line and the help name it:
 ;;; "anything shown", "a card", "an image file".
@@ -1143,16 +1310,8 @@
          (presentation (and pending (event-presentation event))))
     (when presentation
       (let* ((command (car pending))
-             (type (second (nth (length (cdr pending)) (command-arguments command)))))
+             (type (%next-argument-type pending)))
         (when (%presentation-matches-p presentation type)
-          (let ((given (append (cdr pending) (list (presentation-object presentation)))))
-            (cond ((< (length given) (length (command-arguments command)))
-                   (%ask-for-argument line (cons command given)))
-                  (t (setf (%command-line-pending line) nil)
-                     (multiple-value-bind (enabled reason)
-                         (%command-state command (car given) (cdr given))
-                       (if enabled
-                           (progn (%command-line-say line "")
-                                  (%run-command-on command (car given) (cdr given)))
-                           (%command-line-say line (%command-why command reason)))))))
+          (%given-argument line command
+                           (append (cdr pending) (list (presentation-object presentation))))
           t)))))

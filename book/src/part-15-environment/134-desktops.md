@@ -7,10 +7,11 @@
 > browser, two editors and an inspector already crowd it. This chapter
 > gives the environment several screens, *desktops*, one per task, and a
 > strip at the top to move between them. It is also where an application
-> will open, on a desktop of its own, in the next step.
+> opens, on a desktop of its own (chapter 136).
 
 *Status: done, step C of phase 7 (#326). Starting an application on a
-desktop of its own, made from its layout, is step D (#327).*
+desktop of its own, made from its layout, came with step D (#327,
+chapter 136).*
 
 ## One screen per task
 
@@ -226,14 +227,13 @@ thing docked.
 ## What is still missing?
 
 Renaming a desktop is `(setf (desktop-name desktop) "Shop")` in the
-listener. A command for it would ask for a name, and the command line can
-ask only for a presentation to be clicked, not for typed text.
+listener. A command for it would ask for a name. When desktops were
+built, the command line could ask only for a presentation to be clicked;
+since chapter 136 it takes typed text too, but there is no *Rename
+Desktop* command yet.
 
 A desktop out of sight does not say that it wants you. A form that fails
 in a listener on another desktop opens its debugger there, and a
 background thread's debugger writes its line in the main listener, which
 may be on a desktop you are not looking at. Rooms marked such a room; the
 strip could mark its button, and does not yet.
-
-Starting an application on a desktop of its own, from its system, is the
-next step (#327).

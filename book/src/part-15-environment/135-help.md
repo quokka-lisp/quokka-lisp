@@ -30,7 +30,7 @@ then those in one kind of viewer (*In a listener*, *In an inspector*), then
 those on something you click (*On a package you click*). Each has its name
 as you type it, its keys under the name, and a sentence saying what it
 does; one that needs more than the tile, such as *Download File*, says what
-it will ask for: *Then click a string.* The keys come next, in three
+it will ask for: *Then type a name.* The keys come next, in three
 tables: the keys of commands, the keys an editor handles while you type,
 and the few the page handles anywhere, such as Cmd-. for Stop.
 
@@ -238,8 +238,7 @@ the table. It cannot be searched either, beyond the
 browser's own Cmd-F.
 
 A command's sentence says what it does, not what each argument is. A
-command that asks for something to be clicked says what, *Then click a
-string*, but not why. And a viewer that takes keys raw, as a game does
+command that asks for more says what, *Then type a name*, but not why. And a viewer that takes keys raw, as a game does
 (chapter 122), handles them in its own `handle-event` method, which no
 table names, so the help cannot list them; a program that wants its keys in
 the help gives them to commands.

@@ -9,8 +9,8 @@
 > program opens viewers into, and shows how little the tree had to change.
 
 *Status: done, step F of phase 6 (#304). Since phase 7 a layout can be a
-desktop of its own (chapter 134); a system that opens its own layout is
-step D of phase 7 (#327).*
+desktop of its own (chapter 134), and a system opens its own layout on
+one (chapter 136).*
 
 ## A layout of named slots
 

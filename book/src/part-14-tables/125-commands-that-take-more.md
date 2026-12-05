@@ -63,6 +63,11 @@ right type supplies it, and the command runs once it has them all. Its
 `:when` is asked only then, since it may name any parameter; before then,
 the parameters not yet known are nil.
 
+When this chapter was written every argument after the first was clicked.
+Chapter 136 let the command line take typed text too: an argument whose
+type is a string, or has a `parse-input` method, is asked for as *type a
+name* and may follow the command's name on the same line.
+
 ## Asking first
 
 *Delete* should ask. In most toolkits a command that asks calls a

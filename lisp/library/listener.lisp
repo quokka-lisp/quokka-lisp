@@ -316,12 +316,14 @@
 
 ;;; Run TEXT as a new entry above the form waiting at the bottom, read in
 ;;; PACKAGE and leaving the listener's package as it is, with NOTE under it
-;;; (#324). THEN runs in the command loop when it is done. The focus stays
+;;; (#324); with PACKAGE nil, read in the listener's package, as if typed. THEN runs in the command loop when it is done. The focus stays
 ;;; where it is: the definition editor that asked keeps it.
 (defun %run-text-in-listener (listener text package note then)
   (let* ((input (%input-entry listener))
          (entry (%new-entry-before listener input text)))
-    (%pin-entry listener entry package)
+    ;; Without a package, the entry is read in the listener's, and an
+    ;; `in-package` in it changes the listener's (*New System*, #327).
+    (when package (%pin-entry listener entry package))
     (when note (%note-entry entry note))
     (%run-entry listener entry then)))
 
@@ -445,7 +447,8 @@
   (let* ((stream (%listener-stream listener))
          (output (listener-entry-output entry))
          (pinned (listener-entry-package entry))
-         (before (or pinned (listener-package listener))))
+         (was (listener-package listener))
+         (before (or pinned was)))
     (if pinned
         ;; An entry read in a package of its own leaves the listener's.
         (setq package (listener-package listener))
@@ -458,7 +461,15 @@
     (setf (listener-package listener) package)
     ;; The form at the bottom is read in the package this one left.
     (let ((input (%input-entry listener)))
-      (when input (setf (editor-package (listener-entry-editor input)) package)))
+      (when input
+        (setf (editor-package (listener-entry-editor input)) package)
+        ;; An entry run above the form at the bottom, as *New System*'s
+        ;; is (#327), may have changed the package its prompt names.
+        (unless (or (eq input entry) (eq package was))
+          (let ((prompt (listener-entry-prompt input)))
+            (clear-records prompt)
+            (let ((failed (%draw-prompt listener prompt package)))
+              (when failed (%note-entry input failed)))))))
     (setf (%listener-busy listener) nil
           (%listener-thread listener) nil
           (%listener-current-output stream) nil)

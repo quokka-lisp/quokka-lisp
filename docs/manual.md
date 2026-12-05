@@ -324,15 +324,26 @@ in the listener. The title says *edited* while the text has changes not
 installed, and *Close* then asks first; *Revert* puts back the installed
 text, a newer one if it was installed from elsewhere meanwhile. A layout
 with a slot named `:editor` gets the editor there. *Browser* in the
-listener's bar, or `(quokka-env:browse)`, opens the **browser**: packages
-in one column, the person's first, and the chosen package's definitions in
-the next, under a heading for each kind. Pressing a definition shows it in
+listener's bar, or `(quokka-env:browse)`, opens the **browser**: your
+systems, *other packages* and *the system* in the first column, the
+chosen one's packages in the second, and the chosen package's definitions
+in the third, under a heading for each kind. Pressing a definition shows it in
 the inspector; the browser's *Edit* opens it in an editor, and *Add
 Definition* opens an empty editor in the chosen package. *Open as Text*, in
 the browser's bar or on a package, opens a person's package as one text,
 with a margin naming each definition and its version; *Install*
 (Cmd-Enter) runs only what changed in it, removes a definition whose
-stretch was taken out (asking first) and keeps the text's order. `(open-viewer 'some-viewer)` at the listener
+stretch was taken out (asking first) and keeps the text's order.
+A **system** (#327) names a program's packages, the viewer it starts with
+and its layout: `(quokka-ui:define-system :shop (:packages :shop)
+(:main-view shop-viewer) (:layout shop-layout))`. *New System shop* on the
+command line, or *New System* under the browser's columns, makes a
+package and a system called `shop` in the listener and opens the package's
+definition in an editor. *Start Application shop*, or the command on a
+system you press on, opens the main view on a desktop named after the
+system, laid out by its layout, and shows that desktop if it is open
+already. `(quokka-ui:find-system :shop)`, `systems` and `package-system`
+find them from a form. `(open-viewer 'some-viewer)` at the listener
 splits the tile with the focus and shows a new viewer in the other half;
 `docs/tutorials/tower-of-hanoi.md` builds one, and its code, as it is typed,
 is `tests/tutorials/tower-of-hanoi.lisp`. A viewer lines up a list with
@@ -344,7 +355,13 @@ with a `parse-input` method, and a command whose `:when` asks
 `viewer-fields-valid-p` says on its button why it does not apply.
 A command may take an object after its viewer, `(v (card 'card))`, which
 a row's `(command-button stream 'edit-card card)`, a right press on a card
-or a click asked for by the command line supplies; `:confirm` asks first,
+or a click asked for by the command line supplies. An argument whose type
+is a string, or has a `parse-input` method, can be typed instead: after
+the command's name (*New System shop*), or on the next line when the
+command line asks for it; text its `parse-input` refuses is told on the
+line, which waits for another. A `command-button` given fewer arguments
+than its command takes makes a button that starts the command on the
+command line, which asks for the rest. `:confirm` asks first,
 in a dialog over the tile (#303). `define-layout` names the places a
 program's viewers go; `(open-layout 'name)` puts one beside the listener,
 `(open-viewer 'class :slot :detail)` opens a viewer into a slot, and
@@ -470,7 +487,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3574 :REPLACED 2523)`, and the numbers
+- Every rebuild reports `(:FORMS 3619 :REPLACED 2558)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its

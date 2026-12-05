@@ -1,16 +1,17 @@
 ;;;; The browser (#325, phase 7 step B; docs/design.md, *The world is a
 ;;;; database of definitions*).
 ;;;;
-;;;; The way to find a definition without knowing its name: the world's
-;;;; packages in one column, and the definitions of the one selected in the
-;;;; next, under a heading for each kind. Selecting a definition shows it in
-;;;; the inspector, where *Edit* opens it in the definition editor
-;;;; (`definition-editor.lisp`); *Add Definition* opens an empty editor in
-;;;; the selected package. It is Smalltalk's system browser, whose columns
-;;;; go from categories to classes to protocols to methods; a Lisp package
-;;;; holds functions, macros, classes and variables side by side, so the
-;;;; kinds are headings in one column, and systems, which step D builds,
-;;;; will be a column in front.
+;;;; The way to find a definition without knowing its name: the person's
+;;;; systems in the first column (`systems.lisp`, #327), with the packages
+;;;; in no system and the system's own as two more entries; the packages of
+;;;; the one chosen in the next; and the definitions of the package chosen
+;;;; in the third, under a heading for each kind. Selecting a definition
+;;;; shows it in the inspector, where *Edit* opens it in the definition
+;;;; editor (`definition-editor.lisp`); *Add Definition* opens an empty
+;;;; editor in the selected package. It is Smalltalk's system browser,
+;;;; whose columns go from categories to classes to protocols to methods; a
+;;;; Lisp package holds functions, macros, classes and variables side by
+;;;; side, so the kinds are headings in one column.
 
 ;;; ------------------------------------------------------------------------
 ;;; Where a definition belongs
@@ -69,13 +70,16 @@
 ;;; system's definitions afresh, under the same count, and puts a fresh
 ;;; cons in `%browser-generation`, compared by `eq`. A counter would differ
 ;;; between two rebuilds, which nothing a rebuild runs may (#258).
+;;; The systems are a fourth: `%systems-epoch` is a fresh cons whenever a
+;;; system is defined, compared by `eq` too.
 (defvar %browser-generation (list :browser))
 
 (defun %browser-world ()
-  (list* %browser-generation %definition-count (mapcar #'package-name (list-all-packages))))
+  (list* %browser-generation %systems-epoch %definition-count
+         (mapcar #'package-name (list-all-packages))))
 
 (defun %same-browser-world-p (a b)
-  (and (eq (car a) (car b)) (equal (cdr a) (cdr b))))
+  (and (eq (car a) (car b)) (eq (cadr a) (cadr b)) (equal (cddr a) (cddr b))))
 
 ;;; What the browser has worked out, kept while the world is the same:
 ;;; `(world . entries)`, each entry `(key . value)`. Choosing `COMMON-LISP`
@@ -126,7 +130,7 @@
 ;;; The order kinds are listed in, and each heading: what a package is
 ;;; made of first, as a file of it would begin.
 (defvar %browser-kinds
-  '((:package . "package") (:constant . "constants") (:variable . "variables")
+  '((:package . "package") (:system . "systems") (:constant . "constants") (:variable . "variables")
     (:type . "types") (:structure . "structures") (:class . "classes")
     (:condition . "conditions") (:macro . "macros") (:symbol-macro . "symbol macros")
     (:compiler-macro . "compiler macros") (:setf-expander . "setf expanders")
@@ -193,17 +197,20 @@
 ;;; The viewer
 
 (defclass system-browser (viewer)
-  ((package :initform nil :accessor %browser-package)
+  ;; What the first column has chosen: a system, `:other` for the packages
+  ;; in no system, `:system` for the system's own, or nil.
+  ((group :initform nil :accessor %browser-group)
+   (package :initform nil :accessor %browser-package)
    (definition :initform nil :accessor %browser-definition))
   (:default-initargs :title "Browser"))
 
 (defmethod viewer-package ((viewer system-browser)) *package*)
 
-(defmethod viewer-minimum-size ((viewer system-browser)) (values 360 0))
+(defmethod viewer-minimum-size ((viewer system-browser)) (values 480 0))
 
-;;; Both columns, drawn again only when what they show may have changed:
-;;; the world (`%browser-world`), or another package chosen. Choosing a
-;;; definition does not draw them again: it changes the ink of two rows
+;;; The columns, drawn again only when what they show may have changed:
+;;; the world (`%browser-world`), or another system or package chosen.
+;;; Choosing a definition does not draw them again: it changes the ink of two rows
 ;;; (`%mark-browser-row`). The system's packages hold thousands of
 ;;; definitions, and every visible viewer is drawn again after every command, so drawing
 ;;; them each time would slow every key in the listener; a piece put back
@@ -213,9 +220,10 @@
     (when (and package (null (package-name package)))
       (setf package nil (%browser-package viewer) nil (%browser-definition viewer) nil))
     (updating-output (stream :unique-id :columns
-                             :cache-value (cons package (%browser-world))
+                             :cache-value (cons (cons (%browser-group viewer) package) (%browser-world))
                              :cache-test #'%same-browser-columns-p)
       (let ((row (make-block-record :layout :row))
+            (groups (make-block-record :style (make-text-style :fixed nil nil)))
             (packages (make-block-record :style (make-text-style :fixed nil nil)))
             ;; Keyed by its package: a column for another package is then
             ;; not matched row by row with this one, which found no match
@@ -224,28 +232,87 @@
             (definitions (make-instance 'block-record
                                         :key (list :definitions package)
                                         :properties (list :style (make-text-style :fixed nil nil)))))
+        (add-record row groups)
+        (%add-browser-gap row)
         (add-record row packages)
-        ;; Three spaces between the columns: a long package name ran into
-        ;; the definitions' headings.
-        (let ((gap (make-block-record :style (make-text-style :fixed nil nil))))
-          (add-record gap (%text-record "   "))
-          (add-record row gap))
+        (%add-browser-gap row)
         (add-record row definitions)
         (add-record (stream-container stream) row)
         (setf (%stream-current stream) nil)
+        (%draw-browser-groups viewer (make-record-stream groups))
         (%draw-browser-packages viewer (make-record-stream packages))
-        (%draw-browser-definitions viewer (make-record-stream definitions))))))
+        (%draw-browser-definitions viewer (make-record-stream definitions))))
+    ;; *New System* under the columns, cached apart from them, since
+    ;; whether it applies turns on the listener being free, which no world
+    ;; counts, and on the commands. Drawn afresh after every event, a
+    ;; record matched with the one before cost three times what putting
+    ;; the columns back does (#327).
+    (updating-output (stream :unique-id :new-system
+                             :cache-value (cons (and *listener* (not (%listener-busy *listener*)))
+                                               %commands-epoch)
+                             :cache-test #'%same-pair-p)
+      (let ((below (make-block-record)))
+        (add-record (stream-container stream) below)
+        (setf (%stream-current stream) nil)
+        (add-record below (%text-record (string #\Newline)))
+        (command-button (make-record-stream below) 'new-system)))))
+
+;;; Two conses whose cars and cdrs are each the same object.
+(defun %same-pair-p (a b)
+  (and (eq (car a) (car b)) (eq (cdr a) (cdr b))))
+
+;;; Three spaces between two columns: a long package name ran into the
+;;; definitions' headings.
+(defun %add-browser-gap (row)
+  (let ((gap (make-block-record :style (make-text-style :fixed nil nil))))
+    (add-record gap (%text-record "   "))
+    (add-record row gap)))
 
 (defun %same-browser-columns-p (a b)
-  (and (eq (car a) (car b)) (%same-browser-world-p (cdr a) (cdr b))))
+  (and (eq (car (car a)) (car (car b)))
+       (eq (cdr (car a)) (cdr (car b)))
+       (%same-browser-world-p (cdr a) (cdr b))))
 
-(defun %draw-browser-packages (viewer out)
+;;; The first column: the person's systems, then the packages in none,
+;;; then the system's own (decision 8 of #327).
+(defun %draw-browser-groups (viewer out)
+  (with-ink (out +dim+) (write-line "systems" out))
+  (if %systems
+      (dolist (system %systems)
+        (%draw-browser-choice viewer out system 'system (system-name system)))
+      (with-ink (out +dim+) (write-line "none yet" out)))
+  (%draw-browser-choice viewer out :other 'browser-group "other packages")
+  (%draw-browser-choice viewer out :system 'browser-group "the system"))
+
+(defun %draw-browser-choice (viewer out object type text)
+  (flet ((draw ()
+           (with-output-as-presentation (out object type)
+             (write-string text out))))
+    (if (eq object (%browser-group viewer))
+        (with-ink (out +accent+) (draw))
+        (draw)))
+  (terpri out))
+
+;;; The packages of GROUP: a system's that exist, in its order; the
+;;; person's packages in no system, by name, empty ones too, since a new
+;;; package starts empty; or the system's own that have definitions.
+(defun %browser-group-packages (group)
   (multiple-value-bind (own system) (%browser-packages)
+    (cond ((typep group 'system) (system-packages group))
+          ((eq group :other) (remove-if #'package-system own))
+          ((eq group :system) system)
+          (t nil))))
+
+;;; The second column: the packages of the system chosen.
+(defun %draw-browser-packages (viewer out)
+  (let ((group (%browser-group viewer)))
     (with-ink (out +dim+) (write-line "packages" out))
-    (dolist (package own) (%draw-browser-package viewer package out))
-    (when system
-      (with-ink (out +dim+) (write-line "the system" out))
-      (dolist (package system) (%draw-browser-package viewer package out)))))
+    (if (null group)
+        (with-ink (out +dim+) (write-line "Choose a system." out))
+        (let ((packages (%browser-group-packages group)))
+          (if packages
+              (dolist (package packages) (%draw-browser-package viewer package out))
+              (with-ink (out +dim+) (write-line "none yet" out)))))))
 
 (defun %draw-browser-package (viewer package out)
   (flet ((draw ()
@@ -280,7 +347,7 @@
 (defun %browser-label (definition)
   (let ((name (definition-name definition)))
     (case (definition-kind definition)
-      (:package (format nil "~A" name))
+      ((:package :system) (format nil "~A" name))
       (:method (format nil "~S~{ ~S~} ~S" (first name) (second name) (third name)))
       ;; A symbol is listed in its home package, where it prints without
       ;; a prefix; its name alone is a tenth of the cost of printing it.
@@ -291,7 +358,12 @@
 (defmethod viewer-input ((viewer system-browser) (event pointer-press))
   (let* ((presentation (and (eql (event-button event) 0) (event-presentation event)))
          (object (and presentation (presentation-object presentation))))
-    (cond ((packagep object)
+    (cond ((or (typep object 'system)
+               (and (member object '(:other :system))
+                    (eq (presentation-type presentation) 'browser-group)))
+           (%choose-browser-group viewer object)
+           t)
+          ((packagep object)
            (%choose-browser-package viewer object)
            t)
           ((typep object 'definition)
@@ -302,13 +374,29 @@
            t)
           (t nil))))
 
-;;; Choose PACKAGE. Choosing another forgets the chosen definition, whose
-;;; column goes; choosing the one already chosen keeps it, since the
-;;; columns are then put back as they are, its row marked.
+;;; Choose GROUP in the first column. Choosing another forgets the package
+;;; and the definition chosen.
+(defun %choose-browser-group (viewer group)
+  (unless (eq group (%browser-group viewer))
+    (setf (%browser-group viewer) group
+          (%browser-package viewer) nil
+          (%browser-definition viewer) nil)))
+
+;;; Choose PACKAGE, and in the first column what it is in. Choosing another
+;;; forgets the chosen definition, whose column goes; choosing the one
+;;; already chosen keeps it, since the columns are then put back as they
+;;; are, its row marked.
 (defun %choose-browser-package (viewer package)
+  (setf (%browser-group viewer) (%package-browser-group package))
   (unless (eq package (%browser-package viewer))
     (setf (%browser-package viewer) package
           (%browser-definition viewer) nil)))
+
+;;; Where the first column lists PACKAGE: its system, else `:system` for
+;;; one of the system's own, else `:other`.
+(defun %package-browser-group (package)
+  (or (package-system package)
+      (if (%system-package-p package) :system :other)))
 
 ;;; Give the row of OBJECT in VIEWER the ink INK, nil for the plain one.
 ;;; Drawing the column again for a new selection drew every row of a
@@ -382,7 +470,7 @@
   (%show-browser (listener-package v)))
 
 ;;; `(browse)` at the listener, or `(browse :shop)`: the browser, with the
-;;; package named, or the current one, selected.
+;;; package named, or the current one, selected, and its system.
 (defun browse (&optional (package *package*))
   (unless *surface*
     (error "There is no browser here: BROWSE needs the environment."))

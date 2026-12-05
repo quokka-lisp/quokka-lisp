@@ -4,10 +4,12 @@
 > environment existed, to find out what writing a small graphical program
 > should feel like, and it is now a test: `scripts/smoke-wasm.mjs` types its
 > code into the listener form by form and checks each screen it describes.
-> Three things in it belong to phase 7, the environment proper: systems (*New
-> System*, and *Add a definition* in the browser), the history viewer, and
-> export. Until then, type the program into the listener, starting with the
-> `defpackage` and then `(in-package :hanoi)`.
+> Systems are built (#327): *New System*, *Start Application* and the
+> browser's *Add Definition* work as the tutorial says. Two things in it
+> belong to later steps of phase 7, the history viewer and export. The test
+> types the program into the listener, starting with the `defpackage` and
+> then `(in-package :hanoi)`, which does what *New System* and the edit in
+> section 1 do.
 
 In this tutorial you will write a program that solves the Tower of Hanoi and
 shows the solution in a tile of its own, one move at a time, with a *Back*
@@ -24,7 +26,7 @@ peg, one disk at a time, never putting a disk on a smaller one.
 
 Everything you write in Quokka lives in a package, and a program of more
 than a few lines gets a system of its own to hold its packages. In the
-browser, choose *New system* at the bottom of the systems column, or type
+browser, press *New System* under the columns, or type
 the command in the command line at the bottom of the screen:
 
 ```
@@ -32,8 +34,11 @@ New System hanoi
 ```
 
 Quokka makes a system called `hanoi` with one empty package, also called
-`hanoi`, and opens the package's own definition in an editor. Change it to
-say what the package uses and what it offers to others:
+`hanoi`. It does so in the listener, as three forms you could have typed, a
+`defpackage`, an `in-package` and a `define-system`, so the listener's
+prompt changes to `HANOI> `; then it opens the package's own definition in
+an editor. Change it to say what the package uses and what it offers to
+others:
 
 ```lisp
 (defpackage :hanoi
@@ -41,10 +46,8 @@ say what the package uses and what it offers to others:
   (:export #:hanoi-viewer #:solve))
 ```
 
-Press Cmd-Enter. The definition is installed, the listener's prompt changes
-to `HANOI> `, and you are ready to write the first function. (Until systems
-arrive, type the `defpackage` into the listener and then `(in-package
-:hanoi)`; the prompt changes after the second.)
+Press Cmd-Enter. The definition is installed, and you are ready to write
+the first function.
 
 ## 2. Solving it in the listener
 
@@ -309,11 +312,21 @@ the one you had.
 
 The browser marks `draw-disk` as changed since your last commit. When you
 like the program, commit it from the history viewer with a message such as
-*Tower of Hanoi, first version*. To give the program to someone who does not
-use Quokka, name its main view in the system and export it as a web page:
+*Tower of Hanoi, first version*. To give the program a desktop of its own,
+name its main view in the system's definition, which the browser lists
+under the package's *systems*:
+
+```lisp
+(define-system :hanoi
+  (:packages :hanoi)
+  (:main-view hanoi-viewer))
+```
+
+*Start Application hanoi* then opens the puzzle on a desktop named
+`hanoi`. To give the program to someone who does not use Quokka, export it
+as a web page:
 
 ```
-Set System Main View hanoi hanoi-viewer
 Export System hanoi As Web Page :locked
 ```
 

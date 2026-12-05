@@ -78,12 +78,12 @@
     (if text (%single-spaced (substitute #\Space #\Newline text)) "")))
 
 ;;; What a command that takes more than its first argument asks for on the
-;;; command line, as "then click a card", or nil.
+;;; command line, as "Then click a card." or "Then type a name.", or nil.
 (defun %command-asks-text (command)
   (let ((more (cdr (command-arguments command))))
     (and more
-         (format nil "Then click ~{~A~^, then ~}."
-                 (mapcar (lambda (argument) (%thing-text (cadr argument))) more)))))
+         (format nil "Then ~{~A~^, then ~}."
+                 (mapcar #'%argument-asking-text more)))))
 
 ;;; ------------------------------------------------------------------------
 ;;; The commands, grouped by what they apply to

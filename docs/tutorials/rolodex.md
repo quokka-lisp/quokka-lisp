@@ -5,11 +5,11 @@
 > lists and forms should feel like, and it is now a test:
 > `scripts/smoke-wasm.mjs` types its code into the listener form by form
 > and checks each screen it describes, and a test of the browser's world
-> reloads it and finds the cards and the layout again. Three things in it
-> belong to phase 7, the environment proper: systems (*New System*,
-> `define-system`, *Start Application*), commits, and export. Until then,
-> type the program into the listener, and open the Rolodex with the two
-> forms at the end of section 8. The decisions the tutorial led to are in
+> reloads it and finds the cards and the layout again. Systems are built
+> (#327): *New System*, `define-system` and *Start Application* work as the
+> tutorial says. Two things in it belong to later steps of phase 7, commits
+> and export. The test types the program into the listener and opens the
+> Rolodex with the two forms at the end of section 8. The decisions the tutorial led to are in
 > `docs/design.md`, *Platform, libraries and applications*, and the Tower of
 > Hanoi tutorial (`docs/tutorials/tower-of-hanoi.md`) introduces viewers,
 > drawing and commands more gently.
@@ -25,9 +25,11 @@ gives an application a place of its own on the screen.
 ## 1. A package
 
 A program of more than a few lines gets a system of its own to hold its
-packages, which you will be able to make with *New System rolodex* once
-systems arrive in phase 7. For now, type the package's definition into the
-listener, and then go into it:
+packages. Type *New System rolodex* on the command line at the bottom of
+the screen: Quokka makes a package and a system, both called `rolodex`, by
+running three forms in the listener, and opens the package's definition in
+an editor. Change the definition to the `defpackage` below and press
+Cmd-Enter:
 
 ```lisp
 (defpackage :rolodex
@@ -37,7 +39,9 @@ listener, and then go into it:
 (in-package :rolodex)
 ```
 
-The listener's prompt changes to `ROLODEX>`, and every name you type from
+Or type both forms into the listener, which is what the test does; the
+`in-package` is what *New System* ran for you. Either
+way the listener's prompt is now `ROLODEX>`, and every name you type from
 now on is read in the new package.
 
 `quokka-ui` is the platform: viewers, drawing, commands. `quokka-stores` is
@@ -421,8 +425,10 @@ ROLODEX> (open-viewer 'card-list :slot :main)
 #<CARD-LIST Rolodex>
 ```
 
-In phase 7 a system will say which viewer it starts with and which layout
-it uses, in two lines of its definition,
+The layout opens beside the tile that has the focus, the listener's. An
+application usually wants a desktop of its own instead, and a system says
+which viewer it starts with and which layout it uses in two lines of its
+definition, which the browser lists under the package's *systems*:
 
 ```lisp
 (define-system :rolodex
@@ -431,9 +437,9 @@ it uses, in two lines of its definition,
   (:layout rolodex:rolodex-layout))
 ```
 
-and *Start Application rolodex* will give it a desktop of its own and do
-what the two forms do. Until there are desktops, the layout opens beside
-the tile that has the focus, the listener's.
+*Start Application rolodex* then does what the two forms do, on a desktop
+named `rolodex`, and asked again shows that desktop. The rest of the
+tutorial keeps the Rolodex beside the listener, where you can watch both.
 
 ## 9. Using it
 

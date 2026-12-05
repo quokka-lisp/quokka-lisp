@@ -31,7 +31,10 @@
    (zoomed :initform nil :accessor %desktop-zoomed)
    (focused :initform nil :accessor %desktop-focused)
    (target :initform nil :accessor %desktop-target)
-   (slots :initform nil :accessor %desktop-slots)))
+   (slots :initform nil :accessor %desktop-slots)
+   ;; The system whose application the desktop was opened for, or nil
+   ;; (*Start Application*, #327).
+   (system :initform nil :accessor %desktop-system)))
 
 (defmethod print-object ((desktop desktop) stream)
   (print-unreadable-object (desktop stream :type t)
@@ -59,8 +62,8 @@
 
 (defun desktop-name (desktop) (%desktop-name desktop))
 
-;;; Renaming a desktop shows on the strip. A command for it would take
-;;; typed text as an argument, which the command line cannot ask for yet.
+;;; Renaming a desktop shows on the strip. There is no command for it
+;;; yet, though the command line takes typed text as an argument (#327).
 (defun (setf desktop-name) (name desktop)
   (unless (stringp name)
     (error "A desktop's name is a string, not ~S." name))
@@ -204,7 +207,8 @@
             (%desktop-slots desktop) nil
             (%desktop-focused desktop) nil
             (%desktop-target desktop) nil
-            (%desktop-zoomed desktop) nil)
+            (%desktop-zoomed desktop) nil
+            (%desktop-system desktop) nil)
       (%redraw-desktop-strip)
       t)))
 
