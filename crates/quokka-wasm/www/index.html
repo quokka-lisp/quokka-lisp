@@ -46,6 +46,12 @@
       /* Layout (decision 8): splits are flexible boxes, weights their flex. */
       .q-split { display: flex; gap: 8px; min-width: 0; min-height: 0; }
       .q-split.q-vertical { flex-direction: column; }
+      /* The handle between two tiles (#337) lies in the gap between them:
+         its negative margins take back the gap it would add. */
+      .q-splitter { flex: none; touch-action: none; border-radius: 4px; }
+      .q-split:not(.q-vertical) > .q-splitter { width: 8px; margin: 0 -8px; cursor: col-resize; }
+      .q-split.q-vertical > .q-splitter { height: 8px; margin: -8px 0; cursor: row-resize; }
+      .q-splitter:hover, .q-splitter.q-dragging { background: var(--q-structure); }
       /* The start page (#209): the worlds kept in this browser. */
       .start { max-width: 720px; margin: 24px auto; padding: 0 16px; }
       .start h1 { font-size: 20px; font-weight: 600; }

@@ -347,6 +347,14 @@
 ;;; again (#240). It goes to no viewer: the command loop sends the surface.
 (defclass %resend-event (event) ())
 
+;;; The person dragged the gap between two tiles of a split and let go
+;;; (#337): the first tile of each part of the split, by its number, and
+;;; each part's size along the split in logical pixels. It goes to no
+;;; viewer: the command loop makes the sizes the split's weights.
+(defclass %split-event (event)
+  ((tiles :initarg :tiles :initform nil :reader %event-split-tiles)
+   (sizes :initarg :sizes :initform nil :reader %event-split-sizes)))
+
 (defun event-position (event)
   (let ((code (event-code event)))
     (if (stringp code) (%code-keyword code) nil)))
@@ -370,7 +378,7 @@
   '((:key . key-press) (:key-down . key-down) (:key-up . key-up)
     (:pointer-move . pointer-move) (:click . click) (:edit . edit) (:point . editor-point)
     (:drop . drop) (:resize . resize) (:frame . %frame-event) (:upload . upload)
-    (:resend . %resend-event)))
+    (:resend . %resend-event) (:split-sizes . %split-event)))
 
 ;;; The text of an event as an event. Read with the standard syntax and no
 ;;; `#.`, since the text comes from outside; anything malformed, or of a
@@ -425,6 +433,13 @@
         (%frame-event (make-instance '%frame-event :seconds (or (of-type :seconds size) 0)))
         (upload (make-instance 'upload :name (of-type :name #'stringp)
                                        :text (of-type :text #'stringp)))
+        (%split-event
+         (let ((tiles (of-type :tiles #'%short-proper-list-p))
+               (sizes (of-type :sizes #'%short-proper-list-p)))
+           (make-instance '%split-event
+                          :tiles (and (every #'integerp tiles) tiles)
+                          :sizes (and (every (lambda (n) (and (integerp n) (plusp n))) sizes)
+                                      sizes))))
         (t (make-instance class :target target :modifiers modifiers))))))
 
 ;;; ------------------------------------------------------------------------
@@ -832,6 +847,46 @@
     (unless (member %focused-viewer after)
       (setq %focused-viewer (car (%tile-viewers))))
     (%queue-message (lambda () (list :layout (%layout-node (%shown-layout) nil))))))
+
+;;; Make SIZES the weights of the split whose parts begin with the tiles
+;;; numbered TILES, as the page reports when a drag of the gap between two
+;;; of them ends (#337). The page has moved the tiles already; the world
+;;; keeps the sizes, so that the next layout it sends, a desktop switched
+;;; back to, and a reload have them. A split is a list with no identity of
+;;; its own, and a tile is in one part only, so the first tiles of its
+;;; parts name it. If the layout changed since the drag began and no split
+;;; matches, the page is sent the layout as the world has it.
+(defun %resize-split (tiles sizes)
+  (let ((layout (and (cdr tiles) (eql (length tiles) (length sizes))
+                     (%split-with-sizes *surface* tiles sizes))))
+    (if layout
+        (setq *surface* layout)
+        (%relayout (visible-viewers)))))
+
+;;; LAYOUT with the split whose parts begin with TILES weighted by SIZES, or
+;;; nil if it has no such split.
+(defun %split-with-sizes (layout tiles sizes)
+  (if (or (null layout) (typep layout 'viewer))
+      nil
+      (let ((parts (cddr layout)))
+        (if (equal (mapcar #'%layout-first-tile parts) tiles)
+            (list* :split (cadr layout)
+                   (mapcar (lambda (part size) (list size (cadr part))) parts sizes))
+            (let* ((found nil)
+                   (changed (mapcar (lambda (part)
+                                      (let ((inner (and (not found)
+                                                        (%split-with-sizes (cadr part) tiles sizes))))
+                                        (if inner
+                                            (progn (setq found t) (list (car part) inner))
+                                            part)))
+                                    parts)))
+              (and found (list* :split (cadr layout) changed)))))))
+
+;;; The number of the first tile in a part of a split.
+(defun %layout-first-tile (part)
+  (let* ((viewer (car (%layout-viewers (cadr part))))
+         (tile (and viewer (viewer-tile viewer))))
+    (and tile (record-id tile))))
 
 ;;; Zoom VIEWER, or with nil, put the zoomed one back.
 (defun %set-zoom (viewer)
@@ -1508,6 +1563,9 @@
   (cond
     ((typep event '%frame-event) (%tick-viewers (event-seconds event)))
     ((typep event '%resend-event) (%send-surface nil) (flush-display))
+    ((typep event '%split-event)
+     (%resize-split (%event-split-tiles event) (%event-split-sizes event))
+     (flush-display))
     (t (multiple-value-bind (used failed) (%run-command (lambda () (%dispatch-event event)))
          (if (or used failed (not (typep event '(or edit resize pointer-move key-up))))
              (%after-event)

@@ -1378,7 +1378,7 @@ uses the low three bits, which are free because heap objects are aligned to
 **Tier.** One of the three stages in which Quokka's Common Lisp subset grows, each the minimum needed to unlock a phase. Tier 0 is enough to run the compiler; tier 1 is the self-hosting core, with packages, the reader and printer in Lisp, bignums, floats and arrays; tier 2 is what the environment needs. Most of tier 2 is built: CLOS, conditions and restarts, the debugger, streams a program defines and `loop`. The rest of `format`, the pretty printer and pathnames are still to come. ([34](part-6-self-hosting/34-standing-on-its-own.md), [73](part-7-objects/73-classes.md), [107](part-13-presentations/107-loop.md))
 
 <a id="tile"></a>
-**Tile.** A viewer's place on the screen: its frame, with the title and the command bar, and the viewer itself. The tiles fill the surface as a tree of splits, which `open-viewer` divides further. ([112](part-13-presentations/112-objects-on-the-screen.md))
+**Tile.** A viewer's place on the screen: its frame, with the title and the command bar, and the viewer itself. The tiles fill the surface as a tree of splits, which `open-viewer` divides further; each part of a split has a weight, its share of the room, and dragging the gap between two tiles changes the weights. ([112](part-13-presentations/112-objects-on-the-screen.md), [137](part-15-environment/137-moving-the-gap-between-tiles.md))
 
 <a id="token"></a>
 **Token.** A run of characters the reader collects up to whitespace or a terminating [reader macro](#reader-macro) character, then turns into a number or a symbol. `\` and `|...|` escape characters inside one. ([38](part-6-self-hosting/38-reading-in-lisp.md))

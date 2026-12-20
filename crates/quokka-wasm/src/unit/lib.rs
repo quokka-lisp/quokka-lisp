@@ -3559,6 +3559,109 @@ fn start_application_opens_the_systems_desktop() {
     );
 }
 
+// ---- tiles resized by dragging (#337) ----------------------------------------
+
+/// What the listener prints for FORM, a string written `"<label> ... end"`:
+/// the words between.
+fn words_between(printed: &str, label: &str) -> Vec<String> {
+    let start = printed.rfind(label).expect(label) + label.len();
+    let end = start + printed[start..].find(" end").expect("end");
+    printed[start..end]
+        .split_whitespace()
+        .map(String::from)
+        .collect()
+}
+
+/// When a drag of the gap between two tiles ends, the page sends every
+/// part's size and the first tile of each part; the world makes the sizes
+/// the split's weights, so that the next layout it sends has them. An
+/// event naming a split the layout no longer has changes nothing, and the
+/// page is sent the layout as it is, so that it shows what the world has.
+#[test]
+fn a_dragged_split_keeps_its_sizes() {
+    let (mut q, first) = listener();
+    let opened = at_listener(&mut q, &first, "(quokka-env:browse)");
+    let printed = at_listener(
+        &mut q,
+        &opened,
+        "(format nil \"tiles ~{~A~^ ~} end\" (mapcar #'quokka::%layout-first-tile (cddr quokka::*surface*)))",
+    );
+    let tiles = words_between(&printed, "tiles ");
+    assert_eq!(tiles.len(), 2, "{printed}");
+    let weights = "(format nil \"weights ~{~A~^ ~} end\" (mapcar #'car (cddr quokka::*surface*)))";
+
+    q.post_event(&format!(
+        "(:split-sizes :tiles ({} {}) :sizes (300 700))",
+        tiles[0], tiles[1]
+    ));
+    let kept = settle(&mut q);
+    assert!(
+        !kept.contains("(:LAYOUT"),
+        "the page has the sizes already: {kept}"
+    );
+    let printed = at_listener(&mut q, &printed, weights);
+    assert_eq!(
+        words_between(&printed, "weights "),
+        ["300", "700"],
+        "{printed}"
+    );
+
+    q.post_event(&format!(
+        "(:split-sizes :tiles ({} 999999) :sizes (100 900))",
+        tiles[0]
+    ));
+    let refused = settle(&mut q);
+    assert!(
+        refused.contains("(:LAYOUT (:SPLIT :VERTICAL"),
+        "the world's layout again: {refused}"
+    );
+    assert!(refused.contains("(300 (:TILE"), "{refused}");
+    q.post_event(&format!(
+        "(:split-sizes :tiles ({} {}) :sizes (0 -5))",
+        tiles[0], tiles[1]
+    ));
+    settle(&mut q);
+    let printed = at_listener(&mut q, &printed, weights);
+    assert_eq!(
+        words_between(&printed, "weights "),
+        ["300", "700"],
+        "{printed}"
+    );
+
+    // A split inside a part of another: the listener's tile, split again,
+    // is found by its own first tiles, and the outer split keeps its sizes.
+    let split = at_listener(
+        &mut q,
+        &printed,
+        "(progn (quokka-ui:open-viewer 'quokka::help-viewer) (values))",
+    );
+    let inner = "(cddr (cadr (third quokka::*surface*)))";
+    let printed = at_listener(
+        &mut q,
+        &split,
+        &format!(
+            "(format nil \"inner ~{{~A~^ ~}} end\" (mapcar #'quokka::%layout-first-tile {inner}))"
+        ),
+    );
+    let nested = words_between(&printed, "inner ");
+    assert_eq!(nested.len(), 2, "{printed}");
+    q.post_event(&format!(
+        "(:split-sizes :tiles ({} {}) :sizes (120 180))",
+        nested[0], nested[1]
+    ));
+    settle(&mut q);
+    let printed = at_listener(
+        &mut q,
+        &printed,
+        &format!("(format nil \"both ~{{~A~^ ~}} ~{{~A~^ ~}} end\" (mapcar #'car {inner}) (mapcar #'car (cddr quokka::*surface*)))"),
+    );
+    assert_eq!(
+        words_between(&printed, "both "),
+        ["120", "180", "300", "700"],
+        "{printed}"
+    );
+}
+
 // ---- a package as text (#334) -------------------------------------------------
 
 /// The text SHOP opens as, from `shop_browser`'s definitions.

@@ -36,6 +36,8 @@ export const className = (name) => String(name).toLowerCase().replace(/[^a-z0-9_
 // A colour as the world sends one, `#rrggbb` (`%check-colour`). The page
 // takes nothing else, since it puts colours into CSS (#237).
 const COLOUR = /^#[0-9a-fA-F]{6}$/;
+// The least a part of a split is dragged down to, in CSS pixels (#337).
+const LEAST_PART = 80;
 
 export class Model {
   constructor(observer = null) {
@@ -867,17 +869,92 @@ export class View {
     return false;
   }
 
+  // The handle in the gap between parts I-1 and I of SPLIT, whose elements
+  // are CHILDREN (#337). The page moves the boundary as the pointer moves,
+  // with no round trip to the world: a drag is dozens of moves a second,
+  // and each event the world takes is followed by redisplay. When the
+  // pointer is let go the world is told every part's size, which it keeps
+  // as the split's weights, naming the split by the first tile of each of
+  // its parts, since a split has no number of its own.
+  splitter(split, children, i) {
+    const handle = document.createElement("div");
+    const vertical = split.direction === "vertical";
+    handle.className = "q-splitter";
+    handle.setAttribute("role", "separator");
+    handle.setAttribute("aria-orientation", vertical ? "horizontal" : "vertical");
+    handle.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const along = (element) => {
+        const box = element.getBoundingClientRect();
+        return vertical ? box.height : box.width;
+      };
+      // For the drag every part's weight is its size in pixels, so that
+      // only the two beside the handle move.
+      const sizes = children.map(along);
+      children.forEach((child, k) => { child.style.flex = `${sizes[k]} 1 0`; });
+      const start = vertical ? event.clientY : event.clientX;
+      const pair = sizes[i - 1] + sizes[i];
+      const least = Math.min(LEAST_PART, pair / 2);
+      let before = sizes[i - 1];
+      let dragged = false;
+      const move = (moved) => {
+        dragged = true;
+        const shift = (vertical ? moved.clientY : moved.clientX) - start;
+        before = Math.min(pair - least, Math.max(least, sizes[i - 1] + shift));
+        children[i - 1].style.flex = `${before} 1 0`;
+        children[i].style.flex = `${pair - before} 1 0`;
+      };
+      const end = () => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", end);
+        handle.removeEventListener("pointercancel", end);
+        handle.classList.remove("q-dragging");
+        // A press let go where it was moves nothing, and the world is not
+        // told: the parts go back to the weights they had.
+        if (!dragged) {
+          children.forEach((child, k) => { child.style.flex = `${split.parts[k].weight} 1 0`; });
+          return;
+        }
+        sizes[i - 1] = before;
+        sizes[i] = pair - before;
+        const weights = sizes.map((size) => Math.max(1, Math.round(size)));
+        split.parts.forEach((part, k) => { part.weight = weights[k]; });
+        children.forEach((child, k) => { child.style.flex = `${weights[k]} 1 0`; });
+        const tiles = split.parts.map((part) => {
+          const first = this.model.viewers(part.node)[0];
+          return first ? first.id : null;
+        });
+        if (tiles.every((id) => typeof id === "number")) {
+          this.post(print([kw("split-sizes"), kw("tiles"), tiles, kw("sizes"), weights]));
+        }
+      };
+      handle.setPointerCapture(event.pointerId);
+      handle.classList.add("q-dragging");
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", end);
+      handle.addEventListener("pointercancel", end);
+    });
+    return handle;
+  }
+
   element(node) {
     if (!node) return document.createElement("div");
     if (node.kind === "split") {
       const div = document.createElement("div");
       div.className = `q-split q-${className(node.direction)}`;
-      for (const part of node.parts) {
+      const children = [];
+      node.parts.forEach((part, i) => {
         const child = this.element(part.node);
         // A weight of 0 is as high as the contents, as the command line is.
         child.style.flex = part.weight === 0 ? "none" : `${part.weight} 1 0`;
+        // Between two parts that share the space, a handle to drag (#337).
+        if (i > 0 && part.weight !== 0 && node.parts[i - 1].weight !== 0) {
+          div.append(this.splitter(node, children, i));
+        }
+        children.push(child);
         div.append(child);
-      }
+      });
       return div;
     }
     if (node.dom && node.kind === "tile" && node.dom.isConnected === false && node.children.length) {

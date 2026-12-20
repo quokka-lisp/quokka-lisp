@@ -184,6 +184,7 @@
 - [Desktops](part-15-environment/134-desktops.md)
 - [Help](part-15-environment/135-help.md)
 - [Systems](part-15-environment/136-systems.md)
+- [Moving the gap between tiles](part-15-environment/137-moving-the-gap-between-tiles.md)
 
 # Looking ahead
 

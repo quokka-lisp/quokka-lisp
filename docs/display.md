@@ -527,7 +527,15 @@ as it was. A tile the page already has is sent as its number alone, `(:tile
 id nil)`, so its contents stay; one it does not have is sent whole. Since
 phase 7 step C (#326) the tree is the shown desktop's, with a strip of the
 desktops docked above it as the command line is docked under it: both are
-ordinary viewers at weight 0, so the protocol did not change.
+ordinary viewers at weight 0, so the protocol did not change. Since #337 the
+page draws a handle in the gap between two parts of a split that share its
+space (neither of weight 0). Dragging it moves the boundary in the page
+alone; letting go sends `(:split-sizes :tiles (id...) :sizes (n...))`, the
+first tile of each part and each part's size in pixels, and the world makes
+the sizes the split's weights, so that the next `:layout` carries them. A
+split has no number of its own, and its parts' first tiles name it; an event
+naming a split the layout no longer has is answered with the `:layout` the
+world has.
 
 ### 9. Streams are Gray streams
 
@@ -650,6 +658,7 @@ Events go from the page to the world, one per `%await-event`.
 | `(:click :target id)` | button ID was pressed |
 | `(:point :target id :start n :end n)` | a Cmd-click (Ctrl-click off a Mac) in Lisp editor ID, which put the caret at N: open the name there |
 | `(:resize :target id :width w :height h)` | tile ID is now this big |
+| `(:split-sizes :tiles (id...) :sizes (n...))` | the gap between two tiles of the split whose parts begin with tiles ID was dragged, and its parts are now N pixels long: the world keeps the sizes as the split's weights (#337) |
 | `(:frame :seconds s)` | an animation frame, while an `:every-frame` viewer is on the page |
 | `(:upload :name n :text t)` | the file the person chose after an `(:upload)`: its name, without its folder, and its text, which the world puts on the image host (#306) |
 | `(:interrupted)` | the page abandoned a computation and restarted the loop |
