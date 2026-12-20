@@ -120,11 +120,11 @@ everything the columns depend on:
 ```
 
 The first part is the chosen group and package. The rest, the world as
-the browser sees it, has four parts:
+the browser sees it, has five parts:
 
 ```lisp
 (defun %browser-world ()
-  (list* %browser-generation %systems-epoch %definition-count
+  (list* %browser-generation %systems-epoch %commits-epoch %definition-count
          (mapcar #'package-name (list-all-packages))))
 ```
 
@@ -140,7 +140,11 @@ new definitions. A counter would have done the same job, but a rebuild may
 not depend on a number that differs between two rebuilds.
 `%systems-epoch` is a fresh cons in the same way, made whenever a system
 is defined, since a system that names an existing package changes the
-groups without a new definition count or a new package. While none of
+groups without a new definition count or a new package. `%commits-epoch`
+is the third fresh cons, made by every commit and every rollback, since a
+commit changes which definitions the browser marks as changed (chapter
+138) and makes no definition. It came with #328; until then the world had
+four parts. While none of
 these changes, putting the columns back cost about 13,000 steps, under a
 millisecond, after each event. The browser of chapter 136, with a column
 more and a button under the columns, costs about 17,000.
@@ -157,7 +161,7 @@ and sorting the chosen package's was most of the rest of the Lisp work,
 since the sort compared file names at every step and `string<` parses its
 keyword arguments on each call. Each definition's place in the order is now
 worked out once, as an integer, and the sort compares integers; and what
-the browser works out is kept while the world, in the same four parts, is
+the browser works out is kept while the world, in the same parts, is
 the same, since a person goes back and forth between packages.
 
 The largest cost was neither. It was reconciliation, the step after a

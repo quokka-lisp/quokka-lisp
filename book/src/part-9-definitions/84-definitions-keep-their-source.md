@@ -13,8 +13,8 @@
 
 *Status: done, issue #55. Phase 3, step C, sub-step 1. Cross-reference and
 recompilation, the next sub-steps, are chapter 85's; the system's own
-definitions are recorded since chapter 118; commits and the history viewer
-are phase 7's.*
+definitions are recorded since chapter 118; commits, the history viewer and
+rolling back are chapter 138's.*
 
 ## What a world forgot
 
@@ -191,9 +191,11 @@ form says, and what it was is worth keeping. The first version kept a
 version on every evaluation, and the review after phase 4 measured each
 reload of a small `defun` adding 5 KB to the world for good (#185).
 
-#126 gives definitions a history with commits and a way back. The world
-keeps only the list; commits, the history viewer and the way back are
-phase 7's. Versions are kept for ever, as #126 decided: only pruning
+#126 gives definitions a history with commits and a way back. This step
+built only the list. Commits, the history viewer and the way back came in
+phase 7 (chapter 138), and a commit keeps no copies: it keeps the
+definition objects that were current, which this list already keeps alive.
+Versions are kept for ever, as #126 decided: only pruning
 history, which asks first, drops them, and pruning is not built either. A
 program that evaluates changing defining forms in a loop grows the table
 without bound.
@@ -209,9 +211,9 @@ oracle.
 
 ## What is still missing?
 
-The history #126 describes is missing: a commit that names a set of
-versions, a viewer that lists them, a way back to one, and pruning. The
-first three are phase 7's.
+At the end of this step the history #126 describes was missing: a commit
+that names a set of versions, a viewer that lists them, a way back to one,
+and pruning. Chapter 138 built the first three; pruning is still missing.
 
 At the end of this step the world also knew its definitions but not how
 they depend on each other. A macro is expanded when the functions that use

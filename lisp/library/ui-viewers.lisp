@@ -355,6 +355,13 @@
   ((tiles :initarg :tiles :initform nil :reader %event-split-tiles)
    (sizes :initarg :sizes :initform nil :reader %event-split-sizes)))
 
+;;; The page's save points for this world (#328, `history.lisp`): whether
+;;; it keeps any, and each as `(id name time)`. Sent when the page opens the
+;;; world and after each change; it goes to no viewer.
+(defclass %save-points-event (event)
+  ((kept :initarg :kept :initform nil :reader %event-save-points-kept)
+   (points :initarg :points :initform nil :reader %event-save-points)))
+
 (defun event-position (event)
   (let ((code (event-code event)))
     (if (stringp code) (%code-keyword code) nil)))
@@ -378,7 +385,8 @@
   '((:key . key-press) (:key-down . key-down) (:key-up . key-up)
     (:pointer-move . pointer-move) (:click . click) (:edit . edit) (:point . editor-point)
     (:drop . drop) (:resize . resize) (:frame . %frame-event) (:upload . upload)
-    (:resend . %resend-event) (:split-sizes . %split-event)))
+    (:resend . %resend-event) (:split-sizes . %split-event)
+    (:save-points . %save-points-event)))
 
 ;;; The text of an event as an event. Read with the standard syntax and no
 ;;; `#.`, since the text comes from outside; anything malformed, or of a
@@ -440,6 +448,9 @@
                           :tiles (and (every #'integerp tiles) tiles)
                           :sizes (and (every (lambda (n) (and (integerp n) (plusp n))) sizes)
                                       sizes))))
+        (%save-points-event
+         (make-instance '%save-points-event :kept (if (getf plist :kept) t nil)
+                                            :points (of-type :points #'%short-proper-list-p)))
         (t (make-instance class :target target :modifiers modifiers))))))
 
 ;;; ------------------------------------------------------------------------
@@ -1521,6 +1532,7 @@
                         (setf (%viewer-ticking-stopped viewer) nil)))
                     viewer))
     (%run-command (lambda () (%redisplay-frame viewer)) viewer))
+  (%note-uncommitted)
   (flush-display))
 
 ;;; A frame: every visible viewer that draws every frame moves on and is
@@ -1566,6 +1578,8 @@
     ((typep event '%split-event)
      (%resize-split (%event-split-tiles event) (%event-split-sizes event))
      (flush-display))
+    ;; The history viewer lists them (`history.lisp`), and is drawn again.
+    ((typep event '%save-points-event) (%note-save-points event) (%after-event))
     (t (multiple-value-bind (used failed) (%run-command (lambda () (%dispatch-event event)))
          (if (or used failed (not (typep event '(or edit resize pointer-move key-up))))
              (%after-event)
@@ -1623,6 +1637,8 @@
   ;; What the journals hold that the snapshot does not (#209).
   (%replay-journals)
   (show-surface *surface*)
+  ;; How many definitions are not committed, for the start page (#328).
+  (%note-uncommitted t)
   (flush-display)
   (read-event-loop (lambda () nil))
   :no-more-events)

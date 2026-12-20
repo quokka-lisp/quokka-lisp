@@ -344,7 +344,21 @@ definition in an editor. *Start Application shop*, or the command on a
 system you press on, opens the main view on a desktop named after the
 system, laid out by its layout, and shows that desktop if it is open
 already. `(quokka-ui:find-system :shop)`, `systems` and `package-system`
-find them from a form. `(open-viewer 'some-viewer)` at the listener
+find them from a form. A **commit** (#328) gives a message and a number to
+a system's definitions as they are: *History*, in the browser or on the
+command line, opens the history of the system you are looking at, listing
+what changed since its last commit, its commits and the world's save
+points; *Commit Fixed the totals* commits with that message, as
+`(quokka-ui:commit-system "shop" "Fixed the totals")` in the listener does.
+The browser marks each definition and system changed since the last commit
+with an asterisk. *Roll Back* on a commit, or `(quokka-ui:roll-back-system
+"shop" 1)`, puts the system's definitions back as the commit has them and
+removes those made since, asking first; variables and their data stay. A
+**save point** keeps the whole world, data and all, in the page's storage:
+*Save Point Before the migration* makes one, and *Restore Save Point* on
+one, which asks first, reopens the world as it was then. The start page
+says how many definitions have changed since their last commit.
+`(open-viewer 'some-viewer)` at the listener
 splits the tile with the focus and shows a new viewer in the other half;
 `docs/tutorials/tower-of-hanoi.md` builds one, and its code, as it is typed,
 is `tests/tutorials/tower-of-hanoi.lisp`. A viewer lines up a list with
@@ -488,7 +502,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3623 :REPLACED 2561)`, and the numbers
+- Every rebuild reports `(:FORMS 3677 :REPLACED 2594)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its

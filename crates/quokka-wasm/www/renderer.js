@@ -218,6 +218,16 @@ export class Model {
           this.notify("download", args[0], args[1]);
         }
         break;
+      case "save-point":
+      case "restore-save-point":
+      case "forget-save-point":
+      case "uncommitted":
+        // Save points, and how many definitions are not committed (#328):
+        // the page that keeps the world keeps them. The model hands them
+        // to its view, which hands them to the page's `host`; a page with
+        // none, a test's, skips them.
+        this.notify("host", head.name, args);
+        break;
       default:
         // A message this page does not know: from a newer world. Skipped.
         break;
@@ -764,6 +774,9 @@ export class View {
         break;
       case "upload":
         this.chooseFile();
+        break;
+      case "host":
+        if (this.host) this.host(node, other);
         break;
       case "download":
         this.saveFile(node, other);

@@ -467,6 +467,8 @@ the first steps of phase 7, have built much of it since, as designed:
 | the browser's columns from packages to definitions, grouped by kind | chapter 132 |
 | a package as text, a bar marking each definition and its version, and the order a text can change | chapter 133 |
 | desktops, a strip to switch between them, and a desktop made from a layout template | chapter 134 |
+| systems, the browser's column of them, and a system that opens its own layout on a desktop | chapter 136 |
+| commits of one system, rolling back to one, named save points, and the history viewer that lists both, drawn differently | chapter 138 |
 | the six functions of the viewer protocol, under the names proposed above | `ui-viewers.lisp`; chapters 111, 112 and 121 tell the ones they use |
 
 Some of it was built differently from the design. Who-calls is not a
@@ -481,9 +483,9 @@ not foresee. A world keeps two journals, one for listener forms and one
 for the data of journalled stores, after phase 5 had built three
 (chapter 117).
 
-Still ahead, for phases 7 and 8 (the environment, then games): the browser's column of systems, systems and
-homes, commits and rolling back, export and tree shaking, desktops and a
-system that opens its own layout, the restart that suggests a nearby name, the copy of a
+Still ahead, for phases 7 and 8 (the environment, then games): a system's
+home and a commit that writes to it, change sets, pruning history, export
+and tree shaking, the restart that suggests a nearby name, the copy of a
 world for changing the compiler, sound, and replaying a world from the
 host's recorded answers.
 

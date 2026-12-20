@@ -609,6 +609,10 @@ them, applied in order.
 | `(:theme-inks ((ink light dark)...))` | inks added to the theme, or given new colours |
 | `(:upload)` | ask the person to choose a file, and send its text back as an `:upload` event (#306) |
 | `(:download name text)` | save TEXT on the person's computer as a file called NAME (#306) |
+| `(:save-point name)` | keep the world as it is now, data and all, as a save point called NAME; the page answers with `:save-points` (#328) |
+| `(:restore-save-point id)` | make save point ID the world and open it again: the page replaces the world, which ends (#328) |
+| `(:forget-save-point id)` | remove save point ID; the page answers with `:save-points` (#328) |
+| `(:uncommitted n)` | N of the world's definitions differ from their system's last commit, for the start page to say; sent when the number changes (#328) |
 
 A place in an editor's text, `:start` and `:end` in both directions, is
 counted in characters, as the world counts a string. The browser counts in
@@ -661,6 +665,7 @@ Events go from the page to the world, one per `%await-event`.
 | `(:split-sizes :tiles (id...) :sizes (n...))` | the gap between two tiles of the split whose parts begin with tiles ID was dragged, and its parts are now N pixels long: the world keeps the sizes as the split's weights (#337) |
 | `(:frame :seconds s)` | an animation frame, while an `:every-frame` viewer is on the page |
 | `(:upload :name n :text t)` | the file the person chose after an `(:upload)`: its name, without its folder, and its text, which the world puts on the image host (#306) |
+| `(:save-points :kept k :points ((id name ms)...))` | the world's save points, newest first, each with the milliseconds since 1970 it was made at; K is nil for a world kept nowhere, which can make none. Sent when the world starts and after each change (#328) |
 | `(:interrupted)` | the page abandoned a computation and restarted the loop |
 | `(:resend)` | the page could not read what the world sent: send the theme and a `:reset` of the surface, restarting no viewer (#240) |
 

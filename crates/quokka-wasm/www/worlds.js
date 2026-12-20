@@ -1,8 +1,10 @@
 // The worlds the page keeps, in a directory of the browser's Origin Private
 // File System (docs/design.md, *Saving and coming back*; #209).
 //
-//   <root>/<id>/meta.json          {name, current: "a" | "b", opened, size}
+//   <root>/<id>/meta.json          {name, current: "a" | "b", opened, size,
+//                                    savePoints: [{id, name, time, size}]}
 //   <root>/<id>/snapshot-a.qi, snapshot-b.qi   the current one and the last
+//   <root>/<id>/savepoint-<id>.qi  each save point's image (#328)
 //   <root>/<id>/definitions.journal, data.journal, listener.journal
 //                                   entries since the current snapshot, each
 //                                   its length, a colon and itself
@@ -78,6 +80,7 @@ export async function createWorld(root, name, bytes, now = Date.now()) {
 // What opening WORLD reads: its current snapshot, and each journal's text
 // (a world kept before the listener journal has no file for it).
 export async function readWorld(world) {
+  await finishRestore(world);
   const bytes = await readBytes(world.dir, `snapshot-${world.meta.current}.qi`);
   const journals = {};
   for (const kind of JOURNALS) journals[kind] = (await readText(world.dir, `${kind}.journal`)) ?? "";
@@ -93,6 +96,80 @@ export async function noteOpened(world, now = Date.now()) {
 // Open WORLD at its last checkpoint: what was done since is dropped (#223).
 export async function dropJournals(world) {
   for (const kind of JOURNALS) await write(world.dir, `${kind}.journal`, "");
+}
+
+// ---- save points (#328) -----------------------------------------------------
+//
+// A save point is an image of the whole world kept under a name until the
+// person forgets it; restoring one brings the world back as it was, data
+// and all. Checkpoints never touch them, as the design asks: named save
+// points are never pruned without being asked. The newest is first in
+// meta.savePoints.
+
+// Keep BYTES, the world as it is now, as a save point named NAME. The
+// image is written before meta.json names it, so a tab that dies between
+// the two leaves an image no list names, never a name with no image.
+export async function addSavePoint(world, name, bytes, now = Date.now()) {
+  const id = `s${now}`;
+  await write(world.dir, `savepoint-${id}.qi`, bytes);
+  const point = { id, name, time: now, size: bytes.length };
+  world.meta = { ...world.meta, savePoints: [point, ...(world.meta.savePoints ?? [])] };
+  await write(world.dir, "meta.json", JSON.stringify(world.meta));
+  return point;
+}
+
+// Forget the save point ID: off the list first, then its image, so that a
+// failure between the two leaves an image no list names.
+export async function forgetSavePoint(world, id) {
+  const points = world.meta.savePoints ?? [];
+  if (!points.some((p) => p.id === id)) return;
+  world.meta = { ...world.meta, savePoints: points.filter((p) => p.id !== id) };
+  await write(world.dir, "meta.json", JSON.stringify(world.meta));
+  try { await world.dir.removeEntry(`savepoint-${id}.qi`); } catch {}
+}
+
+// Make the save point ID the world's snapshot, with empty journals: opened
+// next, the world is as it was then. It takes several writes, and a tab can
+// die between any two: with the journals half emptied, the world would open
+// with some of the entries written after its checkpoint and not others, and
+// with the snapshot switched first, the save point's image would replay
+// journals written after it. So meta.json says first that the world is being
+// restored, which one write makes true or not, and the rest follows from
+// that: `finishRestore` does it, now or, after a tab died, when the world is
+// next opened. It is a database's redo record, and as there, every step after
+// it can be done twice.
+export async function restoreSavePoint(world, id) {
+  if (!(world.meta.savePoints ?? []).some((p) => p.id === id)) {
+    throw new Error("there is no such save point");
+  }
+  world.meta = { ...world.meta, restoring: id };
+  await write(world.dir, "meta.json", JSON.stringify(world.meta));
+  await finishRestore(world);
+}
+
+// Finish restoring the save point meta.json names, if it names one.
+export async function finishRestore(world) {
+  const id = world.meta.restoring;
+  if (!id) return;
+  let bytes;
+  try {
+    bytes = await readBytes(world.dir, `savepoint-${id}.qi`);
+  } catch (error) {
+    if (error?.name !== "NotFoundError") throw error;
+    // The save point's image is gone, removed by hand or by the browser:
+    // nothing has been done yet, so the world stays as it was, and is not
+    // left refusing to open.
+    const { restoring, ...meta } = world.meta;
+    world.meta = meta;
+    await write(world.dir, "meta.json", JSON.stringify(world.meta));
+    return;
+  }
+  await dropJournals(world);
+  const next = world.meta.current === "a" ? "b" : "a";
+  await write(world.dir, `snapshot-${next}.qi`, bytes);
+  const { restoring, ...meta } = world.meta;
+  world.meta = { ...meta, current: next, size: bytes.length };
+  await write(world.dir, "meta.json", JSON.stringify(world.meta));
 }
 
 export async function deleteWorld(root, world) {

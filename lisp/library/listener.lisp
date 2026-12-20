@@ -316,7 +316,8 @@
 
 ;;; Run TEXT as a new entry above the form waiting at the bottom, read in
 ;;; PACKAGE and leaving the listener's package as it is, with NOTE under it
-;;; (#324); with PACKAGE nil, read in the listener's package, as if typed. THEN runs in the command loop when it is done. The focus stays
+;;; (#324); with PACKAGE nil, read in the listener's package, as if typed.
+;;; THEN, unless it is nil, runs in the command loop when it is done. The focus stays
 ;;; where it is: the definition editor that asked keeps it.
 (defun %run-text-in-listener (listener text package note then)
   (let* ((input (%input-entry listener))
@@ -484,7 +485,7 @@
       (remove-record output)
       (setf (listener-entry-output entry) nil))
     (%journal-entry-safely listener entry before package sequence ended answers)
-    (funcall then)))
+    (when then (funcall then))))
 
 ;;; Keeping the journal must never stop the listener.
 (defun %journal-entry-safely (listener entry before after sequence ended answers)

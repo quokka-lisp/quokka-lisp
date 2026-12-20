@@ -275,6 +275,7 @@ it because it took 3.3 ms of the 28 a key cost natively.
     ((typep event '%split-event)
      (%resize-split (%event-split-tiles event) (%event-split-sizes event))
      (flush-display))
+    ((typep event '%save-points-event) (%note-save-points event) (%after-event))
     (t (multiple-value-bind (used failed) (%run-command (lambda () (%dispatch-event event)))
          (if (or used failed (not (typep event '(or edit resize pointer-move key-up))))
              (%after-event)
@@ -293,13 +294,16 @@ it because it took 3.3 ms of the 28 a key cost natively.
         (values nil t)))))
 ```
 
-Three kinds of event are not commands. A frame event, which the page sends
+Four kinds of event are not commands. A frame event, which the page sends
 for every frame while a viewer that animates is on it (chapter 110), moves
 those viewers on and draws them. `(:resend)`, which the page sends when
 it could not read what it was sent, asks for the whole surface again. And
 `(:split-sizes ...)`, which the page sends when the gap between two tiles
-has been dragged, gives a split new weights (chapter 137). The first two
-were there when this chapter was written; the third came with #337.
+has been dragged, gives a split new weights (chapter 137). And
+`(:save-points ...)`, which the page sends when the world starts and after
+each change to its save points, gives the world the list to draw (chapter
+138). The first two were there when this chapter was written; the third
+came with #337 and the fourth with #328.
 
 `%run-command` runs one piece of work as a *command*: an error that nothing
 handles is given to the viewer it happened in, the work is abandoned through

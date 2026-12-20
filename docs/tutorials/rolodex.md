@@ -7,8 +7,8 @@
 > and checks each screen it describes, and a test of the browser's world
 > reloads it and finds the cards and the layout again. Systems are built
 > (#327): *New System*, `define-system` and *Start Application* work as the
-> tutorial says. Two things in it belong to later steps of phase 7, commits
-> and export. The test types the program into the listener and opens the
+> tutorial says, and so do commits (#328). Export belongs to a later step
+> of phase 7 (#329). The test types the program into the listener and opens the
 > Rolodex with the two forms at the end of section 8. The decisions the tutorial led to are in
 > `docs/design.md`, *Platform, libraries and applications*, and the Tower of
 > Hanoi tutorial (`docs/tutorials/tower-of-hanoi.md`) introduces viewers,
@@ -528,9 +528,12 @@ Email and Notes. No card was lost, and nothing was restarted.
 
 ## 11. Keeping it, and giving it away
 
-*This section is phase 7's: there are no commits and no export yet.*
+*Commits are built; export is a later step of phase 7 (#329).*
 
-Commit when you are happy, with a message such as *Rolodex, first version*.
+Commit when you are happy: *History* opens the history viewer, and *Commit
+Rolodex, first version* commits. Rolling back to a commit later puts the
+Rolodex's definitions back and leaves your cards alone, since they are
+data. A save point, *Save Point Before the import*, keeps the cards too.
 To give the Rolodex to someone, export it:
 
 ```

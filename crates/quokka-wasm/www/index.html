@@ -209,10 +209,12 @@
       // The dev console that was here is console.html.
       import init, { Quokka } from "./pkg/quokka_wasm.js";
       import { View } from "./renderer.js";
+      import { print, kw } from "./sexp.js";
       import { checkpointDelay } from "./checkpoint.js";
       import {
         JOURNALS, readBytes, listWorlds, createWorld, readWorld, noteOpened,
         dropJournals, deleteWorld, storageTrouble, Journals,
+        addSavePoint, forgetSavePoint, restoreSavePoint,
       } from "./worlds.js";
 
       const surface = document.getElementById("surface");
@@ -282,8 +284,12 @@
             <button type="button" class="download">Download</button>
             <button type="button" class="delete">Delete</button>`;
           item.querySelector(".name").textContent = world.meta.name;
+          // How many of its systems' definitions changed since their last
+          // commits (#328), as the world last said.
+          const changed = world.meta.uncommitted;
           item.querySelector(".meta").textContent =
-            `${size(world.meta.size ?? 0)} · last opened ${when(world.meta.opened)}`;
+            `${size(world.meta.size ?? 0)} · last opened ${when(world.meta.opened)}` +
+            (changed > 0 ? ` · ${changed} definition${changed === 1 ? "" : "s"} changed since the last commit` : "");
           item.querySelector(".open").onclick = () => openWorld(world);
           // A world whose replay cannot finish, or makes the machine fail,
           // is still a world (#223): open its last checkpoint and drop what
@@ -446,6 +452,14 @@
       // waits for that.
       let checkpointTimer = null;
       let checkpointing = false;
+      // Resolves when the checkpoint running, if any, has ended.
+      let checkpointDone = Promise.resolve();
+      // How many save points are being kept, forgotten or restored: those
+      // write meta.json and the snapshots too, and a checkpoint that ran
+      // beside them could write its meta.json over theirs, or its
+      // snapshot over a restored one. A count, since two requests in one
+      // batch run side by side.
+      let keepingSavePoints = 0;
       function scheduleCheckpoint() {
         if (!world || !dirty || failed) return;
         clearTimeout(checkpointTimer);
@@ -455,8 +469,10 @@
       // may be frozen before a worker answers, and its writes should begin
       // at once.
       async function checkpoint({ here = false } = {}) {
-        if (!world || !dirty || failed || checkpointing || pumping) return;
+        if (!world || !dirty || failed || checkpointing || pumping || keepingSavePoints > 0) return;
         checkpointing = true;
+        let ended;
+        checkpointDone = new Promise((resolve) => (ended = resolve));
         try {
           keepJournals();
           const bytes = vm.save();
@@ -470,6 +486,7 @@
           unsavedSince = performance.now();
         } finally {
           checkpointing = false;
+          ended();
           // A checkpoint asked for while this one ran found it running.
           if (dirty) scheduleCheckpoint();
         }
@@ -532,6 +549,7 @@
           posted = true;
           pump();
         });
+        view.host = hostRequest;
         window.quokka = { vm, view };
         try {
           vm.start("%RUN-ENVIRONMENT");
@@ -539,6 +557,7 @@
           surface.textContent = `The world has no environment: ${error}`;
           throw error;
         }
+        postSavePoints();
         pump();
       }
 
@@ -612,7 +631,95 @@
           if (wait >= 0) setTimeout(pump, wait);
           scheduleCheckpoint();
           idle();
+          const waiting = afterIdle;
+          afterIdle = [];
+          for (const resume of waiting) resume();
         }
+      }
+
+      // What waits for the world to be idle, waiting for the person: a save
+      // point is the world between commands, as a checkpoint is.
+      let afterIdle = [];
+      const whenIdle = () => (pumping ? new Promise((resume) => afterIdle.push(resume)) : Promise.resolve());
+
+      // ---- save points (#328) -------------------------------------------------
+      //
+      // The world asks with a display message, `(:save-point name)`,
+      // `(:restore-save-point id)` or `(:forget-save-point id)`, and the page
+      // keeps them beside the world's snapshots (worlds.js). The world learns
+      // which there are from a `(:save-points :kept t :points ((id name
+      // time)...))` event, sent when it opens and after each change; a world
+      // kept nowhere is told it has none.
+      function postSavePoints() {
+        if (!vm) return;
+        const points = (world?.meta.savePoints ?? []).map((p) => [p.id, p.name, p.time]);
+        vm.post_event(print([kw("save-points"), kw("kept"), Boolean(world), kw("points"), points]));
+        pump();
+      }
+
+      // Until the world is idle and no checkpoint is running: a checkpoint
+      // starts only while the world is idle, and the world may run again
+      // while one ends.
+      async function quiet() {
+        for (;;) {
+          await whenIdle();
+          if (checkpointing) await checkpointDone;
+          else if (!pumping) return;
+        }
+      }
+
+      async function hostRequest(what, args) {
+        if (!world) return;
+        // `(:uncommitted n)`: kept with the world's meta.json, which the
+        // next checkpoint writes, for the start page.
+        if (what === "uncommitted") {
+          if (Number.isInteger(args[0])) world.meta = { ...world.meta, uncommitted: args[0] };
+          return;
+        }
+        if (typeof args[0] !== "string") return;
+        if (!["save-point", "forget-save-point", "restore-save-point"].includes(what)) return;
+        keepingSavePoints += 1;
+        try {
+          await quiet();
+          if (what === "save-point") {
+            keepJournals();
+            const bytes = vm.save();
+            await verifySnapshot(bytes);
+            await addSavePoint(world, args[0], bytes);
+          } else if (what === "forget-save-point") {
+            await forgetSavePoint(world, args[0]);
+          } else {
+            // Nothing of the world being left may be written after this:
+            // not a journal entry, and not a checkpoint when the page goes.
+            keepJournals();
+            await journals.written;
+            clearTimeout(checkpointTimer);
+            const stored = world;
+            world = null;
+            vm = null;
+            failed = true;
+            journals = new Journals(null);
+            try {
+              await restoreSavePoint(stored, args[0]);
+            } catch (error) {
+              // The world was let go, so the page opens it again either
+              // way: as it was, every journal entry written, or, if the
+              // restore had begun, finishing it (`finishRestore`).
+              alert(`The save point could not be restored: ${storageTrouble(error)}.`);
+            }
+            // The page's own address, which opens the world it opened last:
+            // this one. Reloading an address with `?worlds` in it, as a
+            // world opened from the start page has, showed the start page.
+            location.replace(location.pathname);
+            return;
+          }
+        } catch (error) {
+          consoleOut.textContent += `\nThe save point could not be ${what === "forget-save-point" ? "forgotten" : "kept"}: ${storageTrouble(error)}.\n`;
+        } finally {
+          keepingSavePoints -= 1;
+        }
+        if (dirty) scheduleCheckpoint();
+        postSavePoints();
       }
 
       // Stop a form that will not end: the environment starts again and

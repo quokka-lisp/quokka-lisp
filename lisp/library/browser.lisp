@@ -71,15 +71,18 @@
 ;;; cons in `%browser-generation`, compared by `eq`. A counter would differ
 ;;; between two rebuilds, which nothing a rebuild runs may (#258).
 ;;; The systems are a fourth: `%systems-epoch` is a fresh cons whenever a
-;;; system is defined, compared by `eq` too.
+;;; system is defined, compared by `eq` too; and their commits a fifth,
+;;; since the browser marks what changed since a system's last commit
+;;; (`%commits-epoch`, #328).
 (defvar %browser-generation (list :browser))
 
 (defun %browser-world ()
-  (list* %browser-generation %systems-epoch %definition-count
+  (list* %browser-generation %systems-epoch %commits-epoch %definition-count
          (mapcar #'package-name (list-all-packages))))
 
 (defun %same-browser-world-p (a b)
-  (and (eq (car a) (car b)) (eq (cadr a) (cadr b)) (equal (cddr a) (cddr b))))
+  (and (eq (car a) (car b)) (eq (cadr a) (cadr b)) (eq (caddr a) (caddr b))
+       (equal (cdddr a) (cdddr b))))
 
 ;;; What the browser has worked out, kept while the world is the same:
 ;;; `(world . entries)`, each entry `(key . value)`. Choosing `COMMON-LISP`
@@ -255,7 +258,10 @@
         (add-record (stream-container stream) below)
         (setf (%stream-current stream) nil)
         (add-record below (%text-record (string #\Newline)))
-        (command-button (make-record-stream below) 'new-system)))))
+        (let ((buttons (make-record-stream below)))
+          (command-button buttons 'new-system)
+          ;; The history of the system chosen (#328).
+          (command-button buttons 'show-history))))))
 
 ;;; Two conses whose cars and cdrs are each the same object.
 (defun %same-pair-p (a b)
@@ -279,19 +285,30 @@
   (with-ink (out +dim+) (write-line "systems" out))
   (if %systems
       (dolist (system %systems)
-        (%draw-browser-choice viewer out system 'system (system-name system)))
+        (%draw-browser-choice viewer out system 'system (system-name system)
+                              (and (system-changes system) t)))
       (with-ink (out +dim+) (write-line "none yet" out)))
   (%draw-browser-choice viewer out :other 'browser-group "other packages")
   (%draw-browser-choice viewer out :system 'browser-group "the system"))
 
-(defun %draw-browser-choice (viewer out object type text)
+;;; CHANGED marks a system with definitions changed since its last commit
+;;; (#328), as a definition is marked (`%draw-browser-change`).
+(defun %draw-browser-choice (viewer out object type text &optional changed)
   (flet ((draw ()
            (with-output-as-presentation (out object type)
              (write-string text out))))
     (if (eq object (%browser-group viewer))
         (with-ink (out +accent+) (draw))
         (draw)))
+  (when changed (%draw-browser-change out))
   (terpri out))
+
+;;; The mark after a definition, or a system, changed since the last commit:
+;;; an asterisk, as Pharo marks a package with changes not yet committed.
+;;; Outside the presentation, so that choosing the row, which changes the
+;;; presentation's ink (`%mark-browser-row`), leaves the mark as it is.
+(defun %draw-browser-change (out)
+  (with-ink (out +warning+) (write-string " *" out)))
 
 ;;; The packages of GROUP: a system's that exist, in its order; the
 ;;; person's packages in no system, by name, empty ones too, since a new
@@ -327,20 +344,32 @@
   (let ((package (%browser-package viewer)))
     (if (null package)
         (with-ink (out +dim+) (write-line "Choose a package." out))
-        (let ((groups (%package-definitions package))
-              (*package* package))
+        (let* ((groups (%package-definitions package))
+               (*package* package)
+               ;; In a system, what changed since its last commit (#328).
+               (system (package-system package))
+               (changed (and system (mapcar #'second (system-changes system)))))
           (if (null groups)
               (with-ink (out +dim+) (write-line "No definitions yet." out))
-              (dolist (group groups)
-                (with-ink (out +dim+) (write-line (car group) out))
-                (dolist (definition (cdr group))
-                  (flet ((draw ()
-                           (with-output-as-presentation (out definition 'definition)
-                             (write-string (%browser-label definition) out))))
-                    (if (eq definition (%browser-definition viewer))
-                        (with-ink (out +accent+) (draw))
-                        (draw)))
-                  (terpri out))))))))
+              (progn
+                (dolist (group groups)
+                  (with-ink (out +dim+) (write-line (car group) out))
+                  (dolist (definition (cdr group))
+                    (flet ((draw ()
+                             (with-output-as-presentation (out definition 'definition)
+                               (write-string (%browser-label definition) out))))
+                      (if (eq definition (%browser-definition viewer))
+                          (with-ink (out +accent+) (draw))
+                          (draw)))
+                    (when (member definition changed :test #'eq) (%draw-browser-change out))
+                    (terpri out)))
+                (when changed
+                  (terpri out)
+                  (with-ink (out +dim+)
+                    (write-line (if (%system-commits system)
+                                    "* changed since the last commit"
+                                    "* not committed yet")
+                                out)))))))))
 
 ;;; A definition as its row shows it: its name, printed in the package it
 ;;; is listed in; a method's with its qualifiers and specializers.

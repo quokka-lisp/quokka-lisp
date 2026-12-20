@@ -334,7 +334,10 @@ installed by running it in the listener, chapter 132 the browser that
 lists every package's definitions, chapter 133 opens a package as one
 text, whose install changes only what was changed in it, chapter 134
 gives the environment several desktops, one per task, and chapter 135 a
-help that lists every command and every key.
+help that lists every command and every key. Chapter 136 names a program's
+packages as a system, chapter 137 lets the gap between two tiles be
+dragged, and chapter 138 adds commits of a system's definitions, rolling
+back to one, and save points of the whole world.
 
 The last chapter, *The environment, on paper*, is the design of what a
 person sees and uses once the phases are done, written before phase 4
@@ -481,6 +484,7 @@ Each chapter answers one question.
 | 135 | [Help](part-15-environment/135-help.md) | How does the environment tell you every command you can type and every key, and stay true when anyone defines a new one? |
 | 136 | [Systems](part-15-environment/136-systems.md) | How does a program kept in the world, as definitions in packages, get a name, a place in the browser and a command that starts it? |
 | 137 | [Moving the gap between tiles](part-15-environment/137-moving-the-gap-between-tiles.md) | How does a drag between two tiles stay smooth when the world owns the layout, and how is a split named when it has no number? |
+| 138 | [Commits, rolling back and save points](part-15-environment/138-commits-and-save-points.md) | How does a world that installs every edit at once give you a state to come back to, and how is a whole world restored without a half-restored one after a crash? |
 | — | [The environment, on paper](looking-ahead/the-environment-on-paper.md) | What did we decide a person would see and use once phases 4 to 8 are built, and what changes when a program is a live database of definitions instead of a pile of files? |
 
 Chapters 3 and 4 come before 5 and 6 because of the contracts-first rule: 3

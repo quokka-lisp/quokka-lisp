@@ -268,8 +268,9 @@ something that showed it, the inspector or Alt-. on its name; the browser
 of packages and definitions came in the next step (chapter 132), and the
 systems in front of its packages are still to come. The editor edits text, with
 indentation and completion, but has no structural commands that move
-whole forms, as paredit does in Emacs. Installs are not yet grouped into
-commits, and the definitions changed since the last commit are not marked,
-since there are no commits. An editor open when the tab reloads comes back
+whole forms, as paredit does in Emacs. When it was built there were no
+commits either, so nothing marked a definition as changed since the last
+one; chapter 138 added commits, and the browser and the history viewer
+mark the changed definitions, though the editor itself does not. An editor open when the tab reloads comes back
 only if the world's last snapshot has it: the journal keeps every install,
 and not the text you typed and did not install.

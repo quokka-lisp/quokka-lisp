@@ -14,7 +14,8 @@
 
 import {
   JOURNALS, listWorlds, createWorld, readWorld, deleteWorld, dropJournals,
-  storageTrouble, Journals,
+  storageTrouble, Journals, addSavePoint, forgetSavePoint, restoreSavePoint,
+  write,
 } from "../crates/quokka-wasm/www/worlds.js";
 
 const encoder = new TextEncoder();
@@ -349,3 +350,84 @@ console.log("storage-test: a write that fails at any operation is said, repaired
   check(Object.values(texts).every((t) => t === ""), "dropJournals left entries");
 }
 console.log("storage-test: a world deleted from another tab says so in this one");
+
+// ---- save points (#328) -----------------------------------------------------
+// A world at its checkpoint `upto 4`, with entries 5 and 6 in its journals,
+// and a save point taken at `upto 2`.
+async function savedWorld(disk) {
+  const root = await disk.handle().getDirectoryHandle("worlds", { create: true });
+  const world = await createWorld(root, "World 1", image(4), 1000);
+  const journals = new Journals(world);
+  journals.add([["listener", entry(5)], ["data", entry(6)]]);
+  await journals.written;
+  await addSavePoint(world, "two", image(2), 2000);
+  return world;
+}
+{
+  const disk = new Disk();
+  const world = await savedWorld(disk);
+  await addSavePoint(world, "three", image(3), 3000);
+  check(world.meta.savePoints.map((p) => p.name).join() === "three,two",
+    `the save points are ${JSON.stringify(world.meta.savePoints)}, the newest not first`);
+  const [listed] = await listWorlds(await disk.handle().getDirectoryHandle("worlds"));
+  check(listed.meta.savePoints.length === 2, "meta.json does not list both save points");
+  await forgetSavePoint(world, "s3000");
+  check(world.meta.savePoints.length === 1 && !world.dir.node.entries.has("savepoint-s3000.qi"),
+    "a forgotten save point is still kept");
+  await restoreSavePoint(world, "s2000");
+  const { bytes, journals: texts } = await readWorld(world);
+  check(decoder.decode(bytes) === "upto 2", `the restored world is ${decoder.decode(bytes)}`);
+  check(Object.values(texts).every((t) => t === ""), "a restored world kept the journals of the one it replaced");
+  check(world.meta.savePoints.length === 1, "restoring a save point forgot it");
+}
+console.log("storage-test: save points are kept, forgotten and restored");
+
+// Whatever operation the tab dies at while a save point is restored, the
+// world opens as it was or as the save point has it: never with some of the
+// entries after its checkpoint and not others, nor the save point's image
+// with the journals written after it, either of which would be a world that
+// never was.
+{
+  const disk = new Disk();
+  const world = await savedWorld(disk);
+  const before = disk.ops;
+  await restoreSavePoint(world, "s2000");
+  const restoring = disk.ops - before;
+  const allowed = ["1,2,3,4,5,6", "1,2"];
+  for (let n = 1; n <= restoring; n++) {
+    const disk = new Disk();
+    const world = await savedWorld(disk);
+    disk.crashAt = disk.ops + n;
+    try { await restoreSavePoint(world, "s2000"); } catch {}
+    check(disk.crashed, `the disk did not stop at operation ${n} of the restore`);
+    // The world is opened again from what the disk holds, which finishes
+    // a restore that was begun.
+    const after = new Disk();
+    after.root = disk.crashed;
+    const [reopened] = await listWorlds(await after.handle().getDirectoryHandle("worlds"));
+    await readWorld(reopened);
+    const worldNode = [...after.root.entries.get("worlds").entries.values()][0];
+    let held;
+    try { held = [...recoverable(worldNode)].sort((a, b) => a - b).join(); } catch (error) {
+      check(false, `a tab that died at operation ${n} of a restore left a world that does not open: ${error.message}`);
+    }
+    check(allowed.includes(held), `a tab that died at operation ${n} of a restore left a world holding ${held}`);
+  }
+  console.log(`storage-test: a tab that dies at any of a restore's ${restoring} operations leaves a world that was`);
+}
+
+// A restore begun for a save point whose image has since gone (removed by
+// hand, or by the browser) does nothing: the world opens as it was, and
+// does not refuse to open for ever.
+{
+  const disk = new Disk();
+  const world = await savedWorld(disk);
+  world.meta = { ...world.meta, restoring: "s2000" };
+  await write(world.dir, "meta.json", JSON.stringify(world.meta));
+  await world.dir.removeEntry("savepoint-s2000.qi");
+  const { bytes, journals: texts } = await readWorld(world);
+  check(decoder.decode(bytes) === "upto 4", `a restore with no image opened ${decoder.decode(bytes)}`);
+  check(texts.listener !== "" && texts.data !== "", "a restore with no image dropped the journals");
+  check(!("restoring" in world.meta), "a restore with no image is still recorded");
+  console.log("storage-test: a restore whose save point has gone leaves the world as it was");
+}

@@ -294,6 +294,10 @@ pub const LIBRARY: &[(&str, &str)] = &[
     ),
     ("help.lisp", include_str!("../../../lisp/library/help.lisp")),
     (
+        "history.lisp",
+        include_str!("../../../lisp/library/history.lisp"),
+    ),
+    (
         "stores.lisp",
         include_str!("../../../lisp/library/stores.lisp"),
     ),

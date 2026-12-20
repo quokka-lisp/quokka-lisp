@@ -150,7 +150,7 @@ Pronounced "could-er". Read it as "rest".
 ([Preface](what-has-to-be-built.md))
 
 <a id="change-set"></a>
-**Change set.** A named group of changes to definitions, made for one task and exported or shared as a unit. The idea is Smalltalk's; in Quokka's design a commit records one, in phase 7, not built yet. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
+**Change set.** A named group of changes to definitions, made for one task and exported or shared as a unit. The idea is Smalltalk's. Quokka's [commits](#commit) are not yet grouped into change sets. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
 
 <a id="change-class"></a>
 **`change-class`.** The Common Lisp function that gives an existing instance another class, keeping it the same object: slots both classes have keep their values, and the generic function `update-instance-for-different-class` fills the rest. ([76](part-7-objects/76-changing-classes.md))
@@ -201,6 +201,9 @@ turns out to be. ([28](part-4-the-compiler/28-a-compiler-in-the-language-it-comp
 
 <a id="command-table"></a>
 **Command table.** The table of the [commands](#command) a program understands, from which its keys, menus and command line are worked out. Genera's Help key listed the command table in force; Quokka's is `%commands`, and its help viewer lists it, so a command anyone defines is listed at once. ([135](part-15-environment/135-help.md))
+
+<a id="commit"></a>
+**Commit.** A message and a number given to the state of one system's definitions, so that there is something to come back to. In Quokka, as in Smalltalk, the world runs what was installed and a commit only marks it; in Git's order an edit is a draft until committed. A commit keeps the definition objects that were current, which are never changed, so it copies nothing. See [rolling back](#rolling-back). ([138](part-15-environment/138-commits-and-save-points.md))
 
 <a id="compare-and-swap"></a>
 **Compare-and-swap.** One indivisible step that changes a place to a new value only if the place still holds an expected old value, and answers what it held. When two threads try at once, exactly one succeeds and the other sees what the first wrote, so it settles a race without a lock. Quokka's `%compare-and-swap-svref` is one primitive, which no process switch can interrupt; the [mutex](#mutex) and the wait queue are built on it. ([91](part-11-processes/91-threads.md), [104](part-13-presentations/104-waiting-that-parks.md))
@@ -1094,6 +1097,9 @@ operands are — `ADD r3, r1, r2` — like real hardware. Fewer, larger
 instructions than a [stack machine](#stack-machine), and a harder compiler,
 because something must decide which value lives in which register. ([24](part-3-compiling/24-why-compile-at-all.md))
 
+<a id="redo-record"></a>
+**Redo record.** A note written before a change of several steps, saying what the change is, so that a crash part way through is finished from the note at the next start. One write makes the note true or not, and every step after it can be done twice without harm. Databases keep them in their logs; a Quokka page writes one in a world's `meta.json` before it restores a [save point](#save-point). ([138](part-15-environment/138-commits-and-save-points.md))
+
 <a id="renderer"></a>
 **Renderer.** The small program in the page that turns display messages into what the browser shows, and the person's actions into events. It draws what it is told and decides nothing. ([94](part-12-display/94-a-screen-the-world-does-not-own.md))
 
@@ -1116,6 +1122,9 @@ every language. ([Preface](what-has-to-be-built.md))
 
 <a id="role"></a>
 **Role.** A word with two meanings in this book. In a [theme](#theme), a role is the look of a named property, such as the listener's notes, which the page turns into a style for every record that names the property ([113](part-13-presentations/113-colours-a-program-can-name.md)). In [WAI-ARIA](#wai-aria), a role is what a part of a page is, such as a region, a menu or a list box, told to a screen reader ([122](part-14-tables/122-events-are-objects.md)).
+
+<a id="rolling-back"></a>
+**Rolling back.** Putting a system's definitions back as a [commit](#commit) has them: each changed one replaced by the committed version, each made since removed, and its data left as it is. Variables are kept, since they hold data. Nothing is lost, since every definition replaced stays as a version. ([138](part-15-environment/138-commits-and-save-points.md))
 
 <a id="root"></a>
 **Root.** A location holding a value that is *not* inside the heap — a machine
@@ -1146,7 +1155,7 @@ code and data. `(* 6 7)` is a list of three things, not special syntax.
 **Sampling profiler.** A tool that stops a running program many times a second and records which function it was in, so that the functions where the time goes have the most samples. We used macOS's `sample` on the machine itself; Lisp code is measured in [steps](#step) instead. ([114](part-13-presentations/114-where-the-time-went.md), [120](part-13-presentations/120-the-second-look.md))
 
 <a id="save-point"></a>
-**Save point.** A snapshot of a whole world, data included, that can be restored. Kept apart from commits, which roll back definitions only. Phase 7's, not built yet. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
+**Save point.** A snapshot of a whole world, data included, kept under a name until it is removed, and restored to bring the whole world back as it was. Kept apart from [commits](#commit), which roll back definitions only. A browser page keeps them beside the world's snapshots, and a restore is finished through a [redo record](#redo-record) if the tab dies during it. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [138](part-15-environment/138-commits-and-save-points.md))
 
 <a id="sbcl"></a>
 **SBCL.** Steel Bank Common Lisp, a mature Common Lisp implementation, and Quokka's [oracle](#oracle). A reference to check answers against, never something Quokka needs in order to build. ([12](part-2-reading-and-running/12-agreeing-with-something-else.md))

@@ -422,7 +422,7 @@ fn frames_raw_keys_and_pointers_reach_a_viewer() {
     let first = q_ids(&mut seen, &settle(&mut q));
     assert_eq!(
         first,
-        "((:RESET (:TILE R1 (:EVENTS (:KEY-DOWN :KEY-UP) :KEYS (\"F6\" \"Shift+F6\" \"F8\" \"Shift+F8\" \"F1\") :EVERY-FRAME T) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Ticker\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"0.00 NIL\"))) :PROTOCOL 2) (:FOCUS R1))"
+        "((:RESET (:TILE R1 (:EVENTS (:KEY-DOWN :KEY-UP) :KEYS (\"F6\" \"Shift+F6\" \"F8\" \"Shift+F8\" \"F1\") :EVERY-FRAME T) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Ticker\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"0.00 NIL\"))) :PROTOCOL 2) (:FOCUS R1) (:UNCOMMITTED 0))"
     );
     q.post_event("(:frame :seconds 0.25)");
     q.post_event("(:frame :seconds 0.25)");
@@ -586,7 +586,7 @@ fn the_environment_shows_its_surface_and_redraws_what_changed() {
     let (mut q, first) = counter();
     assert_eq!(
         q_ids(&mut seen, &first),
-        "((:RESET (:TILE R1 (:KEYS (\"F6\" \"Shift+F6\" \"F8\" \"Shift+F8\" \"F1\")) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Counter\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"count 0\"))) :PROTOCOL 2) (:FOCUS R1))"
+        "((:RESET (:TILE R1 (:KEYS (\"F6\" \"Shift+F6\" \"F8\" \"Shift+F8\" \"F1\")) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Counter\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"count 0\"))) :PROTOCOL 2) (:FOCUS R1) (:UNCOMMITTED 0))"
     );
     assert!(q.busy(), "waiting for the person");
     q.post_event("(:key :key \"ArrowUp\" :code \"ArrowUp\")");
@@ -3556,6 +3556,168 @@ fn start_application_opens_the_systems_desktop() {
     assert!(
         named.contains("((\\\"Desktop 1\\\" \\\"cafe\\\") \\\"cafe\\\")"),
         "one desktop for the application: {named}"
+    );
+}
+
+// ---- commits, rolling back and save points (#328) ---------------------------
+
+/// The browser marks a system's definitions until they are committed;
+/// *History* lists what changed since the last commit and the commits;
+/// *Commit* asks for a message and commits in the listener, where a reload
+/// makes the commit again; *Roll Back* on a commit asks first, saying what
+/// it puts back and removes, then does it in the listener, and leaves a
+/// variable's value alone.
+#[test]
+fn a_system_is_committed_and_rolled_back() {
+    let (mut q, first) = listener();
+    let line = command_line(&first);
+    let typed = type_forms(
+        &mut q,
+        &first,
+        &[
+            "(defpackage :cafe (:use :common-lisp :quokka-ui))",
+            "(in-package :cafe)",
+            "(define-system :cafe (:packages :cafe))",
+            "(defun price (x) (* x 2))",
+            "(defvar *stock* (list 1 2))",
+        ],
+    );
+    let browser = tile_button(&first, "Listener", "Browser");
+    let opened = click(&mut q, browser);
+    assert!(typed.contains("(:UNCOMMITTED 4)"), "{typed}");
+    assert!(opened.contains("\"* not committed yet\n"), "{opened}");
+    assert!(
+        opened.contains("(:LABEL \"History\" :ENABLED T"),
+        "{opened}"
+    );
+    let history = type_in(&mut q, line, "History", "Enter");
+    for text in [
+        "\"History of cafe\"",
+        "\"Not committed yet\n",
+        "\"price\"",
+        "\"None yet. Commit keeps the definitions",
+        "\"None: this world is kept nowhere",
+    ] {
+        assert!(history.contains(text), "{text}: {history}");
+    }
+    let committed = type_in(&mut q, line, "Commit First version", "Enter");
+    for text in [
+        "(quokka-ui:commit-system \\\"cafe\\\" \\\"First version\\\")",
+        "\"from Commit\"",
+        "\"Changed since commit 1\n",
+        "\"Nothing has changed since the last commit.\n",
+        // For the start page, which says it beside the world's name.
+        "(:UNCOMMITTED 0)",
+    ] {
+        assert!(committed.contains(text), "{text}: {committed}");
+    }
+    assert!(!committed.contains("undefined"), "{committed}");
+    let again = type_in(&mut q, line, "Commit Again", "Enter");
+    assert!(
+        again.contains(
+            "Commit Changes does not apply now: nothing has changed since the last commit."
+        ),
+        "{again}"
+    );
+    let changed = type_forms(
+        &mut q,
+        &typed,
+        &["(defun price (x) (* x 3))", "(defun tax (x) (/ x 10))"],
+    );
+    assert!(changed.contains("\"tax\""), "{changed}");
+    type_forms(&mut q, &changed, &["(setq *stock* (list 9))"]);
+    // The history was drawn again for the new definitions, the commit's
+    // row with it: its number is found in the whole surface.
+    q.post_event("(:resend)");
+    let whole = settle(&mut q);
+    let commit = presentation_of(&whole, "First version");
+    let asking = type_in(&mut q, line, "Roll Back", "Enter");
+    assert!(asking.contains("Roll Back: click a commit."), "{asking}");
+    let asked = select(&mut q, commit);
+    assert!(
+        asked.contains(
+            "Roll cafe back to commit 1, \\\"First version\\\"? Put back as the commit has it: \
+             price. Removed, made since: tax. Your data stays as it is"
+        ),
+        "{asked}"
+    );
+    let yes = node_id(&asked, "BUTTON", " (:LABEL \"Roll Back\" :ENABLED T").expect("yes");
+    let done = click(&mut q, yes);
+    for text in [
+        "(quokka-ui:roll-back-system \\\"cafe\\\" 1)",
+        "cafe is as it was at commit 1: 1 definition put back, 1 removed.",
+    ] {
+        assert!(done.contains(text), "{text}: {done}");
+    }
+    assert!(!done.contains("undefined"), "{done}");
+    // The rollback ran in an entry put above the form waiting at the
+    // bottom, whose editor is the one it was.
+    let checked = at_listener(
+        &mut q,
+        &whole,
+        "(list (price 1) (fboundp 'tax) *stock* (system-changes :cafe))",
+    );
+    assert!(checked.contains("(2 NIL (9) NIL)"), "{checked}");
+    // A reload replays the listener's forms, the commit and the rollback
+    // among them.
+    let (mut again, shown) = reopen(&mut q);
+    let replayed = ask(
+        &mut again,
+        &shown,
+        "(list (mapcar #'quokka-ui:commit-message (quokka-ui:system-commits :cafe)) (cafe::price 1))",
+    );
+    assert!(
+        replayed.contains("((\\\"First version\\\") 2)"),
+        "{replayed}"
+    );
+}
+
+/// The page tells the world its save points in an event, and the history
+/// viewer lists them apart from the commits; *Save Point* asks for a name
+/// and asks the page to keep one, and *Restore Save Point* asks first, then
+/// asks the page to bring the world back.
+#[test]
+fn save_points_are_asked_of_the_page() {
+    let (mut q, first) = listener();
+    let line = command_line(&first);
+    let refused = type_in(&mut q, line, "Save Point", "Enter");
+    assert!(
+        refused.contains(
+            "Save Point does not apply now: this world is kept nowhere, so nothing could keep a save point."
+        ),
+        "{refused}"
+    );
+    q.post_event("(:save-points :kept t :points ((\"s1\" \"Before the change\" 1766224800000)))");
+    settle(&mut q);
+    let history = type_in(&mut q, line, "History", "Enter");
+    for text in [
+        "\"Systems\n",
+        "\"Save points\n",
+        "\"Before the change\"",
+        "\"◆ \"",
+    ] {
+        assert!(history.contains(text), "{text}: {history}");
+    }
+    let named = type_in(&mut q, line, "Save Point Tidy", "Enter");
+    assert!(named.contains("(:SAVE-POINT \"Tidy\")"), "{named}");
+    let point = presentation_before(&history, "\"Before the change\"");
+    let asking = type_in(&mut q, line, "Restore Save Point", "Enter");
+    assert!(asking.contains("click a save point."), "{asking}");
+    let asked = select(&mut q, point);
+    assert!(
+        asked.contains("Bring back the whole world as it was at \\\"Before the change\\\""),
+        "{asked}"
+    );
+    let yes = node_id(
+        &asked,
+        "BUTTON",
+        " (:LABEL \"Restore Save Point\" :ENABLED T",
+    )
+    .expect("yes");
+    let restoring = click(&mut q, yes);
+    assert!(
+        restoring.contains("(:RESTORE-SAVE-POINT \"s1\")"),
+        "{restoring}"
     );
 }
 

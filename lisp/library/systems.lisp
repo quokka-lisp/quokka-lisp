@@ -26,7 +26,11 @@
    (packages :initform nil :accessor %system-package-names)
    (main-view :initform nil :accessor system-main-view)
    (layout :initform nil :accessor system-layout)
-   (documentation :initform nil :accessor %system-documentation)))
+   (documentation :initform nil :accessor %system-documentation)
+   ;; Its commits, the newest first (`history.lisp`, #328). Kept when
+   ;; the system is defined again, as every other slot is not: a commit
+   ;; is history, not an option of the `define-system`.
+   (commits :initform nil :accessor %system-commits)))
 
 (defmethod print-object ((system system) stream)
   (print-unreadable-object (system stream :type t)
@@ -38,6 +42,11 @@
 ;;; (#258).
 (defvar %systems nil)
 (defvar %systems-epoch (list :systems))
+
+;;; A fresh cons whenever a system is committed or rolled back
+;;; (`history.lisp`, #328), for the browser and the history viewer, which
+;;; mark what changed since the last commit.
+(defvar %commits-epoch (list :commits))
 
 (defun systems ()
   (copy-list %systems))

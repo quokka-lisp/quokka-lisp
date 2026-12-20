@@ -41,12 +41,12 @@ extend-text-40 2865
 record-accessor 27
 draw-rectangle 3532
 redisplay-picture 101178
-redisplay-frame 4780
+redisplay-frame 4852
 redisplay-100-rows 3244766
-redisplay-100-button-rows 4700477
-redisplay-100-updating-rows 580131
-redisplay-browser-unchanged 17267
-browser-choose-package 15938236
+redisplay-100-button-rows 4720277
+redisplay-100-updating-rows 580527
+redisplay-browser-unchanged 17303
+browser-choose-package 16252431
 ash-right 119
 ash-left 101
 logand 90

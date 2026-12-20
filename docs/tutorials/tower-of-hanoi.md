@@ -5,8 +5,9 @@
 > should feel like, and it is now a test: `scripts/smoke-wasm.mjs` types its
 > code into the listener form by form and checks each screen it describes.
 > Systems are built (#327): *New System*, *Start Application* and the
-> browser's *Add Definition* work as the tutorial says. Two things in it
-> belong to later steps of phase 7, the history viewer and export. The test
+> browser's *Add Definition* work as the tutorial says, and so do commits
+> and the history viewer (#328). Export belongs to a later step of phase 7
+> (#329). The test
 > types the program into the listener, starting with the `defpackage` and
 > then `(in-package :hanoi)`, which does what *New System* and the edit in
 > section 1 do.
@@ -310,9 +311,12 @@ the one you had.
 
 ## 9. Keeping it
 
-The browser marks `draw-disk` as changed since your last commit. When you
-like the program, commit it from the history viewer with a message such as
-*Tower of Hanoi, first version*. To give the program a desktop of its own,
+The browser marks `draw-disk` with an asterisk, as changed since your last
+commit. When you like the program, type *History* on the command line to
+open the history viewer, which lists what changed, and commit it with a
+message: *Commit Tower of Hanoi, first version*. If a later change goes
+wrong, *Roll Back* on that commit puts the definitions back as they were.
+To give the program a desktop of its own,
 name its main view in the system's definition, which the browser lists
 under the package's *systems*:
 
