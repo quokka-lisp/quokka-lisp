@@ -63,8 +63,8 @@ second argument, and the field's `:check` is a small function that passes
 it along.
 
 The other was what the listener says while the program goes in. Sections 6
-and 7 use `open-editor` and `name-free-p` before section 8 and the end of
-section 7 define them, and the listener warns about each, as SBCL does, in
+and 7 use `editing-p`, `open-editor` and `name-free-p` before they are
+defined, in section 7, section 8 and at the end of section 7, and the listener warns about each, as SBCL does, in
 case the name is a typing mistake. We could have moved the definitions up,
 but the order is the tutorial's argument: the list first, then the
 commands that need an editor, then the editor. So the tutorial keeps its

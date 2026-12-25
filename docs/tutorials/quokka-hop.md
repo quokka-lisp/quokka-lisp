@@ -194,8 +194,10 @@ The game never asks for a key by its position, though. It asks for an
 ```
 
 The settings live in a journalled store, so the player's keys survive a
-crash and the next visit. The store is not private: an exported game ships
-with the default keys you set here.
+crash and the next visit. An exported game ships with the default keys you
+set here: the code that makes them is in the program's text, and your own
+changes to them are not, since the variable is not marked
+`save-with-value`.
 
 ## 5. A level is a picture made of letters
 
@@ -737,8 +739,8 @@ an image from text the way the level is made, one character per pixel:
 
 or load one from a PNG file through a file host, with
 `(load-image #p"browser:/hop/quokka.png")`. An image is a value in the
-world like any other, so it is saved with the world and exported with the
-game. `:scale :fit` scales sprites too; for pixel art, `:smooth nil` keeps
+world like any other, so it is saved with the world, and exported with the
+game when its variable is marked `save-with-value`. `:scale :fit` scales sprites too; for pixel art, `:smooth nil` keeps
 the pixels square.
 
 What an image holds is bytes, in an array of element type

@@ -64,3 +64,18 @@
   (defclass standard-under-2 (under-asking) ())
   :accepted)
 
+
+;;; A class with a metaclass of its own is a type like any other class:
+;;; `subtypep` once took it for a built-in one and never returned (#342).
+(progn
+  (defclass own-metaclass (standard-class) ())
+  (defmethod validate-superclass ((class own-metaclass) (superclass standard-class)) t)
+  (defclass own-a () () (:metaclass own-metaclass))
+  (defclass own-b (own-a) () (:metaclass own-metaclass))
+  :ok)
+(multiple-value-list (subtypep 'own-a 'string))
+(multiple-value-list (subtypep 'integer 'own-a))
+(multiple-value-list (subtypep 'own-b 'own-a))
+(multiple-value-list (subtypep 'own-a 'own-b))
+(multiple-value-list (subtypep 'own-b 'standard-object))
+(multiple-value-list (subtypep '(and own-a string) nil))

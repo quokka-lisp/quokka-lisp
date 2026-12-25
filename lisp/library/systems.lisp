@@ -128,6 +128,20 @@
       (setq %systems-epoch (list :systems))
       system)))
 
+;;; `(save-with-value *levels*)`, written after the variable: its value is
+;;; part of the program, so an export writes it (`export.lisp`, #329),
+;;; where any other variable goes with its `defvar` alone. The definition
+;;; the world records is the whole of the mark; taken out of the package's
+;;; text, the variable is an ordinary one again.
+(defmacro save-with-value (name)
+  `(%check-saved-variable ',name))
+
+(defun %check-saved-variable (name)
+  (unless (and name (symbolp name) (%special-variable-p name) (not (constantp name)))
+    (error "~S is not a variable to save with its value: define it first, with defvar or defparameter."
+           name))
+  name)
+
 ;;; The one value of CLAUSE, which TEST must be true of; DESCRIPTION is what
 ;;; it must be, for the error.
 (defun %system-clause-value (clause test description)

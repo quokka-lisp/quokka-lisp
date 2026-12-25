@@ -243,16 +243,19 @@ appears as just its name.
   (store-remove *cards* card))
 ```
 
-The first two answer with a warning:
+The first two answer with two warnings:
 
 ```
+WARNING: undefined function: EDITING-P
 WARNING: undefined function: OPEN-EDITOR
 NEW-CARD
 ```
 
-`open-editor` is in section 8, and the listener tells you that you used a
-function it does not know yet, in case you mistyped its name. The command is
-defined all the same, and once `open-editor` exists the call finds it. SBCL
+Both functions come later, `editing-p` in section 7 and `open-editor` in
+section 8, and the listener
+tells you that you used a function it does not know yet, in case you
+mistyped its name. The command is defined all the same, and once the
+functions exist the calls find them. SBCL
 says the same thing in the same situation, as a style warning.
 
 `new-card` has `:bar t`, so it sits in the tile's command bar above the
@@ -528,7 +531,8 @@ Email and Notes. No card was lost, and nothing was restarted.
 
 ## 11. Keeping it, and giving it away
 
-*Commits are built; export is a later step of phase 7 (#329).*
+*Commits are built, and so is export as files, `Export System rolodex`;
+export as a web page is the next step of phase 7 (#329).*
 
 Commit when you are happy: *History* opens the history viewer, and *Commit
 Rolodex, first version* commits. Rolling back to a commit later puts the

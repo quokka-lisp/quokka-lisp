@@ -609,6 +609,7 @@ them, applied in order.
 | `(:theme-inks ((ink light dark)...))` | inks added to the theme, or given new colours |
 | `(:upload)` | ask the person to choose a file, and send its text back as an `:upload` event (#306) |
 | `(:download name text)` | save TEXT on the person's computer as a file called NAME (#306) |
+| `(:download-files archive (name text)...)` | save the files on the person's computer as one zip archive called ARCHIVE: an exported system (#329) |
 | `(:save-point name)` | keep the world as it is now, data and all, as a save point called NAME; the page answers with `:save-points` (#328) |
 | `(:restore-save-point id)` | make save point ID the world and open it again: the page replaces the world, which ends (#328) |
 | `(:forget-save-point id)` | remove save point ID; the page answers with `:save-points` (#328) |

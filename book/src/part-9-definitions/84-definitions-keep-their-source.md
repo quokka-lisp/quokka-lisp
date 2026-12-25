@@ -95,8 +95,10 @@ from. `eval` has only the form, so a definition made by `eval` keeps its
 form and no text.
 
 Which forms define what is a table, from `defun` (a function) and
-`defmacro` (a macro) to `defpackage` (a package), eighteen operators in all.
-A program's own `def...` macro is not in it: there is no telling from a name
+`defmacro` (a macro) to `defpackage` (a package). Common Lisp's operators
+were the whole table until the environment had defining operators of its
+own; `define-viewer`, `define-command` and their relatives are in it since
+chapter 139, which tells how their absence was found. A program's own `def...` macro is not in it: there is no telling from a name
 what, if anything, a macro defines.
 
 The world's own definitions, the library and the compiler, are not

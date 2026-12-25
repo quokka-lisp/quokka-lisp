@@ -115,6 +115,10 @@
         (setf (gethash name %presentation-methods) (acons type function methods)))
     name))
 
+(defun %remove-presentation-method (name type)
+  (setf (gethash name %presentation-methods)
+        (remove type (gethash name %presentation-methods) :key #'car)))
+
 ;;; The function for the generic function NAME and presentation TYPE, or
 ;;; nil.
 (defun %find-presentation-method (name type)

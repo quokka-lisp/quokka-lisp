@@ -30,12 +30,12 @@
 ;;; The person's definitions whose home is PACKAGE and which have text of
 ;;; their own, the package's `defpackage` first and then in the package's
 ;;; order. A definition that a person's macro made inside a `progn` has
-;;; no text, and so no stretch.
-(defun %package-text-definitions (package)
+;;; no text, and so no stretch; an export asks for those too, ALL (#329).
+(defun %package-text-definitions (package &optional all)
   (let ((found nil))
     (maphash (lambda (key definition)
                (declare (ignore key))
-               (when (and (definition-text definition)
+               (when (and (or all (definition-text definition))
                           (eq (%definition-home definition) package))
                  (push definition found)))
              %definitions)
@@ -70,12 +70,33 @@
       (let ((own (and definitions (eq (definition-kind (car definitions)) :package)
                       (car definitions))))
         (when own
-          (stretch (definition-text own) (%stretch-label own)))
+          (stretch (%text-in-package own package) (%stretch-label own)))
         (stretch (%in-package-text package) "")
         (dolist (definition (if own (cdr definitions) definitions))
-          (stretch (definition-text definition) (%stretch-label definition)))))
+          (stretch (%text-in-package definition package) (%stretch-label definition)))))
     (write-string (format nil "~%") out)
     (values (get-output-stream-string out) (nreverse margin))))
+
+;;; DEFINITION's text as PACKAGE's text holds it: its own, or its form
+;;; printed when it has none, or when it was written in another package,
+;;; `(defun shop::price ...)` in COMMON-LISP-USER, and its text read in
+;;; PACKAGE would mean something else.
+(defun %text-in-package (definition package)
+  (let ((text (definition-text definition)))
+    (if (and text
+             (or (member (definition-package definition) (list nil package))
+                 (eq (definition-kind definition) :package)
+                 (equal (ignore-errors
+                          (let ((*package* package)
+                                (*readtable* %standard-readtable)
+                                (*read-base* 10)
+                                (*read-eval* nil))
+                            (read-from-string text)))
+                        (definition-form definition))))
+        text
+        (with-standard-io-syntax
+          (let ((*package* package) (*print-case* :downcase) (*print-circle* t))
+            (prin1-to-string (definition-form definition)))))))
 
 ;;; "PRICE v2": what a stretch defines, and which version of it the world
 ;;; has.
@@ -242,9 +263,9 @@
                (let ((now (gethash (cons kind name) %definitions))
                      (shown (find (cons kind name) (%text-shown viewer)
                                   :key #'definition-key :test #'equal)))
-                 (cond ((and now (equal (definition-text now) (second stretch))))
+                 (cond ((and now (equal (%text-in-package now package) (second stretch))))
                        ((and now shown (not (eq now shown))
-                             (equal (definition-text shown) (second stretch)))
+                             (equal (%text-in-package shown package) (second stretch)))
                         (push (cons kind name) kept))
                        (t (push (second stretch) run))))))))
     (setq keys (nreverse keys) run (nreverse run))

@@ -39,11 +39,22 @@
   (let ((name (definition-name definition)))
     (case (definition-kind definition)
       (:package (find-package name))
-      (:method (let ((home (%name-home (car name))))
-                 (if (and home (plusp (definition-number definition)) (%system-package-p home))
-                     (or (definition-package definition) home)
-                     home)))
+      ((:method :presentation-method)
+       (let ((home (%name-home (car name))))
+         (if (and home (plusp (definition-number definition))
+                  (or (%system-package-p home)
+                      (%same-system-p home (definition-package definition))))
+             (or (definition-package definition) home)
+             home)))
       (t (or (%name-home name) (definition-package definition))))))
+
+;;; Are PACKAGE and OTHER in one system? A method one of its packages has
+;;; for a generic function of another belongs with the code it was written
+;;; with, whose classes it names, and not with the function's package, which
+;;; may be loaded before those classes are there (#329).
+(defun %same-system-p (package other)
+  (let ((system (package-system package)))
+    (and system other (eq system (package-system other)))))
 
 (defun %name-home (name)
   (cond ((symbolp name) (symbol-package name))
@@ -134,12 +145,15 @@
 ;;; made of first, as a file of it would begin.
 (defvar %browser-kinds
   '((:package . "package") (:system . "systems") (:constant . "constants") (:variable . "variables")
-    (:type . "types") (:structure . "structures") (:class . "classes")
+    (:saved-value . "saved with their values")
+    (:ink . "inks") (:type . "types") (:structure . "structures") (:class . "classes")
     (:condition . "conditions") (:macro . "macros") (:symbol-macro . "symbol macros")
     (:compiler-macro . "compiler macros") (:setf-expander . "setf expanders")
     (:method-combination . "method combinations")
+    (:presentation-type . "presentation types")
+    (:presentation-method . "presentation methods") (:layout . "layouts")
     (:generic-function . "generic functions") (:method . "methods")
-    (:function . "functions")))
+    (:command . "commands") (:function . "functions")))
 
 ;;; PACKAGE's definitions, as a list of (heading definition...), in the
 ;;; order of `%browser-kinds`, each kind in the package's order. The
@@ -378,6 +392,7 @@
     (case (definition-kind definition)
       ((:package :system) (format nil "~A" name))
       (:method (format nil "~S~{ ~S~} ~S" (first name) (second name) (third name)))
+      (:presentation-method (format nil "~S ~S" (first name) (second name)))
       ;; A symbol is listed in its home package, where it prints without
       ;; a prefix; its name alone is a tenth of the cost of printing it.
       (t (if (symbolp name) (symbol-name name) (prin1-to-string name))))))

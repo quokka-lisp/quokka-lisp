@@ -140,7 +140,7 @@
 ;;; The kinds of definition that replace what a name is (`%definition-kinds`).
 (defvar %locked-kinds
   '(:function :generic-function :macro :type :class :structure :condition
-    :constant :compiler-macro :setf-expander :symbol-macro))
+    :constant :compiler-macro :setf-expander :symbol-macro :command :ink))
 
 (defun %system-symbol-p (symbol)
   (let ((home (symbol-package symbol)))
@@ -195,9 +195,17 @@
 ;;; parts of a top-level `progn`, which are recorded one by one (`%eval-part`).
 (defvar %part-source nil)
 
+;;; Expanded a step at a time: a program's own macro may expand into one
+;;; defining form, which is recorded as a part of a `progn` is, and which
+;;; `macroexpand` would go straight past (#341). The two values are taken as
+;;; a list, since a call inside `multiple-value-bind` is no tail call: this
+;;; function would stay on the stack below what a person's form calls, and
+;;; in every backtrace.
 (defun %eval-in (form context)
-  (let ((form (macroexpand form)))
-    (cond ((not (consp form)) (funcall (%compile-in context form)))
+  (let* ((expansion (multiple-value-list (macroexpand-1 form)))
+         (form (car expansion)))
+    (cond ((cadr expansion) (%eval-part form context))
+          ((not (consp form)) (funcall (%compile-in context form)))
           ((eq (car form) 'progn) (%eval-each (cdr form) nil context))
           ((eq (car form) 'eval-when)
            (if (or (member :execute (cadr form)) (member 'eval (cadr form)))
@@ -324,8 +332,20 @@
                    (let ((name (%function-name function))) (if (eq name 'lambda) nil name))))
          (definition (and name (symbolp name) (find-definition name :function))))
     (if (and definition (eq (definition-object definition) function))
-        (values (%defun-lambda (definition-form definition)) t name)
+        (values (%defun-lambda (%definition-defun definition)) t name)
         (values nil t name))))
+
+;;; The `defun` DEFINITION, a function's, is or stands for: a command's is
+;;; written with its options beside its name and a type beside a parameter
+;;; (#341).
+(defun %definition-defun (definition)
+  (let ((form (definition-form definition)))
+    (if (and (eq (definition-kind definition) :command)
+             (consp form) (consp (cdr form)) (consp (cddr form)) (listp (third form)))
+        `(defun ,(definition-name definition)
+             ,(mapcar (lambda (p) (if (consp p) (car p) p)) (third form))
+           ,@(cdddr form))
+        form)))
 
 ;;; `(defun name lambda-list . body)` as the lambda expression of its
 ;;; function: the body in the implicit block `defun` puts it in, after its

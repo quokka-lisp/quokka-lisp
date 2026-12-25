@@ -341,8 +341,8 @@ A system cannot be removed, and its packages cannot be moved between
 systems from the browser, only by editing the definitions. Its
 documentation is kept and shown nowhere yet. A system says nothing about
 what it needs from other systems, which ASDF's `:depends-on` says, because
-nothing here is loaded; when export (step G) gives a program to someone
-else, what it needs will matter.
+nothing here is loaded. It matters now that an export gives a program to
+someone else (chapter 139).
 
 Only strings and types with their own `parse-input` can be typed, and a
 typed argument is not completed as a name in the listener is (chapter

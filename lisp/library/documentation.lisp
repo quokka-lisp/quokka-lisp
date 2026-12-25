@@ -41,7 +41,7 @@
 
 ;;; The definition kinds each documentation type of a symbol looks in.
 (defvar %documentation-kinds
-  '((function :function :macro :generic-function)
+  '((function :function :command :macro :generic-function)
     (variable :variable :constant)
     (type :type :class :structure :condition)
     (structure :structure)
@@ -69,7 +69,7 @@
 (defun %form-documentation (kind form)
   (let ((rest (cddr form)))
     (case kind
-      ((:function :macro :type :compiler-macro)
+      ((:function :command :macro :type :compiler-macro)
        (and (consp rest) (%body-documentation (cdr rest))))
       ((:variable :constant)
        (and (consp rest) (stringp (second rest)) (second rest)))

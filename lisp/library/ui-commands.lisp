@@ -77,9 +77,7 @@
                         :confirm ,(%command-option-function confirm first rest)
                         ;; Its documentation, or else the body's string,
                         ;; found as `defun` finds one, among the leading
-                        ;; declarations, which the help lists (#335): the
-                        ;; `defun` above is not a recorded definition of
-                        ;; its own.
+                        ;; declarations, which the help lists (#335).
                         :documentation ,(or (getf options :documentation)
                                             (%body-documentation body))
                         :arguments (list ,@(mapcar (lambda (p)
@@ -112,6 +110,12 @@
         (setq %commands (append %commands (list command))))
     (setq %commands-epoch (list :commands))
     name))
+
+;;; What `remove-definition` does to a command's definition (#341), with
+;;; its function.
+(defun %remove-command (name)
+  (setq %commands (remove name %commands :key #'command-name)
+        %commands-epoch (list :commands)))
 
 ;;; A command's `:keys` are a list of keys, each a keyword, a character, or
 ;;; a list of modifiers ending in one of those. Checked when the command is

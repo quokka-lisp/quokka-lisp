@@ -6,8 +6,8 @@
 > code into the listener form by form and checks each screen it describes.
 > Systems are built (#327): *New System*, *Start Application* and the
 > browser's *Add Definition* work as the tutorial says, and so do commits
-> and the history viewer (#328). Export belongs to a later step of phase 7
-> (#329). The test
+> and the history viewer (#328). *Export System hanoi* writes the program
+> as files; export as a web page is the next step (#329). The test
 > types the program into the listener, starting with the `defpackage` and
 > then `(in-package :hanoi)`, which does what *New System* and the edit in
 > section 1 do.

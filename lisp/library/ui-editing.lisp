@@ -1037,7 +1037,7 @@
          (let* ((definition (or (find-definition symbol (if (macro-function symbol) :macro :function))
                                 (find-definition symbol :function)
                                 (find-definition symbol :macro)))
-                (form (and definition (definition-form definition))))
+                (form (and definition (%definition-defun definition))))
            (and (consp form) (consp (cdr form)) (consp (cddr form)) (listp (third form))
                 (list (third form)))))
         (t nil)))

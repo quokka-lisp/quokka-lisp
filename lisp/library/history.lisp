@@ -144,7 +144,11 @@
         (restore nil) (remove nil) (keep nil))
     (dolist (old committed)
       (let ((current (gethash (definition-key old) %definitions)))
-        (unless (and current (%same-definition-p old current))
+        ;; Put back too when another kind of definition has taken its name
+        ;; since the commit, a command where the commit has a function.
+        (unless (and current (%same-definition-p old current)
+                     (or (not (%superseded-p (definition-kind old) (definition-name old)))
+                         (%committed-function old committed)))
           (push old restore))))
     (dolist (definition (%system-definitions-now system))
       (unless (%committed-definition (definition-key definition) committed)
@@ -152,7 +156,34 @@
                  (not (eq (definition-kind definition) :variable)))
             (push definition remove)
             (push definition keep))))
-    (values (nreverse restore) remove (nreverse keep))))
+    (values (%function-last (nreverse restore) committed) remove (nreverse keep))))
+
+;;; The definition among COMMITTED that had taken the function of
+;;; DEFINITION's name over from it by then, if any: a function made a
+;;; command leaves both records, and the later one is what the name does.
+(defun %committed-function (definition committed)
+  (let ((latest definition))
+    (when (member (definition-kind definition) %function-kinds)
+      (dolist (other committed)
+        (when (and (member (definition-kind other) %function-kinds)
+                   (equal (definition-name other) (definition-name definition))
+                   (> (definition-number other) (definition-number latest)))
+          (setq latest other))))
+    (if (eq latest definition) nil latest)))
+
+;;; RESTORE in an order that leaves each name the function COMMITTED has:
+;;; the records taken over by another come first, and that other is put
+;;; back after them, though it may not have changed itself.
+(defun %function-last (restore committed)
+  (let* ((older (remove-if-not (lambda (old) (%committed-function old committed)) restore))
+         (functions (mapcar (lambda (old) (%committed-function old committed)) older)))
+    (if (null older)
+        restore
+        (append older
+                (remove-if-not (lambda (old)
+                                 (and (not (member old older))
+                                      (or (member old restore) (member old functions))))
+                               committed)))))
 
 ;;; Roll SYSTEM back to its commit numbered NUMBER: each definition the
 ;;; commit has is put back as it was, by loading its text again as a file
@@ -222,6 +253,7 @@
     (case (definition-kind definition)
       ((:package :system) (format nil "~A" name))
       (:method (format nil "~(~S~)~{ ~(~S~)~} ~(~S~)" (first name) (second name) (third name)))
+      (:presentation-method (format nil "~(~S~) ~(~S~)" (first name) (second name)))
       (t (if (symbolp name) (string-downcase (symbol-name name)) (format nil "~(~S~)" name))))))
 
 ;;; What the page's start page says of a world beside its name: how many
@@ -400,7 +432,7 @@
                   (write-string (%history-definition-label (second change)) stream)))
               (formatting-cell (stream)
                 (with-ink (stream +dim+)
-                  (write-string (string-downcase (symbol-name (definition-kind (second change))))
+                  (write-string (string-downcase (%kind-name (definition-kind (second change))))
                                 stream))))))
         (%history-note stream "Nothing has changed since the last commit."))
     (terpri stream)

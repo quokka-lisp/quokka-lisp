@@ -860,12 +860,18 @@
 ;;; the type its name names, since every built-in and structure class's
 ;;; name is one.
 (defun %class-ctype (class)
-  (if (member (class-of class) (list (find-class 'standard-class)
-                                     (find-class 'funcallable-standard-class)
-                                     (find-class 'forward-referenced-class)
-                                     (find-class 'condition-class)))
-      (%kind-ctype :instance (list (list (list class))))
-      (%parse-type (%class-name class))))
+  (let ((defined (list (find-class 'standard-class)
+                       (find-class 'funcallable-standard-class)
+                       (find-class 'forward-referenced-class)
+                       (find-class 'condition-class)))
+        (metaclass (class-of class)))
+    ;; A metaclass of a program's own is a subclass of one of these
+    ;; (#342). Its classes were once taken for built-in ones, whose name
+    ;; led back to the class, and the question never ended.
+    (if (or (member metaclass defined)
+            (some (lambda (each) (member each defined)) (%class-precedence-list metaclass)))
+        (%kind-ctype :instance (list (list (list class))))
+        (%parse-type (%class-name class)))))
 
 (defun %parse-compound (head specifier)
   (case head

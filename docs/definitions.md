@@ -45,7 +45,11 @@ in hand.
    new primitive, `%function-name`, reads from the function object. Kinds
    are function, macro, generic function, method, variable, constant,
    class, structure, condition, type, setf expander, compiler macro, symbol
-   macro, method combination and package, from eighteen defining operators;
+   macro, method combination and package, from Common Lisp's defining
+   operators, and since #341 system, command, layout, ink, presentation
+   type, presentation method and saved value, from Quokka's own (a viewer
+   is recorded as the class it is, and a command answers for the function
+   of its name);
    a program's own `def...` macro is not recorded, since nothing says what
    it defines. Rejected: a slot on the
    `Function` object, which needs Rust, the image format and the verifier,
@@ -92,9 +96,10 @@ system's text as the first version of the new definition.
 ## Limits, known and accepted
 
 - A definition is recorded when its top-level form returns. The
-  definitions inside a top-level `progn`, or inside what a program's own
-  macro expands into, are recorded one by one as each returns, with what
-  each refers to (#184); they keep no text of their own. A macro used as a
+  definitions inside a top-level `progn`, or in what a program's own
+  macro expands into, one or several (#341), are recorded one by one as each returns, with what
+  each refers to (#184); they keep no text of their own, and an export
+  writes them from their forms (#329). A macro used as a
   `setf` place is noted by `setf`, which expands it, since the compiler
   never sees it.
 - The names are exported from `QUOKKA-DEBUG`: `find-definition`,

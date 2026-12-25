@@ -389,6 +389,9 @@ case and compares vectors element by element.
 <a id="event-loop"></a>
 **Event loop.** The loop at the heart of a browser tab, and of most programs with a user interface: take the next thing to do from a queue (a key pressed, a timer firing, some data arriving), run the code for it to the end, and take the next. While one piece of code runs, the page neither repaints nor reacts, which is why Quokka runs in [slices](#slice). ([2](part-1-substrate/02-why-the-interpreter-cannot-call-itself.md), [31](part-5-the-image/31-asking-the-outside-world.md))
 
+<a id="export"></a>
+**Export.** A [system](#system) written out so that it can leave its world: in Quokka, one file for each of its packages, a file that loads them, and the values of the variables marked `save-with-value`. Private objects are refused and private stores are written empty. Not to be confused with `export`, the function that makes a symbol [external](#external-symbol). ([139](part-15-environment/139-a-system-written-as-files.md))
+
 <a id="expander"></a>
 **Expander.** The function behind a [macro](#macro): given the macro form and the environment it is expanded in, it returns the form to use instead. Common Lisp defines it as a function of exactly those two arguments, which `macro-function` returns; the macro's lambda list takes the form apart inside it. Quokka's expanders took only the argument forms until step AC, which is why `&whole` was missing. ([64](part-6-self-hosting/64-what-a-macro-is-given.md))
 
@@ -1400,6 +1403,9 @@ uses the low three bits, which are free because heap objects are aligned to
 here, collecting garbage at every opportunity and checking the heap afterwards —
 so latent bugs fail on the first test run rather than the thousandth.
 ([6](part-1-substrate/06-cheneys-algorithm.md))
+
+<a id="topological-sort"></a>
+**Topological sort.** Putting things in an order in which each comes after everything it depends on, as a file is loaded after the packages it uses. There is one exactly when nothing depends on itself by way of the others. ([139](part-15-environment/139-a-system-written-as-files.md))
 
 <a id="tracing"></a>
 **Tracing.** Following references from the [roots](#root) to find everything

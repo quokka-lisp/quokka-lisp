@@ -358,6 +358,17 @@ removes those made since, asking first; variables and their data stay. A
 *Save Point Before the migration* makes one, and *Restore Save Point* on
 one, which asks first, reopens the world as it was then. The start page
 says how many definitions have changed since their last commit.
+*Export System shop*, or `(quokka-ui:export-system "shop")`, writes the
+system as files (#329): one for each package, `system.lisp`, which loads
+them, and `values.lisp`. The browser saves them as `shop.zip`, and they
+stay on the world's file host under `shop/`; `(load "shop/system.lisp")`
+loads them in another world. A variable goes with its `defvar` alone,
+unless you write `(quokka-ui:save-with-value *levels*)` after it, which
+sends its value too; an instance in it needs a `make-load-form` method. A
+value that cannot be written, or a private object outside its private
+store, stops the export and shows the way to it. A method on
+`quokka-stores:object-for-export` says what is written in an object's
+place.
 `(open-viewer 'some-viewer)` at the listener
 splits the tile with the focus and shows a new viewer in the other half;
 `docs/tutorials/tower-of-hanoi.md` builds one, and its code, as it is typed,
@@ -502,7 +513,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3677 :REPLACED 2594)`, and the numbers
+- Every rebuild reports `(:FORMS 3791 :REPLACED 2685)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its

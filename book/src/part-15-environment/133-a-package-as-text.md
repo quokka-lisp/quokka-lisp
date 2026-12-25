@@ -6,11 +6,10 @@
 > one text, the way a file would hold it, so that several definitions can
 > be changed together and put in another order, and installing the text
 > does to the world exactly what was done to the text. It is also the text
-> a system's export will write, one file per package, in a later step.
+> a system's export writes, one file per package (chapter 139).
 
-*Status: done, step B2 of phase 7 (#334). Exporting a system, which writes
-this text to files, is step F (#329), and writing it to a home directory
-on each commit is step G (#330).*
+*Status: done, step B2 of phase 7 (#334). Writing this text to a home
+directory on each commit is step G (#330) and is not built yet.*
 
 ## Why one text
 
@@ -320,7 +319,9 @@ is gone the next time the text is made. The design gives a file's opening
 comments to its package, and the package has no place for them yet. A
 definition that a person's own macro made inside a `progn` has no text of
 its own and so no stretch, and the macro call that made it is not in the
-text either. A text that uses `#.` does not install, since it is read with
+text either; an export writes it from its form (chapter 139). Until that
+chapter's step a viewer, a command and a layout were missing from the text
+too, for the same reason. A text that uses `#.` does not install, since it is read with
 `*read-eval*` false. A line typed directly in front of a stretch's first
 line counts as the stretch before's, so the dot appears on the wrong one
 until the install, which cuts the text properly. A system (chapter 136)

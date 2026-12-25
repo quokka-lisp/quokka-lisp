@@ -87,6 +87,8 @@ code_checks() {
     node scripts/smoke-wasm.mjs
     say "the page's storage, against a directory kept in memory"
     node scripts/storage-test.mjs
+    say "the archive an exported system is saved as"
+    node scripts/zip-test.mjs
     say "the page in a headless browser"
     ./scripts/smoke-browser.sh
   else

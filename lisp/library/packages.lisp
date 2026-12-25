@@ -723,8 +723,12 @@
       (cond ((eq (car option) :nicknames)
              (let ((nicknames (%designator-names (cdr option))))
                (%check-names-free (%package-name package) nicknames package)
+               ;; Evaluated again, it adds only what the package lacks.
                (setf (%package-nicknames package)
-                     (append (%package-nicknames package) nicknames))))
+                     (append (%package-nicknames package)
+                             (remove-if (lambda (name)
+                                          (%string-member name (%package-nicknames package)))
+                                        nicknames)))))
             ((eq (car option) :shadow) (shadow (cdr option) package))
             ((eq (car option) :shadowing-import-from)
              (shadowing-import (%symbols-from (second option) (cddr option)) package))))
@@ -911,6 +915,8 @@
     ;; `systems.lisp` (#327)
     "DEFINE-SYSTEM" "FIND-SYSTEM" "SYSTEMS" "SYSTEM" "SYSTEM-NAME" "SYSTEM-PACKAGES"
     "SYSTEM-MAIN-VIEW" "SYSTEM-LAYOUT" "PACKAGE-SYSTEM" "START-APPLICATION" "NEW-SYSTEM"
+    ;; exporting one (`export.lisp`, #329)
+    "SAVE-WITH-VALUE" "EXPORT-SYSTEM"
     ;; `history.lisp` (#328)
     "COMMIT" "COMMIT-SYSTEM" "COMMIT-SYSTEM-NAME" "COMMIT-NUMBER" "COMMIT-MESSAGE" "COMMIT-TIME"
     "COMMIT-DEFINITIONS" "SYSTEM-COMMITS" "SYSTEM-CHANGES" "ROLL-BACK-SYSTEM"
@@ -961,7 +967,10 @@
     "STORE-ITEMS" "STORE-UPDATE" "WITH-TRANSACTION" "OBJECT-STORE" "STORE-NAME"
     "STORE-JOURNALLED" "STORE-PRIVATE" "CHANGED-OUTSIDE-TRANSACTION" "CHANGED-STORE"
     "CHANGED-OBJECT" "JOURNAL-CHANGE" "CHANGE-UNJOURNALLED" "REPLAY-DATA-JOURNAL"
-    "STORE-UNDO" "STORE-CAN-UNDO-P" "STORE-UNDO-LIMIT"))
+    "STORE-UNDO" "STORE-CAN-UNDO-P" "STORE-UNDO-LIMIT"
+    ;; what an export asks (#329)
+    "OBJECT-FOR-EXPORT" "PRIVATE-OBJECT-EXPORTED" "EXPORT-ERROR" "EXPORT-ERROR-OBJECT"
+    "EXPORT-ERROR-PATH" "EXPORT-ERROR-REASON"))
 
 ;;; Sort every symbol in the Rust system table into a package: each of the
 ;;; standard's 978 names into `COMMON-LISP`, as an external symbol — creating

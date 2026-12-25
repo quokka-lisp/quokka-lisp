@@ -315,6 +315,6 @@
   (let ((found (or (find-definition name :function)
                    (find-definition name :generic-function)
                    (find-definition name :macro)
-                   (let ((all (remove-if-not #'definition-text (definitions-named name))))
+                   (let ((all (remove-if-not #'definition-text (%definitions-to-show name))))
                      (and all (null (cdr all)) (car all))))))
     (and found (definition-text found) found)))

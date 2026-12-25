@@ -16,6 +16,7 @@
 
 import { readForms, print, isSym, kw, Sym } from "./sexp.js";
 import { prepare, marks, nameAround } from "./delimiters.js";
+import { zip } from "./zip.js";
 
 // ---------------------------------------------------------------------------
 // The model
@@ -218,6 +219,17 @@ export class Model {
           this.notify("download", args[0], args[1]);
         }
         break;
+      case "download-files": {
+        // Export System (#329): `(:download-files archive (name text)...)`,
+        // saved as one zip archive called ARCHIVE.
+        const [archive, ...files] = args;
+        if (typeof archive === "string" &&
+            files.every((file) => Array.isArray(file) && file.length === 2 &&
+                                  file.every((part) => typeof part === "string"))) {
+          this.notify("download", archive, zip(files));
+        }
+        break;
+      }
       case "save-point":
       case "restore-save-point":
       case "forget-save-point":
@@ -798,9 +810,11 @@ export class View {
     input.click();
   }
 
-  saveFile(name, text) {
+  // CONTENTS is a file's text, or an archive's bytes.
+  saveFile(name, contents) {
     if (typeof document === "undefined") return;
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    const type = typeof contents === "string" ? "text/plain;charset=utf-8" : "application/zip";
+    const url = URL.createObjectURL(new Blob([contents], { type }));
     const link = Object.assign(document.createElement("a"), { href: url, download: name });
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);

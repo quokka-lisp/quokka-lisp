@@ -49,7 +49,7 @@ in [the book](book/README.md).
 | **Files** | `open`, `with-open-file`, `probe-file`, `delete-file`, `rename-file` and character file streams, on the image host: files kept in the world's heap, so a snapshot keeps them; a string names a file, in the browser and the terminal alike; *Upload File* and *Download File* in the browser's listener ([#306](https://github.com/quokka-lisp/quokka-lisp/issues/306)) |
 | **Stores and journals** | classes whose instances live in a store, changed inside transactions that are journalled; `store-undo`, which reverses a store's last transactions and survives a reload, since replay rebuilds the history from the values it overwrites ([#305](https://github.com/quokka-lisp/quokka-lisp/issues/305)); a world in the browser keeps two snapshots and two journals: every listener form with the host's answers, evaluated again on a reload, and the transactions commands make; a form not run again comes back marked; the system's own definitions keep their source text in the image ([#145](https://github.com/quokka-lisp/quokka-lisp/issues/145), [#209](https://github.com/quokka-lisp/quokka-lisp/issues/209), [#219](https://github.com/quokka-lisp/quokka-lisp/issues/219)) |
 | **Help while you type** | in every Lisp editor: history on Up, Tab and Enter indent as SLIME does and Tab completes on a line already indented, matching and unmatched delimiters marked, and Alt-. on a name opens its definition ([#200](https://github.com/quokka-lisp/quokka-lisp/issues/200)–[#203](https://github.com/quokka-lisp/quokka-lisp/issues/203), [#322](https://github.com/quokka-lisp/quokka-lisp/issues/322)) |
-| **The definition editor** | one definition's text in an editor of its own, opened by *Edit*, `ed` or *New Definition*; Cmd-Enter installs it by running it in the listener, read in the definition's package, journalled and replayed like any form; *Revert*, a title that says when the text is edited or the world has a newer version, and *Close* that asks first ([#324](https://github.com/quokka-lisp/quokka-lisp/issues/324)); a browser of packages and their definitions by kind ([#325](https://github.com/quokka-lisp/quokka-lisp/issues/325)); a person's package as one text, with a margin naming each definition and its version, whose install runs only what changed, removes what was taken out and keeps the text's order ([#334](https://github.com/quokka-lisp/quokka-lisp/issues/334)); desktops, one per task, with a strip to switch between them and a desktop made from a layout template ([#326](https://github.com/quokka-lisp/quokka-lisp/issues/326)); help on F1, every command and every key, made from the commands themselves ([#335](https://github.com/quokka-lisp/quokka-lisp/issues/335)); systems, *New System* and *Start Application*, and arguments typed on the command line ([#327](https://github.com/quokka-lisp/quokka-lisp/issues/327)); tiles resized by dragging the gap between them ([#337](https://github.com/quokka-lisp/quokka-lisp/issues/337)); commits of a system's definitions, rolling back to one, named save points of the whole world, and a history viewer that lists them ([#328](https://github.com/quokka-lisp/quokka-lisp/issues/328)) |
+| **The definition editor** | one definition's text in an editor of its own, opened by *Edit*, `ed` or *New Definition*; Cmd-Enter installs it by running it in the listener, read in the definition's package, journalled and replayed like any form; *Revert*, a title that says when the text is edited or the world has a newer version, and *Close* that asks first ([#324](https://github.com/quokka-lisp/quokka-lisp/issues/324)); a browser of packages and their definitions by kind ([#325](https://github.com/quokka-lisp/quokka-lisp/issues/325)); a person's package as one text, with a margin naming each definition and its version, whose install runs only what changed, removes what was taken out and keeps the text's order ([#334](https://github.com/quokka-lisp/quokka-lisp/issues/334)); desktops, one per task, with a strip to switch between them and a desktop made from a layout template ([#326](https://github.com/quokka-lisp/quokka-lisp/issues/326)); help on F1, every command and every key, made from the commands themselves ([#335](https://github.com/quokka-lisp/quokka-lisp/issues/335)); systems, *New System* and *Start Application*, and arguments typed on the command line ([#327](https://github.com/quokka-lisp/quokka-lisp/issues/327)); tiles resized by dragging the gap between them ([#337](https://github.com/quokka-lisp/quokka-lisp/issues/337)); commits of a system's definitions, rolling back to one, named save points of the whole world, and a history viewer that lists them ([#328](https://github.com/quokka-lisp/quokka-lisp/issues/328)); a system exported as files, with the values of the variables marked for it and never a private object ([#329](https://github.com/quokka-lisp/quokka-lisp/issues/329)) |
 | **`loop` and a book's first needs** | `loop` ported from MIT LOOP as SBCL has it, `random`, `get-universal-time` and `time`, `documentation`, `y-or-n-p`, `~T` ([#146](https://github.com/quokka-lisp/quokka-lisp/issues/146)) |
 | **The display** | output records with identities, viewers that redraw by reconciliation, a command loop that reads the page's events, the listener as live text, and pictures (`with-drawing`, `draw-rectangle*` and kin, `with-translation`, `with-scaling`) sent as SVG; all in Lisp, in packages `QUOKKA-UI` and `QUOKKA-ENV` ([#134](https://github.com/quokka-lisp/quokka-lisp/issues/134), [`docs/display.md`](docs/display.md)) |
 | **`defstruct`** | all of CLHS 8: a structure is an object of its own type, printed as `#S(...)` and read back; `:include`, BOA constructors, `:conc-name`, `:type list`/`vector`, `:print-function`, slot options (#73) |
@@ -90,9 +90,10 @@ No single-floats or complex numbers, no pretty printer and no pathnames:
 files are on the image host only, named by strings, and only of
 characters.
 
-Export and file sync, the rest of the environment you would do daily
-work in, are phase 7, whose editor of one definition, browser of
-packages, package text, desktops, systems and commits are built, and
+Export as a web page and file sync, the rest of the environment you would
+do daily work in, are phase 7, whose editor of one definition, browser of
+packages, package text, desktops, systems, commits and export as files are
+built, and
 images, sound and a frame clock for games are phase 8, the two swapped on
 4 Dec 2026 ([#323](https://github.com/quokka-lisp/quokka-lisp/issues/323);
 [`docs/design.md`](docs/design.md), *Roadmap*). Speed is measured but not yet where we want it: a key at the
@@ -183,6 +184,27 @@ tutorials run as written, in full.
   dies half way is finished when the world next opens. The browser and the
   start page mark what changed since the last commit, and *History* lists
   the changes, the commits and the save points.
+- **Quokka's own definitions have a text** ([#341](https://github.com/quokka-lisp/quokka-lisp/issues/341)).
+  Commands, viewers, layouts, inks, presentation types and presentation
+  methods are recorded as definitions with their text. Until this a
+  package's text, a commit and a rollback left them out without a word.
+  A program's own macro that expands into a single definition has it
+  recorded too, installing a package's text no longer runs a definition
+  again because it was typed in another package, and rolling back a
+  function that has become a command since brings the function back.
+- **A system exported as files** ([#329](https://github.com/quokka-lisp/quokka-lisp/issues/329),
+  its first half). *Export System hop* writes each package's text, a file
+  that loads them in order, and the values of the variables marked
+  `(save-with-value *levels*)`, as forms that make them again through
+  `make-load-form`, with what they share still shared. The browser saves
+  the files as one zip archive. A value that cannot be written stops the
+  export with the path to it, and so does a private object;
+  `object-for-export` says what an export writes in an object's place, and
+  a private store is written empty.
+- **`subtypep` answers for a class with a metaclass of its own**
+  ([#342](https://github.com/quokka-lisp/quokka-lisp/issues/342)). It never
+  returned, and so any argument typed on the command line hung the world
+  once the Rolodex, whose cards are such a class, was loaded.
 
 ## Phase 6: a Rolodex, with tables, fields and stores
 

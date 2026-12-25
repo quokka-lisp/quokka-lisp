@@ -24,3 +24,10 @@
 => NIL
 => :ACCEPTED
 => :ACCEPTED
+=> :OK
+=> (NIL T)
+=> (NIL T)
+=> (T T)
+=> (NIL T)
+=> (T T)
+=> (T T)

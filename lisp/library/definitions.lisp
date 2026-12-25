@@ -88,9 +88,11 @@
 (defvar %definition-place nil)
 (defvar %definition-source nil)
 
-;;; The defining operators the world records, and the kind each defines.
-;;; A program's own `def...` macro is not among them: there is no telling
-;;; from its name what, if anything, it defines.
+;;; The defining operators the world records, and the kind each defines:
+;;; Common Lisp's, and Quokka's own (#341). A viewer is recorded as the
+;;; class it is, so that written again as a `defclass` it is the same
+;;; definition changed. A program's own `def...` macro is not among them:
+;;; there is no telling from its name what, if anything, it defines.
 (defvar %definition-kinds
   '((defun . :function) (defmacro . :macro) (defgeneric . :generic-function)
     (defmethod . :method) (defvar . :variable) (defparameter . :variable)
@@ -99,7 +101,10 @@
     (define-setf-expander . :setf-expander) (define-modify-macro . :macro)
     (define-compiler-macro . :compiler-macro) (define-symbol-macro . :symbol-macro)
     (define-method-combination . :method-combination) (defpackage . :package)
-    (define-system . :system)))
+    (define-system . :system) (define-viewer . :class) (define-command . :command)
+    (define-layout . :layout) (define-ink . :ink) (save-with-value . :saved-value)
+    (define-presentation-type . :presentation-type)
+    (define-presentation-method . :presentation-method)))
 
 ;;; The kind and name FORM defines, as two values, or nil. A method's name
 ;;; is its generic function's name, its qualifiers and its specializers, as
@@ -110,7 +115,8 @@
     (if (and kind (consp (cdr form)))
         (let ((name (second form)))
           (case kind
-            (:structure (values kind (if (consp name) (car name) name)))
+            ((:structure :command) (values kind (if (consp name) (car name) name)))
+            (:presentation-method (values kind (%presentation-method-name form)))
             (:method (values kind (%method-definition-name form)))
             ;; A package is named by its name's string: `#:pk`, `:pk` and
             ;; "PK" are one package.
@@ -132,10 +138,24 @@
       (setq rest (cdr rest)))
     (list (second form) (nreverse qualifiers) (extract-specializer-names (car rest)))))
 
-;;; The definition of KIND named NAME, or nil.
+;;; `(present card)`: a presentation method is named by its function and
+;;; the type it is for, the one parameter written `(name type)`.
+(defun %presentation-method-name (form)
+  (let ((lambda-list (third form)))
+    (list (second form)
+          (and (listp lambda-list) (second (find-if #'consp lambda-list))))))
+
+;;; The definition of KIND named NAME, or nil. A command is a function too,
+;;; and its `define-command` is where that function is defined (#341).
 (defun find-definition (name &optional (kind :function))
   (let ((key (cons kind name)))
-    (or (gethash key %definitions) (gethash key %system-definitions))))
+    (or (gethash key %definitions) (gethash key %system-definitions)
+        (and (eq kind :function) (find-definition name :command)))))
+
+;;; The definitions named NAME that a person asking for "the definition"
+;;; may mean: not the mark `save-with-value` puts beside a variable's.
+(defun %definitions-to-show (name)
+  (remove :saved-value (definitions-named name) :key #'definition-kind))
 
 ;;; Every definition named NAME, of any kind.
 (defun definitions-named (name)
@@ -212,16 +232,40 @@
 ;;; operator to undo it. A variable stays special, which nothing in CL can
 ;;; undo (SBCL neither). A constant, type, structure, setf expander,
 ;;; symbol macro or method combination has no such operator, and neither
-;;; does a package's definition short of deleting the package.
+;;; does a package's definition short of deleting the package; an ink is a
+;;; constant.
+;;;
+;;; A name has one function, whichever of these kinds defined it last, so
+;;; removing an older one, a command that was made an ordinary function
+;;; since, leaves the function alone.
+(defvar %function-kinds '(:function :generic-function :macro :command))
+
+;;; Is there a definition of NAME as a function of another kind than KIND,
+;;; made after it?
+(defun %superseded-p (kind name)
+  (let ((definition (gethash (cons kind name) %definitions)))
+    (and definition
+         (member kind %function-kinds)
+         (some (lambda (other)
+                 (let ((newer (and (not (eq other kind)) (gethash (cons other name) %definitions))))
+                   (and newer (> (definition-number newer) (definition-number definition)))))
+               %function-kinds))))
+
 (defun remove-definition (name &optional (kind :function))
-  (let* ((key (cons kind name))
+  (let* ((kind (if (and (eq kind :function)
+                        (null (gethash (cons kind name) %definitions))
+                        (gethash (cons :command name) %definitions))
+                   :command             ; which `find-definition` finds so too
+                   kind))
+         (key (cons kind name))
          (definition (gethash key %definitions)))
     (unless definition
       (error "~S names no ~(~A~) of yours to remove." name kind))
     (unless (%removable-kind-p kind)
       (error "A ~(~A~) cannot be undefined in Common Lisp, so ~S stays." kind name))
     (case kind
-      ((:function :generic-function :macro) (fmakunbound name))
+      ((:function :generic-function :macro)
+       (unless (%superseded-p kind name) (fmakunbound name)))
       (:method (let* ((function (car name))
                       (gf (and (fboundp function) (fdefinition function)))
                       ;; A specializer's class may be gone already.
@@ -233,14 +277,20 @@
       ;; The setters, not `setf`: their places are defined in files that
       ;; load after this one (`clos.lisp`, `eval.lisp`).
       ((:class :condition) (%set-find-class name nil))
-      (:compiler-macro (%set-compiler-macro-function name nil)))
+      (:compiler-macro (%set-compiler-macro-function name nil))
+      (:command (%remove-command name)
+                (unless (%superseded-p kind name) (fmakunbound name)))
+      (:layout (remhash name %layouts))
+      (:presentation-type (remhash name %presentation-types))
+      (:presentation-method (%remove-presentation-method (first name) (second name))))
     (remhash key %definitions)
     (setq %definition-count (+ %definition-count 1))
     name))
 
 (defun %removable-kind-p (kind)
   (member kind '(:function :generic-function :macro :method :variable :class :condition
-                 :compiler-macro)))
+                 :compiler-macro :command :layout :presentation-type :presentation-method
+                 :saved-value)))
 
 ;;; Put the definitions KEYS name, each `(kind name)`, in that order among
 ;;; themselves: they share out the places they held, so that a definition
@@ -269,7 +319,7 @@
 ;;; What a definition made, where there is one object to point at.
 (defun %definition-object (kind name)
   (case kind
-    ((:function :generic-function) (and (fboundp name) (fdefinition name)))
+    ((:function :generic-function :command) (and (fboundp name) (fdefinition name)))
     ;; The macro object itself: `macro-function` makes a new wrapper of it
     ;; each time it is asked, which nothing could compare.
     (:macro (and (symbolp name) (%macro-function name)))

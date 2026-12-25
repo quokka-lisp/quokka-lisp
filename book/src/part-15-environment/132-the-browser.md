@@ -82,10 +82,13 @@ symbol was first interned in and that a printed prefix names
   (let ((name (definition-name definition)))
     (case (definition-kind definition)
       (:package (find-package name))
-      (:method (let ((home (%name-home (car name))))
-                 (if (and home (plusp (definition-number definition)) (%system-package-p home))
-                     (or (definition-package definition) home)
-                     home)))
+      ((:method :presentation-method)
+       (let ((home (%name-home (car name))))
+         (if (and home (plusp (definition-number definition))
+                  (or (%system-package-p home)
+                      (%same-system-p home (definition-package definition))))
+             (or (definition-package definition) home)
+             home)))
       (t (or (%name-home name) (definition-package definition))))))
 ```
 
@@ -96,7 +99,9 @@ person's `print-object` method for `item` under `COMMON-LISP`, where
 one text, found it missing from the person's package. A person's method on
 one of the system's generic functions is now listed in the package its
 text was read in, and the system's own methods stay with their generic
-functions. A package's own definition, its `defpackage`, is listed in the
+functions. So is a method on a generic function of another package in the
+same system, which has to be written beside the class it is for when the
+system is exported (chapter 139). A package's own definition, its `defpackage`, is listed in the
 package it defines, as the first row, since it is the first thing you edit
 in a new package (`docs/design.md`, *Systems and packages*). For a
 person's definitions the two answers nearly always agree, since you read

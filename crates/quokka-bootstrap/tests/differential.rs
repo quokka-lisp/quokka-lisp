@@ -428,7 +428,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3677 :REPLACED 2594)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3791 :REPLACED 2685)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -577,6 +577,392 @@ fn definitions_keep_their_source() {
          => T\n=> \"(defvar *bounded* 1)\"\n=> NIL\n=> T\n\
          => (\"(defun nl-a () 1)\" \";; About nl-b.\n(defun nl-b () 2)\")\n\
          => T\n=> (\"(defun 1- (number) (- number 1))\")\n"
+    );
+}
+
+/// Quokka's own defining forms are definitions with a text (#341): until
+/// then a command, a viewer and an ink were recorded without one and a
+/// layout, a presentation type and its method not at all, so a package's
+/// text, a commit and an export left them out. A viewer is recorded as the
+/// class it is; a command is found as the function it is too; and each kind
+/// that can be removed is.
+#[test]
+fn commands_viewers_and_layouts_are_definitions() {
+    let out = run_compiled(
+        "(defpackage :kinds (:use :common-lisp :quokka-ui)) \
+         (in-package :kinds) \
+         (load (make-string-input-stream \"(define-viewer board () ((n :initform 0)) (:title \\\"B\\\"))
+;; Goes on.
+(define-command (go-on :applies-to board :label \\\"On\\\") (v (how 'string))
+  \\\"Go on.\\\"
+  (list v how))
+(define-layout desk () (:slot :main))
+(define-ink +sky+ :light \\\"#cfe8f7\\\")
+(define-presentation-type move () :inherit-from 'cons)
+(define-presentation-method present (m (type move) stream view) (princ m stream))\")) \
+         (mapcar (lambda (d) (list (quokka-debug:definition-kind d) (quokka-debug:definition-name d))) \
+                 (quokka::%package-text-definitions *package*)) \
+         (quokka-debug:definition-text (quokka-debug:find-definition 'go-on)) \
+         (quokka-debug:definition-kind (quokka-debug:find-definition 'go-on)) \
+         (function-lambda-expression #'go-on) \
+         (documentation 'go-on 'function) \
+         (documentation '+sky+ 'variable) \
+         (defclass board (viewer) ()) \
+         (length (quokka-debug:definition-versions (quokka-debug:find-definition 'board :class))) \
+         (dolist (key '((go-on :command) (desk :layout) (move :presentation-type) \
+                        ((present move) :presentation-method))) \
+           (quokka-debug:remove-definition (first key) (second key))) \
+         (list (fboundp 'go-on) (find-command 'go-on) (gethash 'desk quokka::%layouts) \
+               (gethash 'move quokka::%presentation-types) \
+               (quokka::%find-presentation-method 'present 'move)) \
+         (handler-case (quokka-debug:remove-definition '+sky+ :ink) (error (c) (princ-to-string c))) \
+         (handler-case (eval '(define-command (start-application) (v) v)) \
+           (package-error () :refused))",
+    );
+    for text in [
+        "=> ((:PACKAGE \"KINDS\") (:CLASS BOARD) (:COMMAND GO-ON) (:LAYOUT DESK) (:INK +SKY+) \
+         (:PRESENTATION-TYPE MOVE) (:PRESENTATION-METHOD (PRESENT MOVE)))\n",
+        "=> \";; Goes on.\n(define-command (go-on :applies-to board :label \\\"On\\\") (v (how 'string))",
+        "=> :COMMAND\n=> (LAMBDA (V HOW) \"Go on.\" (BLOCK GO-ON (LIST V HOW)))\n=> \"Go on.\"\n=> NIL\n",
+        "=> 1\n=> NIL\n=> (NIL NIL NIL NIL NIL)\n",
+        "=> \"A ink cannot be undefined in Common Lisp, so +SKY+ stays.\"\n=> :REFUSED\n",
+    ] {
+        assert!(out.contains(text), "{text}\n--- not in\n{out}");
+    }
+}
+
+/// The program the export tests export: two packages, one using the other
+/// and named first in the system; levels that point at each other, one of
+/// them held by two variables; every kind of value an export writes; and
+/// two functions a macro made, which have no text of their own.
+const HOP: &str = "(defpackage :hop.sound (:use :common-lisp) (:export #:beep)) \
+     (defpackage :hop (:use :common-lisp :quokka-ui :quokka-stores :hop.sound)) \
+     (in-package :hop.sound) \
+     (defun beep (x) (* x 2)) \
+     (in-package :hop) \
+     (define-system :hop (:packages :hop :hop.sound) (:documentation \"A game\")) \
+     (defclass level () ((name :initarg :name :accessor name) (tiles :initarg :tiles :accessor tiles) \
+                         (next :initform nil :accessor next) (at-end :initform nil :accessor at-end))) \
+     (defmethod make-load-form ((l level) &optional environment) \
+       (make-load-form-saving-slots l :environment environment)) \
+     (defmethod print-object ((l level) s) (print-unreadable-object (l s :type t) (princ (name l) s))) \
+     (defmacro def-pair (a b) `(progn (defun ,a () 1) (defun ,b () 2))) \
+     (def-pair one two) \
+     (defvar *levels* nil) (save-with-value *levels*) \
+     (defvar *current* nil) (save-with-value *current*) \
+     (defvar *things* nil) (save-with-value *things*) \
+     (defvar *plain* 1) \
+     (setq *plain* 99) \
+     (setq *levels* (list (make-instance 'level :name \"Beach\" :tiles (vector 1 2 3)) \
+                          (make-instance 'level :name \"Cave\" :tiles (vector 4 5)))) \
+     (setf (next (first *levels*)) (second *levels*) (next (second *levels*)) (first *levels*)) \
+     (setq *current* (second *levels*)) \
+     (let ((shared (list 1 2)) (table (make-hash-table :test 'equal))) \
+       (setf (gethash \"k\" table) shared) \
+       (setq *things* (list shared shared table #'beep (find-class 'level) (make-symbol \"G\") \
+                            #\\( \"a (b\" 2.5 1/3 'level :key #*101 \
+                            (make-array 3 :element-type '(unsigned-byte 8) :initial-element 7) \
+                            (make-array 4 :fill-pointer 2 :adjustable t :initial-element 0) \
+                            (make-array '(2 2) :initial-contents '((1 2) (3 4))) \
+                            (cons 1 (make-instance 'level :name \"Pair\" :tiles nil))))) ";
+
+/// What the exported program is asked, in the world that exported it and in
+/// the one that loaded it.
+const HOP_QUESTIONS: &str = "(list (mapcar #'name *levels*) (map 'list #'tiles *levels*) \
+       (eq *current* (second *levels*)) (eq (next (next *current*)) *current*)) \
+     (list (eq (first *things*) (second *things*)) \
+           (eq (first *things*) (gethash \"k\" (third *things*))) \
+           (hash-table-test (third *things*)) (eq (fourth *things*) #'beep) \
+           (eq (fifth *things*) (find-class 'level)) (symbol-package (sixth *things*)) \
+           (subseq *things* 6 13) (array-element-type (nth 13 *things*)) \
+           (let ((v (nth 14 *things*))) \
+             (list (fill-pointer v) (array-total-size v) (adjustable-array-p v))) \
+           (nth 15 *things*) (name (cdr (nth 16 *things*)))) \
+     (list (one) (two) (beep 4)) ";
+
+/// What `run_compiled` prints from the answer that begins with START.
+fn from<'a>(out: &'a str, start: &str) -> &'a str {
+    &out[out
+        .find(start)
+        .unwrap_or_else(|| panic!("{start}\n--- not in\n{out}"))..]
+}
+
+/// A system exported as files and loaded in another world is the same
+/// program (#329): its packages in the order they need, its definitions
+/// with and without a text, and the values of the variables saved with
+/// them, the same objects shared; and a variable not so marked has the
+/// value its `defvar` gives it.
+#[test]
+fn an_exported_system_loads_in_another_world() {
+    let source = format!(
+        "{HOP}{HOP_QUESTIONS}(export-system :hop) \
+         (mapcar (lambda (name) \
+                   (list name (quokka::%image-file-text (gethash name quokka::%image-files)))) \
+                 (quokka-env:image-files))"
+    );
+    let exported = run_compiled(&source);
+    let answers = from(&exported, "=> ((\"Beach\" \"Cave\")");
+    let (answers, rest) =
+        answers.split_at(answers.find("=> (\"hop/system.lisp\"").expect("exported"));
+    assert!(
+        rest.starts_with(
+            "=> (\"hop/system.lisp\" \"hop/hop.sound.lisp\" \"hop/hop.lisp\" \"hop/values.lisp\")\n"
+        ),
+        "{rest}"
+    );
+    let files = from(rest, "=> ((\"hop/hop.lisp\"").trim_start_matches("=> ");
+    // The values are laid out in lines, what is shared under a name.
+    for text in [
+        "(let (level-1 level-2",
+        "\n  (setf *levels* (list level-1 level-2))\n  (setf *current* level-2)\n",
+        "(setf (slot-value level-2 'name) \\\"Cave\\\")",
+        "(defun one nil 1)",
+    ] {
+        assert!(files.contains(text), "{text}\n--- not in\n{files}");
+    }
+    let loaded = run_compiled(&format!(
+        "(dolist (file '{files}) (quokka::%put-image-file (first file) (second file))) \
+         (load \"hop/system.lisp\") (in-package :hop) {HOP_QUESTIONS}*plain* \
+         (list (system-packages :hop) (quokka-debug:definition-kind \
+                 (quokka-debug:find-definition '*levels* :saved-value)))"
+    ));
+    assert_eq!(
+        from(&loaded, "=> ((\"Beach\""),
+        format!("{answers}=> 1\n=> ((#<PACKAGE \"HOP\"> #<PACKAGE \"HOP.SOUND\">) :SAVED-VALUE)\n")
+    );
+}
+
+/// What the values are after loading is what they were, down to what can be
+/// changed (#329): a string the program made is written so that it can be,
+/// and one read from source stays a literal; and data that two variables
+/// share, which needs no name of its own, is still one object.
+#[test]
+fn saved_values_keep_what_they_share_and_what_can_be_changed() {
+    let out = run_compiled(
+        "(defpackage :keep (:use :common-lisp :quokka-ui)) (in-package :keep) \
+         (defvar *rows* (list (copy-seq \"#  #\") \"####\")) \
+         (defvar *a* (list 1 2)) (defvar *b* (list :shares *a*)) \
+         (defun text (&rest names) (quokka::%values-text names *package* (list *package*))) \
+         (text '*rows*) \
+         (text '*a* '*b*) \
+         (let ((all (text '*rows* '*a* '*b*))) \
+           (setq *rows* nil *a* nil *b* nil) \
+           (load (make-string-input-stream all)) \
+           (setf (char (first *rows*) 1) #\\x) \
+           (list *rows* (eq *a* (second *b*)) \
+                 (handler-case (setf (char (second *rows*) 1) #\\x) (error () :literal))))",
+    );
+    for text in [
+        "(setf *rows* (list (copy-seq \\\"#  #\\\") \\\"####\\\"))",
+        "(progn (setf *a* '#1=(1 2)) (setf *b* '(:shares #1#)))",
+        "=> ((\"#x #\" \"####\") T :LITERAL)\n",
+    ] {
+        assert!(out.contains(text), "{text}\n--- not in\n{out}");
+    }
+}
+
+/// Values of awkward shapes come back as they were (#329, found by the
+/// review): a vector and a grid of objects held elsewhere too, more objects
+/// with names than one `let` binds, a list and a vector whose own elements
+/// point back at them, a list with no end, a long chain of objects, which
+/// is no form a thousand levels deep, and an array with a fill pointer,
+/// without what was popped off its end.
+#[test]
+fn saved_values_of_any_shape_come_back() {
+    let out = run_compiled_within(
+        compiled_image(),
+        "(defpackage :shapes (:use :common-lisp :quokka-ui)) (in-package :shapes) \
+         (defclass level () ((name :initarg :name :initform nil :accessor name) \
+                             (next :initarg :next :initform nil :accessor next))) \
+         (defmethod make-load-form ((l level) &optional environment) \
+           (make-load-form-saving-slots l :environment environment)) \
+         (defclass spot () ()) \
+         (defmethod make-load-form ((s spot) &optional environment) environment '(make-instance 'spot)) \
+         (defvar *a* nil) (defvar *b* nil) (defvar *text* nil) \
+         (defun back () \
+           (setq *text* (quokka::%values-text '(*a* *b*) *package* (list *package*)) *a* nil *b* nil) \
+           (load (make-string-input-stream *text*))) \
+         (progn (setq *b* (make-instance 'level :name 1) *a* (vector *b*)) (back) \
+                (list (eq *b* (aref *a* 0)) (name *b*))) \
+         (progn (setq *a* (make-array '(2 3) :initial-element (make-instance 'level :name 2)) *b* nil) (back) \
+                (list (array-dimensions *a*) (eq (aref *a* 0 0) (aref *a* 1 2)) (name (aref *a* 1 1)))) \
+         (progn (setq *a* (loop repeat 260 collect (make-instance 'spot)) *b* (reverse *a*)) (back) \
+                (list (length *a*) (every #'eq *a* (reverse *b*)) (length (remove-duplicates *a*)))) \
+         (progn (setq *a* (list (make-instance 'level) 2) *b* (vector (make-instance 'level) 3)) \
+                (setf (next (first *a*)) *a* (next (aref *b* 0)) *b*) (back) \
+                (list (eq (next (first *a*)) *a*) (second *a*) (eq (next (aref *b* 0)) *b*) (aref *b* 1))) \
+         (progn (setq *a* (list 1 (make-instance 'level) 3) *b* nil) (setf (cdr (last *a*)) *a*) (back) \
+                (list (eq (nthcdr 3 *a*) *a*) (first *a*) (third *a*))) \
+         (progn (setq *a* nil *b* nil) \
+                (dotimes (i 60) (setq *a* (make-instance 'level :name i :next *a*))) (back) \
+                (list (do ((l *a* (next l)) (n 0 (+ n 1))) ((null l) n)) \
+                      (search (make-string 40 :initial-element #\\Space) *text*))) \
+         (progn (setq *a* (make-array 5 :fill-pointer 2 :adjustable t :initial-element :kept) *b* nil) \
+                (setf (aref *a* 4) :popped) (back) \
+                (list *a* (fill-pointer *a*) (array-total-size *a*) (adjustable-array-p *a*) \
+                      (search \"POPPED\" (string-upcase *text*))))",
+        BUDGET * 10,
+    );
+    assert_eq!(
+        from(&out, "=> (T 1)\n"),
+        "=> (T 1)\n=> ((2 3) T 2)\n=> (260 T 260)\n=> (T 2 T 3)\n=> (T 1 3)\n=> (60 NIL)\n\
+         => (#(:KEPT :KEPT) 2 5 T NIL)\n"
+    );
+}
+
+/// The files load in an order that works, and what each names is there when
+/// it is read (#329, found by the review): the package `:zoo` imports from,
+/// and uses the macro of, comes first though the system names it last and
+/// `:zoo` does not `:use` it; a method is written with the code of its own
+/// package, not of the generic function's; and a name exported after the
+/// `defpackage` is exported again. `:zoo.plan` calls, for a variable's
+/// value, a function that only a `defstruct` in `:zoo.kit` makes, and names
+/// that package by its nickname.
+#[test]
+fn exported_files_load_whatever_order_they_were_written_in() {
+    let exported = run_compiled(
+        "(defpackage :zoo.kit (:use :common-lisp) (:nicknames :kit)) (in-package :zoo.kit) \
+         (defgeneric feed (animal)) (defmacro twice (form) `(progn ,form ,form)) \
+         (defun hay () :hay) (defstruct barn (doors 2)) \
+         (export '(feed twice hay make-barn barn-doors)) \
+         (defpackage :zoo.plan (:use :common-lisp)) (in-package :zoo.plan) \
+         (defvar *barn* (zoo.kit:make-barn)) (defun doors () (kit:barn-doors *barn*)) \
+         (defpackage :zoo (:use :common-lisp :quokka-ui) (:import-from :zoo.kit \"FEED\")) \
+         (in-package :zoo) (define-system :zoo (:packages :zoo.plan :zoo :zoo.kit)) \
+         (defclass cow () ((fed :initform 0 :accessor fed))) \
+         (defmethod feed ((cow cow)) (zoo.kit:twice (incf (fed cow))) (list (fed cow) (zoo.kit:hay))) \
+         (export-system :zoo) \
+         (mapcar (lambda (name) \
+                   (list name (quokka::%image-file-text (gethash name quokka::%image-files)))) \
+                 (quokka-env:image-files))",
+    );
+    let written = from(&exported, "=> (\"zoo/system.lisp\"");
+    assert!(
+        written.starts_with(
+            "=> (\"zoo/system.lisp\" \"zoo/zoo.kit.lisp\" \"zoo/zoo.plan.lisp\" \"zoo/zoo.lisp\")\n"
+        ),
+        "{written}"
+    );
+    let files = from(written, "=> ((\"zoo/").trim_start_matches("=> ");
+    let loaded = run_compiled(&format!(
+        "(dolist (file '{files}) (quokka::%put-image-file (first file) (second file))) \
+         (load \"zoo/system.lisp\") \
+         (list (zoo.kit:feed (make-instance 'zoo::cow)) (zoo.plan::doors) (package-nicknames :zoo.kit))"
+    ));
+    assert!(loaded.ends_with("=> ((2 :HAY) 2 (\"KIT\"))\n"), "{loaded}");
+}
+
+/// What the kinds of definition added for exports mean for the rest (#341,
+/// found by the review): a program's own macro that makes one definition
+/// has it recorded; the mark `save-with-value` puts beside a variable does
+/// not make its name ambiguous; removing a command that has taken a
+/// function's name since, by itself or by rolling back, leaves the
+/// function; and an object held by a definition without a text, a private
+/// one here, stops the export and is not printed into it.
+#[test]
+fn a_name_with_two_kinds_of_definition_keeps_the_right_one() {
+    let out = run_compiled(
+        "(defpackage :kinds (:use :common-lisp :quokka-ui :quokka-stores)) (in-package :kinds) \
+         (define-system :kinds (:packages :kinds)) \
+         (defmacro def-one (name) `(defun ,name () 1)) (def-one three) \
+         (quokka-debug:definition-form (quokka-debug:find-definition 'three)) \
+         (defvar *saved* 1) (save-with-value *saved*) \
+         (quokka-debug:definition-kind (quokka::%definition-to-edit '*saved*)) \
+         (defun both () :function) (commit-system :kinds \"one\") \
+         (define-command (both) () :command) (both) \
+         (progn (roll-back-system :kinds 1) (both)) \
+         (define-command (both) () :command) (commit-system :kinds \"two\") \
+         (defvar *since* 1) (progn (roll-back-system :kinds 2) (both)) \
+         (defun both () :function-again) (progn (roll-back-system :kinds 2) (both)) \
+         (eval '(progn (defun first-half () 1) (first-half))) \
+         (define-command (go-on) () 2) \
+         (progn (quokka-debug:remove-definition 'go-on) (fboundp 'go-on)) \
+         (define-command (again) () 1) (defun again () 2) \
+         (progn (quokka-debug:remove-definition 'again :command) (again)) \
+         (defclass card (private-object) ()) \
+         (defmethod print-object ((c card) s) (princ \"John McCarthy\" s)) \
+         (eval (list 'defvar '*me* (list 'quote (make-instance 'card)))) \
+         (handler-case (export-system :kinds) (export-error (c) (type-of c))) \
+         (quokka-env:image-files)",
+    );
+    for text in [
+        "=> (DEFUN THREE NIL 1)\n",
+        "=> :VARIABLE\n",
+        "=> :COMMAND\n",
+        "=> *SINCE*\n",
+        "=> :COMMAND\n=> BOTH\n",
+        "=> :COMMAND\n=> 1\n=> GO-ON\n=> NIL\n",
+        "=> AGAIN\n=> AGAIN\n=> 2\n",
+        "=> PRIVATE-OBJECT-EXPORTED\n=> NIL\n",
+    ] {
+        assert!(out.contains(text), "{text}\n--- not in\n{out}");
+    }
+}
+
+/// What cannot be written stops an export before any file is, with the way
+/// to it (#329): a closure, an instance whose class has no
+/// `make-load-form`, a symbol of a package outside the system, and a
+/// private object reached other than through its store. A private store is
+/// written empty, and any other with what is in it, which loading does not
+/// journal or let `store-undo` take out.
+#[test]
+fn an_export_says_what_it_cannot_write() {
+    let source = format!(
+        "{HOP}(defmacro why () \
+           '(handler-case (export-system :hop) \
+              (export-error (c) (list (type-of c) (princ-to-string c))))) \
+         (setf (at-end (first *levels*)) (let ((n 1)) (lambda () n))) (why) \
+         (setf (at-end (first *levels*)) nil) \
+         (defclass bare () ()) \
+         (setq *current* (list 1 (vector 2 (make-instance 'bare)))) (why) \
+         (defpackage :elsewhere (:use)) \
+         (setq *current* (list :a 'elsewhere::thing)) (why) \
+         (setq *current* (make-instance 'level :name 'elsewhere::thing :tiles 1)) (why) \
+         (defclass card (private-object) ((name :initarg :name :accessor name)) (:metaclass stored-class)) \
+         (defmethod print-object ((c card) s) (print-unreadable-object (c s :type t) (princ (name c) s))) \
+         (defvar *cards* (make-store :private t :journalled t :name '*cards*)) \
+         (store-add *cards* (make-instance 'card :name \"John McCarthy\")) \
+         (setq *current* (list 1 2 (first (store-items *cards*)))) (why) \
+         (quokka-env:image-files) \
+         (setq *current* *cards*) \
+         (defun current-text () (let ((text (second (assoc \"values.lisp\" (quokka::%system-files (find-system :hop)) :test #'equal)))) \
+           (subseq text (search \"(setf *current*\" text) (search \"(setf *things*\" text)))) \
+         (current-text) \
+         (setq *current* (make-store)) \
+         (store-add *current* (make-instance 'level :name \"Kept\" :tiles 1)) \
+         (current-text) \
+         (defstruct player name) (defmethod object-for-export ((p player)) :somebody) \
+         (let* ((*current* (list (vector (make-player :name \"Lisa\")) (list (make-player :name \"Lisa\")) \
+                                 (make-array '(1 2) :initial-element (make-player :name \"Lisa\"))))) \
+           (setf (cdr (last (second *current*))) (second *current*)) \
+           (current-text)) \
+         (let ((copy (progn (load (make-string-input-stream (concatenate (quote string) \"(in-package :hop)\" (current-text)))) *current*))) \
+           (list (mapcar #'name (store-items copy)) (store-can-undo-p copy) \
+                 (eq (object-store (first (store-items copy))) copy))) \
+         (handler-case (eval '(save-with-value one)) (error (c) (princ-to-string c)))"
+    );
+    let out = run_compiled(&source);
+    for text in [
+        "*LEVELS* → element 0 → #<LEVEL Beach> → slot AT-END → #<function LAMBDA>\n",
+        "*CURRENT* → element 1 → element 1 → #<BARE>\nthe class BARE does not say how to make one again",
+        "*CURRENT* → element 1 → ELSEWHERE::THING\nit is a symbol of the package ELSEWHERE",
+        "→ slot NAME → ELSEWHERE::THING\nit is a symbol of the package ELSEWHERE",
+        "(PRIVATE-OBJECT-EXPORTED \"This cannot be exported:\n*CURRENT* → element 2 → #<CARD John McCarthy>\n",
+        "=> #<CARD John McCarthy>\n",
+        "(setf *current* (make-store :name '*cards* :journalled t :private t))",
+        "=> ((\"Kept\") NIL T)\n",
+        "(coerce '(:somebody) 'vector)",
+        "(replace (make-array 2 :displaced-to it) (list symbol-1 symbol-1))",
+        "=> \"ONE is not a variable to save with its value",
+    ] {
+        assert!(out.contains(text), "{text}\n--- not in\n{out}");
+    }
+    let files = from(&out, "(coerce '(:somebody)");
+    assert!(!files.contains("Lisa"), "{files}");
+    // Five refusals, and no file.
+    assert!(
+        out.contains("private store may hold one, and is exported empty.\")\n=> NIL\n"),
+        "{out}"
     );
 }
 
@@ -3288,6 +3674,11 @@ fn run_compiled_typing(source: &str, lines: &[&str]) -> String {
 
 /// `run_compiled`, in the world IMAGE holds.
 fn run_compiled_in(image: &[u8], source: &str) -> String {
+    run_compiled_within(image, source, BUDGET)
+}
+
+/// `run_compiled_in`, with BUDGET steps for each form.
+fn run_compiled_within(image: &[u8], source: &str, budget: u64) -> String {
     use quokka_vm::vm::{eval_source, Outcome};
     let mut heap = quokka_vm::image::load(image, 1 << 22).expect("the image loads");
     let mut out = String::new();
@@ -3295,7 +3686,7 @@ fn run_compiled_in(image: &[u8], source: &str) -> String {
     // before each result, which is the order SBCL writes them in.
     let output = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
     let mut host = SharedHost(output.clone(), Vec::new());
-    let ran = eval_source(&mut heap, source, BUDGET, SLICE, &mut host, |outcome| {
+    let ran = eval_source(&mut heap, source, budget, SLICE, &mut host, |outcome| {
         out.push_str(&std::mem::take(&mut *output.borrow_mut()));
         match outcome {
             Outcome::Values(values) => {

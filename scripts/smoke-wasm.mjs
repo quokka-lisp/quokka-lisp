@@ -514,12 +514,14 @@ const rolodexProgram = readFileSync(new URL("../tests/tutorials/rolodex.lisp", i
   .split(/\n\s*\n/).map((form) => form.trim()).filter((form) => form && !form.startsWith(";"));
 for (const form of rolodexProgram) enter6(form);
 // The program goes in without an error, and the only warnings are the
-// three the tutorial explains: functions used before they are defined.
+// five the tutorial explains: functions used before they are defined, in
+// a command's body and in its `:when` (#341).
 const warnings6 = screen6.dump().split("\n").filter((line) => line.startsWith("WARNING"));
 if (screen6.dump().includes("debugger invoked")
-    || !same(warnings6, ["WARNING: undefined function: OPEN-EDITOR", "WARNING: undefined function: OPEN-EDITOR",
+    || !same(warnings6, ["WARNING: undefined function: EDITING-P", "WARNING: undefined function: OPEN-EDITOR",
+                         "WARNING: undefined function: EDITING-P", "WARNING: undefined function: OPEN-EDITOR",
                          "WARNING: undefined function: NAME-FREE-P"])) {
-  failRolodex("the program should go in with only the three warnings the tutorial explains", screen6.dump());
+  failRolodex("the program should go in with only the five warnings the tutorial explains", screen6.dump());
 }
 const check6 = (text, wanted) => {
   const got = answer6(text);
@@ -656,3 +658,28 @@ want6("Edit John McCarthy", `== Edit John McCarthy == {Save} {Cancel} {Zoom} {Sp
 `, "the editor should show the new field");
 console.log(screen6.dump());
 console.log("the Rolodex tutorial ran as written, sections 2 to 10");
+// Section 11: the program given away and the cards kept (#329). The page is
+// asked to save one archive; its files are stored in it as they are, so
+// their text can be looked for in its bytes.
+let saved6 = null;
+screen6.observer = (kind, name, contents) => { if (kind === "download") saved6 = { name, contents }; };
+enter6(`(define-system :rolodex (:packages :rolodex) (:main-view rolodex)
+  (:layout rolodex-layout))`);
+enter6("(save-with-value *cards*)");
+type6(commandLine6().id, "Export System rolodex");
+const archive6 = saved6 && new TextDecoder().decode(saved6.contents);
+if (saved6?.name !== "rolodex.zip") failRolodex("the export should be saved as rolodex.zip", screen6.dump());
+for (const text of ["rolodex/system.lisp", "(define-viewer card-editor", "(define-command (save-card",
+                    "(define-layout rolodex-layout", ":private t"]) {
+  if (!archive6.includes(text)) failRolodex(`the exported files should hold ${text}`, archive6);
+}
+if (archive6.includes("McCarthy")) failRolodex("a private card left its world", archive6);
+// Kept in a variable of its own, the same card stops the export.
+saved6 = null;
+enter6("(defvar *recent* (list 1 2 *john*))");
+enter6("(save-with-value *recent*)");
+type6(commandLine6().id, "Export System rolodex");
+if (saved6 || !screen6.dump().includes("*RECENT* → element 2 →")) {
+  failRolodex("an export that reaches a private card should stop and say how", screen6.dump());
+}
+console.log("the Rolodex was exported as files, and its cards stayed");

@@ -131,7 +131,11 @@ list holds definitions made since that rolling back keeps:
         (restore nil) (remove nil) (keep nil))
     (dolist (old committed)
       (let ((current (gethash (definition-key old) %definitions)))
-        (unless (and current (%same-definition-p old current))
+        ;; Put back too when another kind of definition has taken its name
+        ;; since the commit, a command where the commit has a function.
+        (unless (and current (%same-definition-p old current)
+                     (or (not (%superseded-p (definition-kind old) (definition-name old)))
+                         (%committed-function old committed)))
           (push old restore))))
     (dolist (definition (%system-definitions-now system))
       (unless (%committed-definition (definition-key definition) committed)
@@ -139,8 +143,22 @@ list holds definitions made since that rolling back keeps:
                  (not (eq (definition-kind definition) :variable)))
             (push definition remove)
             (push definition keep))))
-    (values (nreverse restore) remove (nreverse keep))))
+    (values (%function-last (nreverse restore) committed) remove (nreverse keep))))
 ```
+
+A name can have changed its kind. If `price` was a function at the commit
+and you made it a command since (`define-command`), the world has both
+definitions, the function's record unchanged, but only one function called
+`price`, which is the command's. `%superseded-p` asks whether a later
+definition has taken the name over, and then the function is put back too.
+Removing the command afterwards leaves the function alone, because it is the
+newer of the two by then. Before we checked this, the rollback found the
+record unchanged, did nothing with it, removed the command, and left
+`price` with no function at all.
+
+A commit made after the change holds both records, and then the command is
+right. `%committed-function` finds the later of the two in the commit, and
+that one is put back last.
 
 A variable is always kept. It holds data, and rolling back leaves data
 alone, which is the whole difference between a commit and a save point.
@@ -351,8 +369,7 @@ Old commits and save points are never pruned. The design asks that
 pruning say what it gives up ("you will not be able to roll back past
 commit 40") and that a save point is removed only when asked, and neither
 is built. A commit does not yet write its system's packages to a home,
-since there is no file host for a browser world to write to, and a system
-cannot yet be exported. Commits cannot be grouped by task, as Smalltalk's
+since there is no file host for a browser world to write to. Commits cannot be grouped by task, as Smalltalk's
 change sets are. A save point is kept only by the browser page. The native
 `quokka` program has no storage of its own to keep one in, and there *Save
 Point* says it does not apply. The commits and save points in the history

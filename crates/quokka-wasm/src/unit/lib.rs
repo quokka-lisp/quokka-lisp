@@ -3672,6 +3672,52 @@ fn a_system_is_committed_and_rolled_back() {
     );
 }
 
+/// *Export System cafe* gives the page the system's files to save as one
+/// archive (#329), and tells why when something in it cannot be exported. A
+/// form of the listener's that exported is run again by a reload, which
+/// writes the files again and saves nothing on the person's disk.
+#[test]
+fn a_system_is_exported_from_the_command_line() {
+    let (mut q, first) = listener();
+    let line = command_line(&first);
+    type_forms(
+        &mut q,
+        &first,
+        &[
+            "(defpackage :cafe (:use :common-lisp :quokka-ui))",
+            "(in-package :cafe)",
+            "(define-system :cafe (:packages :cafe))",
+            "(defvar *menu* (list 1 2))",
+            "(save-with-value *menu*)",
+        ],
+    );
+    let exported = type_in(&mut q, line, "Export System cafe", "Enter");
+    for text in [
+        "(:DOWNLOAD-FILES \"cafe.zip\" (\"cafe/system.lisp\" ",
+        "(\"cafe/cafe.lisp\" \"(defpackage :cafe",
+        "(\"cafe/values.lisp\" \"(in-package #:cafe)\n\n(setf *menu* '(1 2))\n\")",
+    ] {
+        assert!(exported.contains(text), "{text}: {exported}");
+    }
+    q.post_event("(:resend)");
+    let whole = settle(&mut q);
+    let typed = at_listener(&mut q, &whole, "(length (export-system :cafe))");
+    assert!(typed.contains("(:DOWNLOAD-FILES"), "{typed}");
+    let (mut again, shown) = reopen(&mut q);
+    assert!(!shown.contains("(:DOWNLOAD-FILES"), "{shown}");
+    let files = ask(&mut again, &shown, "(quokka-env:image-files)");
+    assert!(files.contains("cafe/values.lisp"), "{files}");
+    let set = ask(&mut again, &files, "(setq *menu* (list (lambda () 1)))");
+    assert!(set.contains("#<function"), "{set}");
+    let line = command_line(&{
+        again.post_event("(:resend)");
+        settle(&mut again)
+    });
+    let why = type_in(&mut again, line, "Export System cafe", "Enter");
+    assert!(why.contains("element 0"), "{why}");
+    assert!(!why.contains("(:DOWNLOAD-FILES"), "{why}");
+}
+
 /// The page tells the world its save points in an event, and the history
 /// viewer lists them apart from the commits; *Save Point* asks for a name
 /// and asks the page to keep one, and *Restore Save Point* asks first, then
@@ -3906,6 +3952,28 @@ fn installing_a_package_text_runs_what_changed() {
     assert!(
         again.contains("\"Nothing to install: the text is what the world has.\""),
         "{again}"
+    );
+}
+
+/// A definition typed in another package is shown with its names as this
+/// package reads them, which is not the text it has; installing does not
+/// take that for a change, or a `defparameter` would lose its data (#341).
+#[test]
+fn a_definition_typed_elsewhere_is_no_change() {
+    let (mut q, opened) = shop_browser();
+    q.post_event("(:resend)");
+    let whole = settle(&mut q);
+    let till = at_listener(&mut q, &whole, "(defparameter shop::*till* (list 1))");
+    assert!(till.contains("SHOP::*TILL*"), "{till}");
+    let shop = presentation_before(&opened, "\"SHOP\"");
+    select(&mut q, shop);
+    let open = tile_button(&opened, "Browser", "Open as Text");
+    let text = click(&mut q, open);
+    assert!(text.contains("*till* (list 1))"), "{text}");
+    let installed = press(&mut q, focused(&text), "Enter", "Enter", ":meta", 0);
+    assert!(
+        installed.contains("\"Nothing to install: the text is what the world has.\""),
+        "{installed}"
     );
 }
 
@@ -4159,6 +4227,36 @@ fn profile_listener_round_trips() {
     eprintln!("400 round trips: {:?}", start.elapsed());
     #[cfg(feature = "step-profile")]
     eprintln!("{}", quokka_vm::vm::profile::report(120));
+}
+
+/// The text of a variable that holds 300 objects, each needed twice (#329).
+#[test]
+#[ignore]
+fn profile_exporting_values() {
+    let (mut q, first) = listener();
+    type_forms(
+        &mut q,
+        &first,
+        &[
+            "(defclass level () ((name :initarg :name) (next :initform nil)))",
+            "(defmethod make-load-form ((l level) &optional e) (make-load-form-saving-slots l :environment e))",
+            "(defvar *a* (loop for i below 300 collect (make-instance 'level :name i)))",
+            "(defvar *b* (reverse *a*))",
+        ],
+    );
+    q.post_event("(:resend)");
+    let shown = settle(&mut q);
+    #[cfg(feature = "step-profile")]
+    quokka_vm::vm::profile::reset();
+    let start = std::time::Instant::now();
+    let after = at_listener(
+        &mut q,
+        &shown,
+        "(length (quokka::%values-text '(*a* *b*) *package* (list *package*)))",
+    );
+    eprintln!("300 objects exported: {:?}\n{after}", start.elapsed());
+    #[cfg(feature = "step-profile")]
+    eprintln!("{}", quokka_vm::vm::profile::report(60));
 }
 
 /// Forms entered at the listener with the Tower of Hanoi open beside it, as

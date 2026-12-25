@@ -29,9 +29,9 @@
 ;;; class of another metaclass, as SBCL's does.
 (defmethod validate-superclass ((class stored-class) (superclass standard-class)) t)
 
-;;; A promise that an object never leaves this world: an export (phase 7)
-;;; writes a private store empty and refuses a private object found
-;;; anywhere else. Here it is only a class.
+;;; A promise that an object never leaves this world: an export
+;;; (`export.lisp`) writes a private store empty and refuses a private
+;;; object found anywhere else, through `object-for-export` below.
 (defclass private-object () ())
 
 ;;; ------------------------------------------------------------------------
@@ -67,12 +67,18 @@
 
 ;;; UNDO-LIMIT is how many of its last transactions the store can undo
 ;;; (`store-undo`); 0 keeps none.
-(defun make-store (&key journalled private name (undo-limit 100))
+;;; CONTENTS are the objects it starts with, oldest first. They are part of
+;;; making the store, as a list's elements are of `list`: not a change, so
+;;; neither journalled nor undone.
+(defun make-store (&key journalled private name (undo-limit 100) contents)
   (unless (and (integerp undo-limit) (>= undo-limit 0))
     (error "make-store's :undo-limit is a count of transactions, not ~S" undo-limit))
   (let ((store (%make-store :id (setq %store-count (+ %store-count 1))
                             :journalled journalled :private private :name name
                             :undo-limit undo-limit)))
+    (dolist (object contents)
+      (%check-storable store object)
+      (%remember-object store object (store-next-number store)))
     (setf (gethash (store-id store) %stores) store)
     store))
 
@@ -421,12 +427,15 @@
 ;;; whose later changes it sees and replay can make. A number, or an
 ;;; instance of a plain class, was once taken and its changes went
 ;;; unjournalled without a word (#218).
-(defun store-add (store object)
+(defun %check-storable (store object)
   (when (object-store object)
     (error "~A is already in a store" object))
   (when (and (store-journalled store) (not (typep (class-of object) 'stored-class)))
     (error "~S cannot be kept in ~A: a journalled store keeps only instances of a class~%whose metaclass is stored-class, since only their changes are seen."
-           object (%store-label store)))
+           object (%store-label store))))
+
+(defun store-add (store object)
+  (%check-storable store object)
   ;; A transaction in every store, so that it can be undone (#305).
   (with-transaction (store)
     (let ((number (store-next-number store)))
@@ -456,6 +465,51 @@
         (unless slot (error "~S names no slot of ~A" (car rest) object))
         (setf (slot-value object (slot-definition-name slot)) (cadr rest)))))
   object)
+
+;;; ------------------------------------------------------------------------
+;;; Leaving the world (#329; docs/design.md, *Private data*)
+
+;;; An export that cannot be made: the object it stopped at, the way to it
+;;; from a variable, and why.
+(define-condition export-error (error)
+  ((object :initarg :object :reader export-error-object)
+   (path :initarg :path :initform nil :reader export-error-path)
+   (reason :initarg :reason :initform nil :reader export-error-reason))
+  (:report (lambda (condition stream)
+             (format stream "This cannot be exported:~%~A~%~A."
+                     (%export-path-text (export-error-path condition)
+                                        (export-error-object condition))
+                     (export-error-reason condition)))))
+
+(define-condition private-object-exported (export-error) ()
+  (:default-initargs
+   :reason "It is a private object, which never leaves its world; only a private store may hold one, and is exported empty"))
+
+;;; What an export writes in place of OBJECT, which it asks of every
+;;; instance and structure it comes to: the object, unless a method says
+;;; otherwise. A private object says no; a private store says a store like
+;;; it with nothing in it. A program's own method may answer a copy with
+;;; its secrets left out.
+(defgeneric object-for-export (object))
+(defmethod object-for-export ((object t)) object)
+(defmethod object-for-export ((object private-object))
+  (error 'private-object-exported :object object))
+(defmethod object-for-export ((store store))
+  (if (store-private store)
+      ;; Not made by `make-store`, which would enter it among the world's.
+      (%make-store :name (store-name store) :journalled (store-journalled store) :private t
+                   :undo-limit (store-undo-limit store))
+      store))
+
+;;; A store is made again with what is in it. Its undo history and its
+;;; number are the world's.
+(defmethod make-load-form ((store store) &optional environment)
+  (declare (ignore environment))
+  `(make-store ,@(and (store-name store) `(:name ',(store-name store)))
+               ,@(and (store-journalled store) '(:journalled t))
+               ,@(and (store-private store) '(:private t))
+               ,@(and (/= (store-undo-limit store) 100) `(:undo-limit ,(store-undo-limit store)))
+               ,@(and (store-contents store) `(:contents ',(store-items store)))))
 
 ;;; ------------------------------------------------------------------------
 ;;; The data journal

@@ -234,7 +234,7 @@
                         (or (find-definition name :function)
                             (find-definition name :generic-function)))))
                 ((and object (symbolp object))
-                 (let ((definitions (definitions-named object)))
+                 (let ((definitions (%definitions-to-show object)))
                    (if (and definitions (null (cdr definitions))) (car definitions) nil)))
                 (t nil))))
     (if (and definition (definition-text definition)) definition nil)))
