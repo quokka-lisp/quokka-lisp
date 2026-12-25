@@ -147,8 +147,10 @@
   (let ((entry (rassoc viewer %surface-slots)))
     (and entry (eq (%slot-entry (car entry)) entry) entry)))
 
-;;; The viewer in the slot NAME, or nil when it is empty or there is no
-;;; such slot on the surface.
+;;; An exported application's main view (`%make-application-surface`), which
+;;; Close leaves alone: a page has no command that would open it again.
+(defvar %main-viewer nil)
+
 ;;; Can Close close VIEWER (`ui-commands.lisp`)? Not the last tile, unless
 ;;; it is in a slot, which it leaves empty; never an empty slot. Says why
 ;;; not, for Close's button. Every frame asks it at every redisplay, so the
@@ -156,13 +158,18 @@
 ;;; a frame 554 steps on a surface without a layout.
 (defun %closable-p (viewer)
   (let ((entry (and %surface-slots (%slot-of viewer))))
-    (cond ((and entry (%empty-slot-p viewer))
+    (cond ((and %main-viewer (eq viewer %main-viewer))
+           (setq %unmet-reason "the application's main view stays.")
+           nil)
+          ((and entry (%empty-slot-p viewer))
            (setq %unmet-reason "the slot is empty.")
            nil)
           ((or entry (consp *surface*)) t)
           (t (setq %unmet-reason "the last tile stays.")
              nil))))
 
+;;; The viewer in the slot NAME, or nil when it is empty or there is no
+;;; such slot on the surface.
 (defun viewer-in-slot (name)
   (let ((entry (%slot-entry name)))
     (and entry (not (typep (cdr entry) 'empty-slot)) (cdr entry))))

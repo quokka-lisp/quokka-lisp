@@ -37,36 +37,6 @@
 (defun %refuse-export (object reason)
   (error 'export-error :object object :path (reverse %export-path) :reason reason))
 
-;;; `*RECENT* → element 2 → #<CARD John McCarthy>`.
-(defun %export-path-text (path object)
-  (let ((*print-length* 4) (*print-level* 3) (*print-circle* t) (*print-readably* nil)
-        (out (make-string-output-stream)))
-    (dolist (step path)
-      (cond ((not (consp step)) (format out "~S" step))
-            ((eq (car step) :element) (format out "element ~D" (second step)))
-            ((eq (car step) :key) (format out "the key ~S" (second step)))
-            ((eq (car step) :value) (format out "the value of ~S" (second step)))
-            (t (format out "~A" (%printed-or-type (second step)))
-               (let ((slot (and (third step) (%slot-holding (second step) (third step)))))
-                 (when slot (format out " → slot ~S" slot)))))
-      (write-string " → " out))
-    (write-string (%printed-or-type object) out)
-    (get-output-stream-string out)))
-
-;;; OBJECT as it prints, or its type when printing it fails: the text of
-;;; an error must not be an error.
-(defun %printed-or-type (object)
-  (or (ignore-errors (prin1-to-string object))
-      (format nil "#<~A>" (class-name (class-of object)))))
-
-;;; The slot of OBJECT that holds PART, to name it in a path; nil if a
-;;; `make-load-form` got PART some other way.
-(defun %slot-holding (object part)
-  (dolist (slot (ignore-errors (class-slots (class-of object))) nil)
-    (let ((name (slot-definition-name slot)))
-      (when (ignore-errors (and (slot-boundp object name) (eq (slot-value object name) part)))
-        (return name)))))
-
 ;;; ------------------------------------------------------------------------
 ;;; Walking the values
 ;;;
@@ -877,14 +847,21 @@
 ;;; `hop.sound.lisp` for the package HOP.SOUND: what a file name may not
 ;;; hold in some system becomes `_`, and a name taken gets a number.
 (defun %export-file-name (package taken)
-  (let* ((base (map 'string (lambda (c)
-                              (if (or (alphanumericp c) (find c "-._+*")) c #\_))
-                    (string-downcase (package-name package))))
+  (let* ((base (%safe-file-name (package-name package)))
          (name (concatenate 'string base ".lisp"))
          (number 1))
     (do () ((not (member name taken :test #'string=)) name)
       (setq number (+ number 1)
             name (format nil "~A-~D.lisp" base number)))))
+
+;;; NAME as part of a file's name: any other character than these is `_`,
+;;; and it begins with no dot, so that a system named `../x` is no way out
+;;; of the folder its archive is unpacked in.
+(defun %safe-file-name (name)
+  (let ((safe (string-left-trim "." (map 'string (lambda (c)
+                                                   (if (or (alphanumericp c) (find c "-._+*")) c #\_))
+                                         (string-downcase name)))))
+    (if (string= safe "") "_" safe)))
 
 ;;; PACKAGE's text, with every definition of it: one that has no text of
 ;;; its own, made by a macro or inside another form, is written from its
@@ -892,7 +869,7 @@
 (defun %package-file-text (package)
   (let* ((definitions (%package-text-definitions package t))
          (text (progn (dolist (definition definitions)
-                        (unless (definition-text definition)
+                        (unless (%own-text-in-package definition package)
                           (let ((%export-path (list (definition-name definition))))
                             (%check-form-data (definition-form definition)))))
                       (%make-package-text package definitions))))
@@ -901,9 +878,10 @@
         (concatenate 'string (%made-package-text package) (string #\Newline) (string #\Newline)
                      text))))
 
-;;; Is FORM, of a definition that has no text, one that can be written?
-;;; What a macro or `eval` made may hold any object as a constant, a private
-;;; one among them, and printing it would write what it shows of itself.
+;;; Is FORM, of a definition written from its form, one that can be written?
+;;; What a macro, `eval` or a `#.` made may hold any object as a constant, a
+;;; private one among them, and printing it would write what it shows of
+;;; itself.
 (defun %check-form-data (form)
   (let ((left (list form))
         (seen (make-hash-table :test 'eq)))
@@ -920,7 +898,7 @@
                (setf (gethash next seen) t)
                (dotimes (i (array-total-size next)) (push (row-major-aref next i) left)))
               (t (when (%export-instance-p next) (%asked-for-export next))
-                 (%refuse-export next "it is an object inside the form of a definition that has no text, and a form is written as text")))))))
+                 (%refuse-export next "it is an object inside a definition's form, and a form is written as text")))))))
 
 (defun %made-package-text (package)
   (let ((exported (mapcar #'symbol-name (%external-symbols package))))
@@ -978,19 +956,86 @@
                                :when (%exportable-p s))
     (s)
   "Write this system as files: one for each package, and one that loads them."
-  (let* ((system (find-system s))
-         (name (system-name system))
-         (files (mapcar (lambda (file)
-                          (list (concatenate 'string name "/" (first file)) (second file)))
-                        (%system-files system))))
+  (let ((files (%export-files s)))
     (dolist (file files) (%put-image-file (first file) (second file)))
-    (when (and *surface* (not (and (consp %host-answers) (eq (car %host-answers) :replay))))
-      (%in-command-loop
-       (lambda ()
-         (%queue-message (lambda ()
-                           (list* :download-files (concatenate 'string name ".zip") files))))))
+    (%send-to-page (list* :download-files (%export-name s ".zip") files))
     (mapcar #'first files)))
+
+;;; What SYSTEM's export is saved as, `hop.zip`.
+(defun %export-name (system type)
+  (concatenate 'string (%safe-file-name (system-name (find-system system))) type))
+
+;;; SYSTEM's files, each `(name text)` with its folder, `hop/system.lisp`
+;;; first.
+(defun %export-files (system)
+  (let ((folder (%export-name system "/")))
+    (mapcar (lambda (file) (list (concatenate 'string folder (first file)) (second file)))
+            (%system-files (find-system system)))))
+
+;;; Send the page MESSAGE, which has it save something on the person's disk:
+;;; not when there is no page, and not from a form a reload replays, whose
+;;; file the person has. Whether it was sent.
+(defun %send-to-page (message)
+  (when (and *surface* (not (and (consp %host-answers) (eq (car %host-answers) :replay))))
+    (%in-command-loop (lambda () (%queue-message (lambda () message))))
+    t))
 
 (defun %exportable-p (system)
   (or (system-packages system)
       (progn (setq %unmet-reason "the system has no packages yet.") nil)))
+
+;;; ------------------------------------------------------------------------
+;;; A web page
+;;;
+;;; The page is made outside this world, and nothing of this world is in it
+;;; but the files above. The browser starts a second machine on a new world,
+;;; has it load the files (`%install-application`, `systems.lisp`), and saves
+;;; that world into one HTML file with the machine and the page's scripts
+;;; (`export-page.js`). Copying this world and taking out what the program
+;;; does not need, which LispWorks' Delivery does, would keep whatever a
+;;; person did not think of, and lose what is found only by its name.
+;;;
+;;; A locked page's world has no environment; an open one's has, so that
+;;; whoever gets it can read the program and change it. Two commands and not
+;;; one with an option: the command line knows a command by how the line
+;;; begins.
+
+(define-command (export-as-web-page :applies-to system :label "Export As Web Page"
+                                    :when (%page-exportable-p s))
+    (s)
+  "Make one HTML file that runs this system, without the environment."
+  (%export-page s nil))
+
+(define-command (export-as-open-web-page :applies-to system :label "Export As Open Web Page"
+                                         :when (%page-exportable-p s))
+    (s)
+  "Make one HTML file that runs this system inside the environment, for someone to read and change."
+  (%export-page s t))
+
+(defun %page-exportable-p (system)
+  (and (%exportable-p system) (%startable-p system)))
+
+;;; Answers the file's name. The page takes some seconds, and then says how
+;;; it went (`%page-exported-event`), so what is wrong with the program when
+;;; it is loaded alone, a function it borrowed from a scratch package, is
+;;; told on the command line too.
+(defun %export-page (system open)
+  (let* ((system (find-system system))
+         (file (%export-name system ".html")))
+    (unless (system-main-view system)
+      (error "The system ~A has no main view for a page to show: give its define-system a (:main-view viewer-class)."
+             (system-name system)))
+    (when (%send-to-page (list* :export-page file (system-name system) (if open t nil)
+                                (%export-files system)))
+      (%in-command-loop (lambda () (%say-of-export (format nil "Making ~A." file)))))
+    file))
+
+(defun %say-of-export (text)
+  (when *command-line* (%command-line-say *command-line* text)))
+
+(defmethod %host-event ((event %page-exported-event))
+  (let ((file (or (%event-page-file event) "The page"))
+        (problem (%event-page-problem event)))
+    (%say-of-export (if problem
+                        (format nil "~A could not be made: ~A" file problem)
+                        (format nil "~A is saved." file)))))

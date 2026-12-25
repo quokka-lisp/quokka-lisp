@@ -84,6 +84,11 @@
     (%set-process-data process thread)
     thread))
 
+;;; What else is done when an error ended a thread, given the thread and the
+;;; condition: nil, or in an exported application a function that stops it
+;;; (`application.lisp`, #329).
+(defvar %thread-error-function nil)
+
 ;;; A thread's base: its own compiler state, an `abort` restart that ends
 ;;; it, and a note on the console if an error nobody handled ended it.
 ;;;
@@ -111,7 +116,8 @@
          (let ((*standard-input* %console-input)
                (unhandled nil))
            (restart-case
-               (handler-bind ((error (lambda (condition) (setq unhandled condition))))
+               (handler-bind ((serious-condition
+                                 (lambda (condition) (setq unhandled condition))))
                  (setf (thread-values thread) (multiple-value-list (apply function arguments))))
              (abort ()
                :report "Terminate this thread."
@@ -124,7 +130,9 @@
                  (fresh-line *error-output*)
                  (write-string (format nil "; thread ~S ended: ~A~%"
                                        (thread-name thread) (%condition-text unhandled))
-                               *error-output*))
+                               *error-output*)
+                 (when %thread-error-function
+                   (funcall %thread-error-function thread unhandled)))
                nil)))
       ;; A thread that ends holding the console — a debugger in it
       ;; terminated — lets it go, and whoever waits for it may take it.

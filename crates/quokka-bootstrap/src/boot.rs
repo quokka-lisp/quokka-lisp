@@ -319,6 +319,59 @@ pub const LIBRARY: &[(&str, &str)] = &[
     ),
 ];
 
+/// The library's files that are the environment, a programmer's tools, and
+/// not part of what a program runs on. An exported application's world
+/// ([`World::Application`], #329) is built without them.
+///
+/// No other file may call what one of these defines: the platform reaches the
+/// environment through variables that are nil without it (`%loop-start-function`
+/// and its neighbours in `ui-viewers.lisp`).
+/// `an_application_world_calls_nothing_it_lacks` holds that.
+pub const ENVIRONMENT: &[&str] = &[
+    "listener.lisp",
+    "inspector.lisp",
+    "definition-editor.lisp",
+    "browser.lisp",
+    "package-text.lisp",
+    "help.lisp",
+    "history.lisp",
+    "export.lisp",
+    "journals.lisp",
+    "rebuild.lisp",
+];
+
+/// What an application's world has in place of [`ENVIRONMENT`].
+const APPLICATION: (&str, &str) = (
+    "application.lisp",
+    include_str!("../../../lisp/library/application.lisp"),
+);
+
+/// Which world the cold build makes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum World {
+    /// Quokka: the whole library, and the text of every definition in it.
+    Environment,
+    /// What an application is exported into: the library without the
+    /// environment, and without the texts, which only the environment shows.
+    Application,
+}
+
+/// The library's files WORLD is made of, in the order they are loaded.
+pub fn library_of(world: World) -> Vec<(&'static str, &'static str)> {
+    if world == World::Environment {
+        return LIBRARY.to_vec();
+    }
+    let mut files: Vec<_> = LIBRARY
+        .iter()
+        .copied()
+        .filter(|(name, _)| !ENVIRONMENT.contains(name))
+        .collect();
+    // Before the last file, `packages.lisp`, which gives every symbol so far
+    // its package.
+    files.insert(files.len() - 1, APPLICATION);
+    files
+}
+
 /// Load the compiler into a heap that already has the prelude.
 ///
 /// Separate from [`install`] on purpose: see [`COMPILER`]. A REPL does not
@@ -743,6 +796,11 @@ const SYSTEM_SOURCES: &str = "%SYSTEM-SOURCES";
 /// through pass 1 would hand the interpreter a compiled closure on the next
 /// form, which it refuses.
 pub fn build_image(heap: &mut quokka_vm::heap::Heap) -> Result<Built, BootError> {
+    build_world(heap, World::Environment)
+}
+
+/// [`build_image`], of either world. An application's skips step 5.
+pub fn build_world(heap: &mut quokka_vm::heap::Heap, world: World) -> Result<Built, BootError> {
     use quokka_vm::heap::{symbol, Register};
     use quokka_vm::value::Value;
 
@@ -806,7 +864,7 @@ pub fn build_image(heap: &mut quokka_vm::heap::Heap) -> Result<Built, BootError>
 
     // The tier-1 library, compiled and run one form at a time by the
     // compiler just installed — the first code this world compiles for itself.
-    for (file, source) in LIBRARY {
+    for (file, source) in library_of(world) {
         let mut failure = None;
         let mut form = 0usize;
         let read = crate::boot::compile_and_run_forms(
@@ -832,14 +890,41 @@ pub fn build_image(heap: &mut quokka_vm::heap::Heap) -> Result<Built, BootError>
         }
     }
 
-    // The system's definitions keep their text (#151). Every system file,
-    // named as the warm rebuild names it, is read again here, natively,
-    // noting where each form begins and ends, and handed to the world as
-    // `(name text . ((form start . end) ...))`; the world records each
-    // definition's text from those places. Reading the files in the world,
-    // with the Lisp reader, would add 15 seconds to every build. Every
-    // symbol these forms name was made when the file was first read, so
-    // reading again makes none.
+    if world == World::Environment {
+        record_system_definitions(heap, &mut host)?;
+    }
+
+    // Leave nothing of the build behind, and then look.
+    heap.mutate(|mc| {
+        let built = mc.intern(BUILT);
+        mc.set_slot(built, symbol::VALUE, Value::UNBOUND);
+        mc.set_register(Register::Value, Value::NIL);
+    });
+    heap.collect();
+    let left = heap.interpreted_code();
+    if left.count > 0 {
+        return Err(BootError::Interpreted {
+            count: left.count,
+            names: left.names,
+        });
+    }
+    Ok(Built { forms })
+}
+
+/// The system's definitions keep their text (#151). Every system file,
+/// named as the warm rebuild names it, is read again here, natively,
+/// noting where each form begins and ends, and handed to the world as
+/// `(name text . ((form start . end) ...))`; the world records each
+/// definition's text from those places. Reading the files in the world,
+/// with the Lisp reader, would add 15 seconds to every build. Every
+/// symbol these forms name was made when the file was first read, so
+/// reading again makes none.
+fn record_system_definitions(
+    heap: &mut quokka_vm::heap::Heap,
+    host: &mut quokka_vm::host::NullHost,
+) -> Result<(), BootError> {
+    use quokka_vm::heap::symbol;
+    use quokka_vm::value::Value;
     let read_again = heap.mutate(|mc| -> Result<(), crate::reader::ReadError> {
         let mut sources = Value::NIL;
         let mut files: Vec<(String, &str)> = vec![("lisp/prelude.lisp".to_string(), PRELUDE)];
@@ -893,7 +978,7 @@ pub fn build_image(heap: &mut quokka_vm::heap::Heap) -> Result<Built, BootError>
         // recording past 200 M steps; twice that leaves room to grow.
         BOOT_BUDGET * 40,
         BOOT_SLICE,
-        &mut host,
+        host,
         |_mc, outcome| match outcome {
             Ok(_) => true,
             Err(error) => {
@@ -910,22 +995,7 @@ pub fn build_image(heap: &mut quokka_vm::heap::Heap) -> Result<Built, BootError>
     if let Some(e) = failure {
         return Err(e);
     }
-
-    // Leave nothing of the build behind, and then look.
-    heap.mutate(|mc| {
-        let built = mc.intern(BUILT);
-        mc.set_slot(built, symbol::VALUE, Value::UNBOUND);
-        mc.set_register(Register::Value, Value::NIL);
-    });
-    heap.collect();
-    let left = heap.interpreted_code();
-    if left.count > 0 {
-        return Err(BootError::Interpreted {
-            count: left.count,
-            names: left.names,
-        });
-    }
-    Ok(Built { forms })
+    Ok(())
 }
 
 /// Read every form in `source`, compile it with the image's own compiler,

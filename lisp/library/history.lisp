@@ -278,6 +278,8 @@
           (%queue-message (lambda () (list :uncommitted count))))
         (setq %uncommitted-seen (list %definition-count %commits-epoch %systems-epoch count))))))
 
+(setq %uncommitted-function '%note-uncommitted)
+
 ;;; ------------------------------------------------------------------------
 ;;; Save points
 ;;;
@@ -308,7 +310,7 @@
 ;;; The page's list, from its event: each `(id name time)`, the time in
 ;;; milliseconds since 1970, as the page counts. An entry not of that
 ;;; shape is left out.
-(defun %note-save-points (event)
+(defmethod %host-event ((event %save-points-event))
   (setq %save-points-kept (%event-save-points-kept event)
         %save-points
         (let ((points nil))

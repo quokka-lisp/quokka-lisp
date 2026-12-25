@@ -428,7 +428,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3791 :REPLACED 2685)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3823 :REPLACED 2696)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -883,7 +883,14 @@ fn a_name_with_two_kinds_of_definition_keeps_the_right_one() {
          (defmethod print-object ((c card) s) (princ \"John McCarthy\" s)) \
          (eval (list 'defvar '*me* (list 'quote (make-instance 'card)))) \
          (handler-case (export-system :kinds) (export-error (c) (type-of c))) \
-         (quokka-env:image-files)",
+         (quokka-debug:remove-definition '*me* :variable) \
+         (defvar *card* (make-instance 'card)) \
+         (in-package :cl-user) (defvar kinds::*typed* '#.kinds::*card*) (in-package :kinds) \
+         (handler-case (export-system :kinds) (export-error (c) (list (type-of c) :typed))) \
+         (quokka-env:image-files) \
+         (quokka-debug:remove-definition '*typed* :variable) \
+         (defpackage :up (:use :common-lisp)) (define-system \"../../up\" (:packages :up)) \
+         (export-system \"../../up\")",
     );
     for text in [
         "=> (DEFUN THREE NIL 1)\n",
@@ -893,7 +900,9 @@ fn a_name_with_two_kinds_of_definition_keeps_the_right_one() {
         "=> :COMMAND\n=> BOTH\n",
         "=> :COMMAND\n=> 1\n=> GO-ON\n=> NIL\n",
         "=> AGAIN\n=> AGAIN\n=> 2\n",
-        "=> PRIVATE-OBJECT-EXPORTED\n=> NIL\n",
+        "=> PRIVATE-OBJECT-EXPORTED\n",
+        "=> (PRIVATE-OBJECT-EXPORTED :TYPED)\n=> NIL\n",
+        "(\"_.._up/system.lisp\" ",
     ] {
         assert!(out.contains(text), "{text}\n--- not in\n{out}");
     }
@@ -2896,6 +2905,67 @@ fn the_rebuild_reads_the_library_the_cold_build_loads() {
         .collect();
     let out = run_compiled("quokka::%library-files");
     assert_eq!(out, format!("=> ({})\n", names.join(" ")));
+}
+
+/// An exported application's world (#329) is the library without the
+/// environment, so nothing in the rest may name what the environment defines:
+/// a call of it would be an undefined function on someone else's computer.
+/// Read from the sources, since a call is late bound and the build cannot
+/// notice. Words that are also the names of variables are let through.
+#[test]
+fn an_application_world_calls_nothing_it_lacks() {
+    use quokka_bootstrap::boot::{library_of, World, ENVIRONMENT, LIBRARY};
+    let ordinary = ["HISTORY", "HELP"];
+    let tokens = |form: &str| -> Vec<String> {
+        // The odd pieces between quotes are strings: what a message says, and
+        // the names `packages.lisp` exports.
+        let code: Vec<&str> = form.split('"').step_by(2).collect();
+        code.join(" ")
+            .split(|c: char| c.is_whitespace() || "()'`,#".contains(c))
+            .filter(|t| !t.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let defined = |source: &str| -> Vec<String> {
+        read_with_rust(source)
+            .iter()
+            .map(|form| form.trim_start_matches("=> "))
+            .filter(|form| form.starts_with("(DEF"))
+            .filter_map(|form| tokens(form).into_iter().nth(1))
+            .collect()
+    };
+    let runtime = library_of(World::Application);
+    let kept: std::collections::HashSet<String> =
+        runtime.iter().flat_map(|(_, text)| defined(text)).collect();
+    let missing: std::collections::HashSet<String> = LIBRARY
+        .iter()
+        .filter(|(name, _)| ENVIRONMENT.contains(name))
+        .flat_map(|(_, text)| defined(text))
+        .filter(|name| !kept.contains(name) && !ordinary.contains(&name.as_str()))
+        .collect();
+    assert!(missing.contains("LISTENER") && missing.contains("%REPLAY-JOURNALS"));
+    // The person's program may call any function of Common Lisp's, so none
+    // may be the environment's alone.
+    let standard = include_str!("../../../lisp/library/cl-symbols.lisp");
+    let lost: Vec<&String> = missing
+        .iter()
+        .filter(|name| standard.contains(&format!("\"{name}\"")))
+        .collect();
+    assert!(lost.is_empty(), "Common Lisp's, and not there: {lost:?}");
+    let mut named = Vec::new();
+    for (file, text) in &runtime {
+        for token in read_with_rust(text).iter().flat_map(|form| tokens(form)) {
+            if missing.contains(&token) {
+                named.push(format!("{file}: {token}"));
+            }
+        }
+    }
+    named.dedup();
+    assert!(
+        named.is_empty(),
+        "named, and not there: {}",
+        named.join(", ")
+    );
 }
 
 /// `run_forms`, in a compiled world, entirely in the image's own Lisp

@@ -275,7 +275,10 @@ it because it took 3.3 ms of the 28 a key cost natively.
     ((typep event '%split-event)
      (%resize-split (%event-split-tiles event) (%event-split-sizes event))
      (flush-display))
-    ((typep event '%save-points-event) (%note-save-points event) (%after-event))
+    ;; The history viewer lists the save points, and is drawn again.
+    ((typep event '%host-event)
+     (%run-command (lambda () (%host-event event)))
+     (%after-event))
     (t (multiple-value-bind (used failed) (%run-command (lambda () (%dispatch-event event)))
          (if (or used failed (not (typep event '(or edit resize pointer-move key-up))))
              (%after-event)
@@ -284,10 +287,11 @@ it because it took 3.3 ms of the 28 a key cost natively.
 (defun %run-command (thunk &optional viewer)
   (let ((%erring-viewer viewer))
     (restart-case
-        (handler-bind ((error (lambda (condition)
-                                (unless %listener-evaluating
-                                  (%report-command-error condition)
-                                  (invoke-restart 'abort)))))
+        (handler-bind ((serious-condition
+                         (lambda (condition)
+                           (unless %listener-evaluating
+                             (%report-command-error condition)
+                             (invoke-restart 'abort)))))
           (values (funcall thunk) nil))
       (abort ()
         :report "Return to the command loop."
@@ -302,8 +306,10 @@ it could not read what it was sent, asks for the whole surface again. And
 has been dragged, gives a split new weights (chapter 137). And
 `(:save-points ...)`, which the page sends when the world starts and after
 each change to its save points, gives the world the list to draw (chapter
-138). The first two were there when this chapter was written; the third
-came with #337 and the fourth with #328.
+138). It is one of the events in which the page tells the environment
+something, which are all given to one generic function, `%host-event`
+(chapter 140). The first two were there when this chapter was written; the
+third came with #337 and the fourth with #328.
 
 `%run-command` runs one piece of work as a *command*: an error that nothing
 handles is given to the viewer it happened in, the work is abandoned through

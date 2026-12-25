@@ -116,9 +116,12 @@ uses one to make it impossible to hold a value across a garbage collection.
 <a id="byte-vector"></a>
 **Byte vector.** A vector of element type `(unsigned-byte 8)`, which Quokka keeps packed, eight bytes to a word, as a raw object the collector copies without looking inside. Before chapter 106 such a vector took a whole word for each byte. ([106](part-13-presentations/106-bytes-and-doubles.md))
 
-<a id="bytecode"></a>
 **Browser.** The viewer that lists the world's packages and the definitions in each, under a heading for each kind, Smalltalk's system browser with Lisp's packages for its columns. ([132](part-15-environment/132-the-browser.md))
 
+<a id="bundler"></a>
+**Bundler.** A program that joins the scripts of a web page into one, wrapping each in a function so that its private names stay its own. An exported Quokka page needs it because a page opened from a disk may not import a script from the file beside it. ([140](part-15-environment/140-an-application-as-a-web-page.md))
+
+<a id="bytecode"></a>
 **Bytecode.** A compact artificial instruction set that a [VM](#vm) executes, rather than the machine's own instructions. Smaller and more portable than compiling to real machine code, and much faster than re-reading the source each time. The VM that runs it is Rust and deliberately dumb; the compiler that produces it is Lisp. Chapter 24 is the plan and chapter 25 the machine. ([24](part-3-compiling/24-why-compile-at-all.md))
 
 <a id="cache-value"></a>
@@ -1436,7 +1439,7 @@ and delivered it again, which was *almost* right. ([23](part-2-reading-and-runni
 **Trap (floating-point).** Stopping with an error when a float operation overflows, divides by zero or has no answer, instead of quietly producing an infinity or a [NaN](#nan). SBCL traps those three, and so does Quokka, by checking each result in Rust. ([48](part-6-self-hosting/48-floats.md))
 
 <a id="tree-shaking"></a>
-**Tree shaking.** Removing from a program everything not reachable from its starting point, as a [garbage collector](#garbage-collection) removes what is not reachable from its roots. It fails on code reached by a name computed at run time. LispWorks calls it *delivery*. Quokka's design plans it for delivering an application; it is not built. ([The environment, on paper](looking-ahead/the-environment-on-paper.md))
+**Tree shaking.** Removing from a program everything not reachable from its starting point, as a [garbage collector](#garbage-collection) removes what is not reachable from its roots. It fails on code reached by a name computed at run time. LispWorks calls it *delivery*. Quokka's design planned it for exporting an application, which is done by building a new world instead. ([The environment, on paper](looking-ahead/the-environment-on-paper.md), [140](part-15-environment/140-an-application-as-a-web-page.md))
 
 <a id="two-s-complement"></a>
 **Two's complement.** How machines store signed integers: the top bit counts as a large negative value. A fixed width therefore holds one more negative number than positive, so negating the most negative one overflows. Common Lisp's bit operations behave as if every integer were stored this way, infinitely wide; Quokka stores bignums as sign and magnitude and converts for `logand` and its relatives. ([39](part-6-self-hosting/39-printing-in-lisp.md), [47](part-6-self-hosting/47-bignums.md))

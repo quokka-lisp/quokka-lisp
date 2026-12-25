@@ -63,6 +63,7 @@ or build it once with `cargo build --release` and run `target/release/quokka`.
 | --- | --- |
 | `quokka WORLD.qi` | **run a world**: a REPL in which every form is read, evaluated and printed by the world's own Lisp. This is Quokka |
 | `quokka build OUT.qi [SRC...]` | make a world from nothing, the cold build (§3) |
+| `quokka build --application OUT.qi` | make the world an application is exported into as a web page: the library without the environment (§2, *In the browser*) |
 | `quokka rebuild IN.qi OUT.qi` | have a world rebuild itself from the files on disk (§3) |
 | `quokka bootstrap` | the **tier-0 interpreter** that makes the first world. Not Quokka itself: no packages, no Lisp reader, printer or `eval` |
 | `quokka bootstrap --compile` / `--show-code` | the same, with each form compiled by the bootstrap compiler; `--show-code` prints the bytecode first |
@@ -214,10 +215,11 @@ builds a world and the browser bundle, serves them on port 8080, and opens
 `http://localhost:8080`; Ctrl-C stops it. `scripts/environment.sh 9000`
 serves on another port, and `--no-build` serves what was built last time.
 Its server tells the browser not to cache, so a reload after a rebuild gets
-the new world. By hand, the script is these three commands:
+the new world. By hand, the script is these four commands:
 
 ```bash
 cargo run --release -p quokka -- build crates/quokka-wasm/www/world.qi
+cargo run --release -p quokka -- build --application crates/quokka-wasm/www/application.qi
 wasm-pack build crates/quokka-wasm --target web --out-dir www/pkg
 python3 -m http.server -d crates/quokka-wasm/www 8080
 ```
@@ -369,6 +371,15 @@ value that cannot be written, or a private object outside its private
 store, stops the export and shows the way to it. A method on
 `quokka-stores:object-for-export` says what is written in an object's
 place.
+*Export As Web Page shop*, or `(quokka-ui:export-as-web-page "shop")`,
+makes one HTML file, `shop.html`, that runs the system's main view in any
+browser from a double click (#329). It has the same files loaded into a new
+world, so nothing else of yours is in it, and none of the environment. It is
+not secret: whoever has the file can take the program apart. An error nobody
+handles stops the program and offers *Restart* and *Save a report*. *Export
+As Open Web Page shop* makes one with the environment in it, for someone who
+wants to change the program. What is done in an exported page is gone when
+it is closed (#344).
 `(open-viewer 'some-viewer)` at the listener
 splits the tile with the focus and shows a new viewer in the other half;
 `docs/tutorials/tower-of-hanoi.md` builds one, and its code, as it is typed,
@@ -409,20 +420,24 @@ posted is idle, and `run` returns false until one is posted.
 
 A form after `#` in the address is evaluated once the world is up — typed
 into the listener and entered, in the environment:
-`http://localhost:8080/#(+ 1 2)`. Two scripts check the result of those
-three commands, and CI runs both: `node scripts/smoke-wasm.mjs` loads the
+`http://localhost:8080/#(+ 1 2)`. Three scripts check the result of those
+four commands, and CI runs them: `node scripts/smoke-wasm.mjs` loads the
 bundle in Node, has a world answer, and drives the environment through the
 renderer's model, comparing its text dump of the screen; it walks the Tower
 of Hanoi tutorial in order (phase 5's gate, #210), typing
 `tests/tutorials/tower-of-hanoi.lisp` form by form (keep a blank line
 between forms there) and checking each screen the tutorial describes, and
 then the Rolodex tutorial the same way (phase 6's gate, #270), from
-`tests/tutorials/rolodex.lisp`; and
+`tests/tutorials/rolodex.lisp`; `node scripts/export-page-test.mjs` makes
+web pages of both tutorials, plays them through the renderer's model and
+leaves them in `target/pages/` to be opened; and
 `scripts/smoke-browser.sh` opens both pages in a headless Chrome and looks
 for the answer in each, and then runs `scripts/smoke-reload.mjs`, which
 opens the environment with storage in real time, types a form, waits for its
 checkpoint, types another, crashes the tab and asks a new one for both
-(#226). The page's
+(#226), and `scripts/smoke-export.mjs`, which types a small system in,
+exports it, opens the saved file from the disk and presses a key (#329).
+Both drive Chrome through `scripts/browser.mjs`. The page's
 storage is `crates/quokka-wasm/www/worlds.js`, and `node
 scripts/storage-test.mjs` runs it against a file system kept in memory, with
 a tab that dies, and a write that fails, at every operation. A browser keeps old copies of the page's scripts;
@@ -513,7 +528,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3791 :REPLACED 2685)`, and the numbers
+- Every rebuild reports `(:FORMS 3823 :REPLACED 2696)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with two hundred times an ordinary form's step budget (a billion steps;
   sixty times until #125, a hundred until #206, 150 until step H), and its
@@ -570,8 +585,10 @@ if either fails the script says so at the end and exits 1. It runs:
 7. the browser build, and, with `wasm-pack` and `node` installed, the page:
    its bundle, a world for it, a form answered in a JavaScript engine
    (`scripts/smoke-wasm.mjs`), the page's storage
-   (`scripts/storage-test.mjs`), and in a headless Chrome
-   (`scripts/smoke-browser.sh`, with storage and a tab that dies, skipped without one);
+   (`scripts/storage-test.mjs`), applications exported as web pages
+   (`scripts/export-page-test.mjs`), and in a headless Chrome
+   (`scripts/smoke-browser.sh`, with storage, a tab that dies and an exported
+   page, skipped without one);
 8. GC torture;
 9. the WebAssembly tests under `wasmtime`.
 
@@ -815,6 +832,11 @@ builders, and both lists must change:
 2. `%library-files` in `lisp/library/rebuild.lisp`, for the warm rebuild. A
    test (`the_rebuild_reads_the_library_the_cold_build_loads`) fails if the
    two lists differ.
+
+A file that belongs to the environment, and not to what a program runs on,
+goes into `boot::ENVIRONMENT` too, and is then left out of the world an
+exported application gets. No file outside that list may call a function of
+one inside it; `an_application_world_calls_nothing_it_lacks` names the call.
 
 Two library files are data generated once from SBCL, and are regenerated by
 their scripts rather than edited: `cl-symbols.lisp`

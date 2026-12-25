@@ -522,3 +522,70 @@
                      (error "There is no package named ~S." package))))
     (call-in-command-loop (lambda () (%show-browser package)))
     (values)))
+
+;;; ------------------------------------------------------------------------
+;;; Making one (decision 5 of #327)
+
+;;; *New System shop*: one listener entry that makes the package, enters
+;;; it and defines the system, so that every step is in the listener's
+;;; journal (#219) and shows as text a person could have typed; then the
+;;; package's definition opens in the definition editor. The package uses
+;;; `COMMON-LISP` alone, and the system is defined with its package's
+;;; name written out, since the new package does not use `QUOKKA-UI`.
+(define-command (new-system :applies-to viewer :label "New System"
+                            :when (%listener-free-p))
+    (v (name 'new-system-name))
+  "Make a package and a system of that name, in the listener, and open the package's definition."
+  (declare (ignore v))
+  (let ((name (multiple-value-bind (name complaint) (%new-system-name name)
+                (or name (error "~A" complaint)))))
+    (%in-command-loop
+     (lambda ()
+       (%run-text-in-listener
+        *listener*
+        (format nil "(defpackage :~A~%  (:use :common-lisp))~%~%(in-package :~A)~%~%(quokka-ui:define-system :~A~%  (:packages :~A))"
+                name name name name)
+        nil "from New System"
+        (lambda ()
+          (let ((definition (find-definition (string-upcase name) :package)))
+            (when definition (%show-definition-editor definition)))))))
+    (values)))
+
+(defun %listener-free-p ()
+  (cond ((null *listener*)
+         (setq %unmet-reason "there is no listener to run it in.")
+         nil)
+        ((%listener-busy *listener*)
+         (setq %unmet-reason "the listener is running a form.")
+         nil)
+        (t t)))
+
+;;; What *New System* asks for: text that can name both a new package and
+;;; a new system. Its own type, so that a name that cannot be one is told
+;;; on the command line, which waits for another, and is not an error in
+;;; the command.
+(define-presentation-type new-system-name () :inherit-from 'string)
+
+(define-presentation-method parse-input ((type new-system-name) text)
+  (let ((complaint (nth-value 1 (%new-system-name text))))
+    (when complaint
+      (error 'input-not-of-required-type :string text :type type
+             :format-control "~A" :format-arguments (list complaint)))
+    (values (%new-system-name text))))
+
+;;; The name TYPED, in lower case, if it can name both a new package and
+;;; a new system: letters, digits and `-`, `.` or `_` after the first, so
+;;; that it reads as the same symbol wherever it is written. Two values:
+;;; the name, or nil and why not.
+(defun %new-system-name (typed)
+  (let ((name (string-downcase (string-trim '(#\Space #\Tab) typed))))
+    (cond ((not (and (plusp (length name))
+                     (alphanumericp (char name 0))
+                     (every (lambda (c) (or (alphanumericp c) (find c "-._"))) name)))
+           (values nil (format nil "~S cannot name a system: a name is letters and digits, and - . or _ after the first."
+                               typed)))
+          ((find-package (string-upcase name))
+           (values nil (format nil "There is a package named ~A already." (string-upcase name))))
+          ((find-system name nil)
+           (values nil (format nil "There is a system named ~A already." name)))
+          (t name))))

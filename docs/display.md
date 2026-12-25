@@ -610,6 +610,8 @@ them, applied in order.
 | `(:upload)` | ask the person to choose a file, and send its text back as an `:upload` event (#306) |
 | `(:download name text)` | save TEXT on the person's computer as a file called NAME (#306) |
 | `(:download-files archive (name text)...)` | save the files on the person's computer as one zip archive called ARCHIVE: an exported system (#329) |
+| `(:export-page file system open (name text)...)` | make a web page called FILE of SYSTEM, whose exported files follow, with the environment in it if OPEN, and save it on the person's computer; the page answers with `:page-exported` (#329) |
+| `(:application-stopped message report)` | an exported application had an error nobody handled: show MESSAGE in its place, and offer to restart it or to save REPORT (#329) |
 | `(:save-point name)` | keep the world as it is now, data and all, as a save point called NAME; the page answers with `:save-points` (#328) |
 | `(:restore-save-point id)` | make save point ID the world and open it again: the page replaces the world, which ends (#328) |
 | `(:forget-save-point id)` | remove save point ID; the page answers with `:save-points` (#328) |
@@ -667,6 +669,7 @@ Events go from the page to the world, one per `%await-event`.
 | `(:frame :seconds s)` | an animation frame, while an `:every-frame` viewer is on the page |
 | `(:upload :name n :text t)` | the file the person chose after an `(:upload)`: its name, without its folder, and its text, which the world puts on the image host (#306) |
 | `(:save-points :kept k :points ((id name ms)...))` | the world's save points, newest first, each with the milliseconds since 1970 it was made at; K is nil for a world kept nowhere, which can make none. Sent when the world starts and after each change (#328) |
+| `(:page-exported :file f :problem p)` | the web page F of an `(:export-page)` is saved, or P, a string, says why it could not be made (#329) |
 | `(:interrupted)` | the page abandoned a computation and restarted the loop |
 | `(:resend)` | the page could not read what the world sent: send the theme and a `:reset` of the surface, restarting no viewer (#240) |
 

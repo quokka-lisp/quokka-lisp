@@ -7,8 +7,9 @@
 > to `viewer-input`, the drawing functions, and inks with a light and a dark
 > version (`define-ink`). Phase 8 builds the rest: `key-name`, key-up when a
 > tile loses the focus, all of `quokka-sound`, `viewer-running-changed`, and
-> images; until then those names are proposals. Systems are built (#327),
-> export belongs to phase 7, and editing a slot of the running game in the inspector to no
+> images; until then those names are proposals. Systems are built (#327)
+> and so is export (#329), though an exported page does not yet keep a
+> player's keys and times (#344). Editing a slot of the running game in the inspector belongs to no
 > phase yet. The decisions the tutorial led to are in `docs/design.md`,
 > *Games: frames, keys, sound and images*, and *Sound*. The Tower of Hanoi
 > tutorial introduces viewers, drawing and commands, and the Rolodex
@@ -758,7 +759,7 @@ are library functions written in Lisp; the platform only draws.
 Commit, and export it:
 
 ```
-Export System hop As Web Page :locked
+Export As Web Page hop
 ```
 
 Your friend gets the title screen, the options, the game and the music,

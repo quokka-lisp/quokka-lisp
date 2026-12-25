@@ -7,6 +7,7 @@
 
 use std::io::{self, BufRead, IsTerminal, Read, Write};
 
+use quokka_bootstrap::boot::{build_world, World};
 use quokka_vm::heap::{Heap, Register};
 use quokka_vm::host::Host;
 use quokka_vm::value::Value;
@@ -16,20 +17,25 @@ use quokka_vm::{PHASE, VERSION};
 use crate::host::NativeHost;
 use crate::{die, source_of, usage_error};
 
-/// `quokka build OUT [SRC...]`: the cold build, then any SRC files loaded into
-/// the new world, then saved.
+/// `quokka build [--application] OUT [SRC...]`: the cold build, then any SRC
+/// files loaded into the new world, then saved. With `--application` the world
+/// is the one an application is exported into, without the environment (#329).
 ///
 /// The VM produces and consumes bytes; the file is the host's business
 /// (rule 2), which is also what lets the browser put the same bytes in OPFS
 /// or hand them to the user as a download.
 pub(crate) fn build(args: &[String]) {
+    let (world, args) = match args.split_first() {
+        Some((flag, rest)) if flag == "--application" => (World::Application, rest),
+        _ => (World::Environment, args),
+    };
     let Some((out, sources)) = args.split_first() else {
         usage_error("build needs a file to save the world in");
     };
     // The compiled world: prelude, macros and compiler all bytecode, and a
     // heap scan to prove nothing interpreted survived (#33).
     let mut heap = Heap::new();
-    if let Err(e) = quokka_bootstrap::boot::build_image(&mut heap) {
+    if let Err(e) = build_world(&mut heap, world) {
         eprintln!("quokka: building the world: {e}");
         std::process::exit(1);
     }

@@ -18,6 +18,14 @@ export function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+// Is NAME a file inside the folder an archive is unpacked in? One that is
+// absolute, or goes up with `..`, would be written elsewhere by a careless
+// unpacker ("zip slip"), and `\\` and `:` are how Windows writes both.
+export function staysInside(name) {
+  return !/[\\:\0]/.test(name) &&
+    name.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+}
+
 // FILES is a list of [name, text]; the names may have folders in them,
 // written with `/`. Answers the archive's bytes.
 export function zip(files, now = new Date()) {

@@ -84,11 +84,14 @@ code_checks() {
     say "the page: bundle, world, and a form answered in a JavaScript engine"
     wasm-pack build crates/quokka-wasm --target web --out-dir www/pkg
     cargo run --release -p quokka -- build crates/quokka-wasm/www/world.qi
+    cargo run --release -p quokka -- build --application crates/quokka-wasm/www/application.qi
     node scripts/smoke-wasm.mjs
     say "the page's storage, against a directory kept in memory"
     node scripts/storage-test.mjs
     say "the archive an exported system is saved as"
     node scripts/zip-test.mjs
+    say "the tutorials' programs exported as web pages"
+    node scripts/export-page-test.mjs
     say "the page in a headless browser"
     ./scripts/smoke-browser.sh
   else

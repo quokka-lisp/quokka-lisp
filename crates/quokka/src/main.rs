@@ -22,6 +22,8 @@ usage:
                                         by its own Lisp, compiled, tier 1
   quokka build OUT.qi [SRC...]          make a world from nothing (the cold build),
                                         with SRC files loaded into it, and save it
+  quokka build --application OUT.qi     the world without the environment, which an
+                                        application is exported into as a web page
   quokka rebuild IN.qi OUT.qi           have a world rebuild itself from lisp/ on
                                         disk (run from the repository's root)
   quokka bootstrap [--compile | --show-code]

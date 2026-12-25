@@ -470,6 +470,7 @@ the first steps of phase 7, have built much of it since, as designed:
 | systems, the browser's column of them, and a system that opens its own layout on a desktop | chapter 136 |
 | commits of one system, rolling back to one, named save points, and the history viewer that lists both, drawn differently | chapter 138 |
 | a system exported as files, saved values, and private data that stays | chapter 139 |
+| an application as a web page, locked or open, that stops with a message and a report | chapter 140 |
 | the six functions of the viewer protocol, under the names proposed above | `ui-viewers.lisp`; chapters 111, 112 and 121 tell the ones they use |
 
 Some of it was built differently from the design. Who-calls is not a
@@ -478,17 +479,17 @@ definition notes what it refers to, and `who-calls` asks the definitions
 (chapter 85). `private-object` exists, as a superclass, and a store made
 with `:private t` holds such objects (chapter 116), so there is no `private-store` class; `object-for-export`
 came with the export of a system as files (chapter 139). An exported
-application's world will be built fresh, from Quokka's sources and the
+application's world is built fresh, from Quokka's sources and the
 exported files, and not shaken out of the running one as this chapter has
-it, so it carries only the values a program marks. A viewer is shown in a tile, and the tile's frame, with its title
+it, so it carries only the values a program marks (chapter 140). A viewer is shown in a tile, and the tile's frame, with its title
 and its buttons, is drawn by Lisp (chapter 112), which this design did
 not foresee. A world keeps two journals, one for listener forms and one
 for the data of journalled stores, after phase 5 had built three
 (chapter 117).
 
 Still ahead, for phases 7 and 8 (the environment, then games): a system's
-home and a commit that writes to it, change sets, pruning history, export
-as a web page, the restart that suggests a nearby name, the copy of a
+home and a commit that writes to it, change sets, pruning history, an
+exported page that keeps what its user does, the restart that suggests a nearby name, the copy of a
 world for changing the compiler, sound, and replaying a world from the
 host's recorded answers.
 

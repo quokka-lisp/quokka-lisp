@@ -65,7 +65,8 @@ before calling the program's function:
          (let ((*standard-input* %console-input)
                (unhandled nil))
            (restart-case
-               (handler-bind ((error (lambda (condition) (setq unhandled condition))))
+               (handler-bind ((serious-condition
+                                 (lambda (condition) (setq unhandled condition))))
                  (setf (thread-values thread) (multiple-value-list (apply function arguments))))
              (abort ()
                :report "Terminate this thread."

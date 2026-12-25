@@ -217,68 +217,80 @@
           desktop))))
 
 ;;; ------------------------------------------------------------------------
-;;; Making one (decision 5 of #327)
+;;; Starting in an exported page (#329)
+;;;
+;;; *Export As Web Page* loads a system's files into a new world and saves
+;;; that world, which starts with the system's main view the first time it
+;;; runs. There are two such worlds: one without the environment, which
+;;; `application.lisp` completes, and one with it.
 
-;;; *New System shop*: one listener entry that makes the package, enters
-;;; it and defines the system, so that every step is in the listener's
-;;; journal (#219) and shows as text a person could have typed; then the
-;;; package's definition opens in the definition editor. The package uses
-;;; `COMMON-LISP` alone, and the system is defined with its package's
-;;; name written out, since the new package does not use `QUOKKA-UI`.
-(define-command (new-system :applies-to viewer :label "New System"
-                            :when (%listener-free-p))
-    (v (name 'new-system-name))
-  "Make a package and a system of that name, in the listener, and open the package's definition."
-  (declare (ignore v))
-  (let ((name (multiple-value-bind (name complaint) (%new-system-name name)
-                (or name (error "~A" complaint)))))
-    (%in-command-loop
-     (lambda ()
-       (%run-text-in-listener
-        *listener*
-        (format nil "(defpackage :~A~%  (:use :common-lisp))~%~%(in-package :~A)~%~%(quokka-ui:define-system :~A~%  (:packages :~A))"
-                name name name name)
-        nil "from New System"
-        (lambda ()
-          (let ((definition (find-definition (string-upcase name) :package)))
-            (when definition (%show-definition-editor definition)))))))
-    (values)))
+;;; The system the page is of, and what makes the surface it is started on:
+;;; the environment's, or nil for a page that shows the system alone.
+(defvar %application nil)
+(defvar %application-ground nil)
+;;; Whether the surface of `%application` was made to its end.
+(defvar %application-made nil)
 
-(defun %listener-free-p ()
-  (cond ((null *listener*)
-         (setq %unmet-reason "there is no listener to run it in.")
-         nil)
-        ((%listener-busy *listener*)
-         (setq %unmet-reason "the listener is running a form.")
-         nil)
-        (t t)))
+;;; How the last `%install-application` ended: `:installed`, or what went
+;;; wrong as a string.
+(defvar %installation nil)
 
-;;; What *New System* asks for: text that can name both a new package and
-;;; a new system. Its own type, so that a name that cannot be one is told
-;;; on the command line, which waits for another, and is not an error in
-;;; the command.
-(define-presentation-type new-system-name () :inherit-from 'string)
+;;; Load FILES, a list of `(name text)` as an export writes them with
+;;; `system.lisp` first, and have the system NAME start when this world
+;;; does. How it went is left for `%installation-outcome`, which the page
+;;; asks next: what the files write as they load goes where this function's
+;;; value would be printed.
+(defun %install-application (name files)
+  (setq %installation nil)
+  (setq %installation (%installed-application name files))
+  nil)
 
-(define-presentation-method parse-input ((type new-system-name) text)
-  (let ((complaint (nth-value 1 (%new-system-name text))))
-    (when complaint
-      (error 'input-not-of-required-type :string text :type type
-             :format-control "~A" :format-arguments (list complaint)))
-    (values (%new-system-name text))))
+;;; The REPL's variables hold the files, in the form that installed them,
+;;; and the world is about to be saved.
+(defun %installation-outcome ()
+  (setq * nil ** nil *** nil + nil ++ nil +++ nil / nil // nil /// nil)
+  %installation)
 
-;;; The name TYPED, in lower case, if it can name both a new package and
-;;; a new system: letters, digits and `-`, `.` or `_` after the first, so
-;;; that it reads as the same symbol wherever it is written. Two values:
-;;; the name, or nil and why not.
-(defun %new-system-name (typed)
-  (let ((name (string-downcase (string-trim '(#\Space #\Tab) typed))))
-    (cond ((not (and (plusp (length name))
-                     (alphanumericp (char name 0))
-                     (every (lambda (c) (or (alphanumericp c) (find c "-._"))) name)))
-           (values nil (format nil "~S cannot name a system: a name is letters and digits, and - . or _ after the first."
-                               typed)))
-          ((find-package (string-upcase name))
-           (values nil (format nil "There is a package named ~A already." (string-upcase name))))
-          ((find-system name nil)
-           (values nil (format nil "There is a system named ~A already." name)))
-          (t name))))
+(defun %installed-application (name files)
+  (handler-case
+      (progn
+        (dolist (file files) (%put-image-file (first file) (second file)))
+        (load (first (first files)))
+        (dolist (file files) (remhash (first file) %image-files))
+        (let ((system (find-system name)))
+          (unless (system-main-view system)
+            (error "The system ~A has no main view to start." name))
+          ;; Signals if there is none, which is better known now than when
+          ;; the page is opened.
+          (find-class (system-main-view system))
+          (setq %application system
+                %application-ground *environment-surface*
+                *environment-surface* '%make-application-surface)
+          :installed))
+    (error (condition) (%condition-text condition))))
+
+;;; The surface a page starts with: the application on a desktop of its own,
+;;; which without the environment is the only one, and its main view cannot
+;;; be closed. An error on the way ends the command loop, which the host
+;;; starts again: it finds nothing half made, and after three tries the page
+;;; says that the application could not start. If the heap was too full even to
+;;; run the handler, `%application-made` tells the next start that what it
+;;; finds is half made (`application.lisp`).
+(defun %make-application-surface ()
+  (handler-case
+      (progn
+        (setq *surface* (and %application-ground (funcall %application-ground)))
+        (let ((before (current-desktop)))
+          (%start-application %application)
+          (unless %application-ground
+            (setq %desktops (remove before %desktops)
+                  %main-viewer (find-if (lambda (viewer)
+                                          (typep viewer (system-main-view %application)))
+                                        (%layout-viewers *surface*)))))
+        (setq %application-made t)
+        *surface*)
+    ;; Not an `unwind-protect`: the host drops the stack of a program that
+    ;; ends in an error, and no cleanup in it runs.
+    (serious-condition (condition)
+      (setq *surface* nil %surface-slots nil %desktops nil %current-desktop nil)
+      (error condition))))

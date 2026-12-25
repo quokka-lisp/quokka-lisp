@@ -3672,6 +3672,97 @@ fn a_system_is_committed_and_rolled_back() {
     );
 }
 
+/// A command that fills the heap is reported in the viewer, as one that
+/// signals an error is (#329). A full heap is a `storage-condition` and no
+/// `error`, and it ended the command loop, which was started again without a
+/// word on the screen.
+#[test]
+fn a_command_that_fills_the_heap_says_so() {
+    let (mut q, first) = listener();
+    let line = command_line(&first);
+    type_forms(
+        &mut q,
+        &first,
+        &["(quokka-ui:define-command (fill-up :label \"Fill Up\") () (make-array 100000000000))"],
+    );
+    let told = type_in(&mut q, line, "Fill Up", "Enter");
+    assert!(told.contains("out of heap"), "{told}");
+    let output = q.take_output();
+    assert!(!output.contains("out of heap"), "{output}");
+    // So is a viewer that fills it as it is drawn, in its own tile.
+    q.post_event("(:resend)");
+    let whole = settle(&mut q);
+    type_forms(
+        &mut q,
+        &whole,
+        &[
+            "(quokka-ui:define-viewer greedy () ())",
+            "(defmethod quokka-ui:display-viewer ((v greedy) stream) (make-array 100000000000))",
+        ],
+    );
+    q.post_event("(:resend)");
+    let whole = settle(&mut q);
+    let told = at_listener(&mut q, &whole, "(quokka-ui:open-viewer 'greedy)");
+    assert!(told.contains("out of heap"), "{told}");
+    let output = q.take_output();
+    assert!(!output.contains("out of heap"), "{output}");
+}
+
+/// *Export As Web Page cafe* sends the page the files to make a web page of
+/// (#329), once the system has a main view to show, and the command line says
+/// how the page says it went. Nothing is made again by a reload.
+#[test]
+fn a_system_is_sent_to_become_a_web_page() {
+    let (mut q, first) = listener();
+    let line = command_line(&first);
+    type_forms(
+        &mut q,
+        &first,
+        &[
+            "(defpackage :cafe (:use :common-lisp :quokka-ui))",
+            "(in-package :cafe)",
+            "(define-system :cafe (:packages :cafe))",
+        ],
+    );
+    let refused = type_in(&mut q, line, "Export As Web Page cafe", "Enter");
+    assert!(!refused.contains("(:EXPORT-PAGE"), "{refused}");
+    assert!(refused.contains("the system has no main view"), "{refused}");
+    q.post_event("(:resend)");
+    let whole = settle(&mut q);
+    type_forms(
+        &mut q,
+        &whole,
+        &[
+            "(define-viewer cafe-viewer () ())",
+            "(define-system :cafe (:packages :cafe) (:main-view cafe-viewer))",
+        ],
+    );
+    let locked = type_in(&mut q, line, "Export As Web Page cafe", "Enter");
+    let sent = "(:EXPORT-PAGE \"cafe.html\" \"cafe\" NIL (\"cafe/system.lisp\" ";
+    assert!(locked.contains(sent), "{locked}");
+    assert!(locked.contains("Making cafe.html."), "{locked}");
+    let open = type_in(&mut q, line, "Export As Open Web Page cafe", "Enter");
+    assert!(
+        open.contains("(:EXPORT-PAGE \"cafe.html\" \"cafe\" T ("),
+        "{open}"
+    );
+    q.post_event("(:page-exported :file \"cafe.html\" :problem nil)");
+    let said = settle(&mut q);
+    assert!(said.contains("cafe.html is saved."), "{said}");
+    q.post_event("(:page-exported :file \"cafe.html\" :problem \"no function BEAN\")");
+    let said = settle(&mut q);
+    assert!(
+        said.contains("cafe.html could not be made: no function BEAN"),
+        "{said}"
+    );
+    q.post_event("(:resend)");
+    let whole = settle(&mut q);
+    let typed = at_listener(&mut q, &whole, "(export-as-web-page :cafe)");
+    assert!(typed.contains(sent), "{typed}");
+    let (_, shown) = reopen(&mut q);
+    assert!(!shown.contains("(:EXPORT-PAGE"), "{shown}");
+}
+
 /// *Export System cafe* gives the page the system's files to save as one
 /// archive (#329), and tells why when something in it cannot be exported. A
 /// form of the listener's that exported is run again by a reload, which

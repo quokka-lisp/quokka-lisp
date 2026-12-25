@@ -355,12 +355,27 @@
   ((tiles :initarg :tiles :initform nil :reader %event-split-tiles)
    (sizes :initarg :sizes :initform nil :reader %event-split-sizes)))
 
+;;; What the page around the world has to say, to no viewer: the command
+;;; loop hands it to `%host-event`, for which the environment has methods.
+;;; The platform knows none, and a world without the environment, an
+;;; exported application's (#329), lets them pass.
+(defclass %host-event (event) ())
+
+(defgeneric %host-event (event))
+(defmethod %host-event ((event %host-event)) nil)
+
 ;;; The page's save points for this world (#328, `history.lisp`): whether
 ;;; it keeps any, and each as `(id name time)`. Sent when the page opens the
-;;; world and after each change; it goes to no viewer.
-(defclass %save-points-event (event)
+;;; world and after each change.
+(defclass %save-points-event (%host-event)
   ((kept :initarg :kept :initform nil :reader %event-save-points-kept)
    (points :initarg :points :initform nil :reader %event-save-points)))
+
+;;; The page has made a web page of a system (#329, `export.lisp`), saved
+;;; as FILE, or could not, and PROBLEM says why.
+(defclass %page-exported-event (%host-event)
+  ((file :initarg :file :initform nil :reader %event-page-file)
+   (problem :initarg :problem :initform nil :reader %event-page-problem)))
 
 (defun event-position (event)
   (let ((code (event-code event)))
@@ -386,7 +401,7 @@
     (:pointer-move . pointer-move) (:click . click) (:edit . edit) (:point . editor-point)
     (:drop . drop) (:resize . resize) (:frame . %frame-event) (:upload . upload)
     (:resend . %resend-event) (:split-sizes . %split-event)
-    (:save-points . %save-points-event)))
+    (:save-points . %save-points-event) (:page-exported . %page-exported-event)))
 
 ;;; The text of an event as an event. Read with the standard syntax and no
 ;;; `#.`, since the text comes from outside; anything malformed, or of a
@@ -451,6 +466,9 @@
         (%save-points-event
          (make-instance '%save-points-event :kept (if (getf plist :kept) t nil)
                                             :points (of-type :points #'%short-proper-list-p)))
+        (%page-exported-event
+         (make-instance '%page-exported-event :file (of-type :file #'stringp)
+                                              :problem (of-type :problem #'stringp)))
         (t (make-instance class :target target :modifiers modifiers))))))
 
 ;;; ------------------------------------------------------------------------
@@ -817,15 +835,15 @@
                             (remove-if (lambda (viewer) (member viewer (visible-viewers)))
                                        (%layout-viewers *surface*))
                             (%other-desktops-viewers)))
-      (%run-command (lambda () (viewer-restarted viewer)))))
+      (%run-command (lambda () (viewer-restarted viewer)) viewer)))
   (dolist (viewer (visible-viewers))
     ;; Each as a command: an error in `viewer-restarted` or `display-viewer`
     ;; is reported in the viewer and the surface is shown all the same.
     ;; Outside any handler, it ended the program, which was started again
     ;; and failed again, and was stopped after three tries (#157, #230).
-    (%run-command (lambda () (%redisplay-frame viewer)))
+    (%run-command (lambda () (%redisplay-frame viewer)) viewer)
     (when (viewer-display-time viewer)
-      (%run-command (lambda () (%redisplay-contents viewer)))))
+      (%run-command (lambda () (%redisplay-contents viewer)) viewer)))
   ;; The theme first, so that the page has every ink before it draws.
   (%queue-message (lambda () (%theme-message *theme*)))
   (%queue-message (lambda () (list :reset (%layout-node (%shown-layout) t)
@@ -978,8 +996,8 @@
             (format stream "~&; ~A~%" text))))))
 
 ;;; Draw VIEWER's contents into a fresh root and answer it, with its
-;;; complaint, if it has one, at the end. If `display-viewer` signals, the
-;;; error goes to `viewer-error`, and the contents become the complaint
+;;; complaint, if it has one, at the end. If `display-viewer` signals, or
+;;; fills the heap (as in `%run-command`), the condition goes to `viewer-error`, and the contents become the complaint
 ;;; alone; if that made none, the answer is nil and the viewer keeps what it
 ;;; showed. A drawing that fails stops a viewer drawn every frame from being
 ;;; ticked (`%tick-viewers`). In a form the listener runs, the error is the
@@ -1009,10 +1027,11 @@
          (fields (list nil))
          (scope (%make-output-scope (%viewer-updating-output viewer)))
          (drawn (block drawing
-                  (handler-bind ((error (lambda (condition)
-                                          (unless %listener-evaluating
-                                            (viewer-error viewer condition)
-                                            (return-from drawing nil)))))
+                  (handler-bind ((serious-condition
+                                   (lambda (condition)
+                                     (unless %listener-evaluating
+                                       (viewer-error viewer condition)
+                                       (return-from drawing nil)))))
                     (let ((*standard-output* (make-record-stream fresh))
                           (%drawing-viewer viewer)
                           (%fields-drawn fields)
@@ -1518,6 +1537,18 @@
         (values (%tile-width tile) (%tile-height tile))
         nil)))
 
+;;; What the environment adds to the platform, each a function's name, or
+;;; nil in a world without the environment, an exported application's
+;;; (`application.lisp`, #329): the platform knows no viewer. What to do as
+;;; the command loop starts, which is replaying the journals
+;;; (`journals.lisp`; an application notes that it started); telling the page
+;;; how many definitions are not committed, after each event and, with true,
+;;; as the loop starts (`history.lisp`); and showing an object in the
+;;; inspector (`inspector.lisp`).
+(defvar %loop-start-function nil)
+(defvar %uncommitted-function nil)
+(defvar %inspect-function nil)
+
 ;;; After an event: every visible viewer that redraws after commands does,
 ;;; every frame is drawn again (a title, or whether a command applies, may
 ;;; have changed), and the page is told what changed.
@@ -1532,7 +1563,7 @@
                         (setf (%viewer-ticking-stopped viewer) nil)))
                     viewer))
     (%run-command (lambda () (%redisplay-frame viewer)) viewer))
-  (%note-uncommitted)
+  (when %uncommitted-function (funcall %uncommitted-function))
   (flush-display))
 
 ;;; A frame: every visible viewer that draws every frame moves on and is
@@ -1578,8 +1609,10 @@
     ((typep event '%split-event)
      (%resize-split (%event-split-tiles event) (%event-split-sizes event))
      (flush-display))
-    ;; The history viewer lists them (`history.lisp`), and is drawn again.
-    ((typep event '%save-points-event) (%note-save-points event) (%after-event))
+    ;; The history viewer lists the save points, and is drawn again.
+    ((typep event '%host-event)
+     (%run-command (lambda () (%host-event event)))
+     (%after-event))
     (t (multiple-value-bind (used failed) (%run-command (lambda () (%dispatch-event event)))
          (if (or used failed (not (typep event '(or edit resize pointer-move key-up))))
              (%after-event)
@@ -1588,14 +1621,18 @@
 ;;; Run THUNK as a command for VIEWER: an error it does not handle goes to
 ;;; `viewer-error` for the viewer it happened in (a command run on a viewer
 ;;; binds `%erring-viewer`), else VIEWER, else the focused one; and the loop
-;;; goes on. Answers THUNK's value, or nil and true when it failed.
+;;; goes on. Answers THUNK's value, or nil and true when it failed. A full
+;;; heap, which is a `storage-condition` and no `error`, is reported the same
+;;; way: let through, it ended the loop, which the host started again without
+;;; a word where the person looks (#329).
 (defun %run-command (thunk &optional viewer)
   (let ((%erring-viewer viewer))
     (restart-case
-        (handler-bind ((error (lambda (condition)
-                                (unless %listener-evaluating
-                                  (%report-command-error condition)
-                                  (invoke-restart 'abort)))))
+        (handler-bind ((serious-condition
+                         (lambda (condition)
+                           (unless %listener-evaluating
+                             (%report-command-error condition)
+                             (invoke-restart 'abort)))))
           (values (funcall thunk) nil))
       (abort ()
         :report "Return to the command loop."
@@ -1635,10 +1672,10 @@
   (unless *surface*
     (setq *surface* (and *environment-surface* (funcall *environment-surface*))))
   ;; What the journals hold that the snapshot does not (#209).
-  (%replay-journals)
+  (when %loop-start-function (funcall %loop-start-function))
   (show-surface *surface*)
   ;; How many definitions are not committed, for the start page (#328).
-  (%note-uncommitted t)
+  (when %uncommitted-function (funcall %uncommitted-function t))
   (flush-display)
   (read-event-loop (lambda () nil))
   :no-more-events)

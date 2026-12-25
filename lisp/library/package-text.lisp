@@ -82,21 +82,26 @@
 ;;; `(defun shop::price ...)` in COMMON-LISP-USER, and its text read in
 ;;; PACKAGE would mean something else.
 (defun %text-in-package (definition package)
+  (or (%own-text-in-package definition package)
+      (with-standard-io-syntax
+        (let ((*package* package) (*print-case* :downcase) (*print-circle* t))
+          (prin1-to-string (definition-form definition))))))
+
+;;; DEFINITION's own text, if it means the same read in PACKAGE; else nil,
+;;; and its form is what has to be printed.
+(defun %own-text-in-package (definition package)
   (let ((text (definition-text definition)))
-    (if (and text
-             (or (member (definition-package definition) (list nil package))
-                 (eq (definition-kind definition) :package)
-                 (equal (ignore-errors
-                          (let ((*package* package)
-                                (*readtable* %standard-readtable)
-                                (*read-base* 10)
-                                (*read-eval* nil))
-                            (read-from-string text)))
-                        (definition-form definition))))
-        text
-        (with-standard-io-syntax
-          (let ((*package* package) (*print-case* :downcase) (*print-circle* t))
-            (prin1-to-string (definition-form definition)))))))
+    (and text
+         (or (member (definition-package definition) (list nil package))
+             (eq (definition-kind definition) :package)
+             (equal (ignore-errors
+                      (let ((*package* package)
+                            (*readtable* %standard-readtable)
+                            (*read-base* 10)
+                            (*read-eval* nil))
+                        (read-from-string text)))
+                    (definition-form definition)))
+         text)))
 
 ;;; "PRICE v2": what a stretch defines, and which version of it the world
 ;;; has.

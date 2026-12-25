@@ -201,6 +201,21 @@ tutorials run as written, in full.
   export with the path to it, and so does a private object;
   `object-for-export` says what an export writes in an object's place, and
   a private store is written empty.
+- **An application exported as a web page** ([#329](https://github.com/quokka-lisp/quokka-lisp/issues/329),
+  its second half). *Export As Web Page hanoi* makes one HTML file, 1.5 MB,
+  that opens from a double click and runs the puzzle, with the machine and
+  a world of its own inside. The world is a new one, made without the
+  environment by `quokka build --application` and given the system's
+  exported files, so nothing else of the author's is in it. An error nobody
+  handles stops the program, and offers to restart it or to save a report.
+  *Export As Open Web Page* puts the environment in as well. The page does
+  not yet keep what its user does ([#344](https://github.com/quokka-lisp/quokka-lisp/issues/344)).
+- **A command that fills the heap says so** in the viewer, as one that
+  signals an error does. The command loop used to end, and was started again
+  with nothing shown.
+- **Two leaks closed in the text export**: a package's name could put a
+  file outside the archive's folder, and a private object inside a
+  definition written from its form was not refused.
 - **`subtypep` answers for a class with a metaclass of its own**
   ([#342](https://github.com/quokka-lisp/quokka-lisp/issues/342)). It never
   returned, and so any argument typed on the command line hung the world

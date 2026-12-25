@@ -531,8 +531,8 @@ Email and Notes. No card was lost, and nothing was restarted.
 
 ## 11. Keeping it, and giving it away
 
-*Commits are built, and so is export as files, `Export System rolodex`;
-export as a web page is the next step of phase 7 (#329).*
+*Built (#328, #329), except that an exported Rolodex does not yet keep the
+cards typed into it when its page is closed (#344).*
 
 Commit when you are happy: *History* opens the history viewer, and *Commit
 Rolodex, first version* commits. Rolling back to a commit later puts the
@@ -541,11 +541,13 @@ data. A save point, *Save Point Before the import*, keeps the cards too.
 To give the Rolodex to someone, export it:
 
 ```
-Export System rolodex As Web Page :locked
+Export As Web Page rolodex
 ```
 
-They get the list, the search bar, the editor and the buttons, and an empty
+They get one file, `rolodex.html`, and open it in their browser. In it are
+the list, the search bar, the editor and the buttons, and an empty
 Rolodex, because `*cards*` is a private store. Your cards stay with you.
+*Export System rolodex* gives someone who has Quokka the program's text.
 
 ## Try next
 

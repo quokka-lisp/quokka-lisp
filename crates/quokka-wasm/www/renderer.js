@@ -16,7 +16,7 @@
 
 import { readForms, print, isSym, kw, Sym } from "./sexp.js";
 import { prepare, marks, nameAround } from "./delimiters.js";
-import { zip } from "./zip.js";
+import { staysInside, zip } from "./zip.js";
 
 // ---------------------------------------------------------------------------
 // The model
@@ -225,7 +225,8 @@ export class Model {
         const [archive, ...files] = args;
         if (typeof archive === "string" &&
             files.every((file) => Array.isArray(file) && file.length === 2 &&
-                                  file.every((part) => typeof part === "string"))) {
+                                  file.every((part) => typeof part === "string") &&
+                                  staysInside(file[0]))) {
           this.notify("download", archive, zip(files));
         }
         break;
@@ -234,8 +235,12 @@ export class Model {
       case "restore-save-point":
       case "forget-save-point":
       case "uncommitted":
+      case "export-page":
+      case "application-stopped":
         // Save points, and how many definitions are not committed (#328):
-        // the page that keeps the world keeps them. The model hands them
+        // the page that keeps the world keeps them. A system to make a web
+        // page of, and an exported application that an error ended (#329):
+        // the page around the world sees to both. The model hands them
         // to its view, which hands them to the page's `host`; a page with
         // none, a test's, skips them.
         this.notify("host", head.name, args);
@@ -811,9 +816,9 @@ export class View {
   }
 
   // CONTENTS is a file's text, or an archive's bytes.
-  saveFile(name, contents) {
+  saveFile(name, contents,
+           type = typeof contents === "string" ? "text/plain;charset=utf-8" : "application/zip") {
     if (typeof document === "undefined") return;
-    const type = typeof contents === "string" ? "text/plain;charset=utf-8" : "application/zip";
     const url = URL.createObjectURL(new Blob([contents], { type }));
     const link = Object.assign(document.createElement("a"), { href: url, download: name });
     link.click();

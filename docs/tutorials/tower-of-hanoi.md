@@ -7,7 +7,7 @@
 > Systems are built (#327): *New System*, *Start Application* and the
 > browser's *Add Definition* work as the tutorial says, and so do commits
 > and the history viewer (#328). *Export System hanoi* writes the program
-> as files; export as a web page is the next step (#329). The test
+> as files, and *Export As Web Page hanoi* as a web page (#329). The test
 > types the program into the listener, starting with the `defpackage` and
 > then `(in-package :hanoi)`, which does what *New System* and the edit in
 > section 1 do.
@@ -331,7 +331,7 @@ under the package's *systems*:
 as a web page:
 
 ```
-Export System hanoi As Web Page :locked
+Export As Web Page hanoi
 ```
 
 They get a page that opens straight into the puzzle, with the Back and

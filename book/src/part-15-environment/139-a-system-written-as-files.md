@@ -5,11 +5,11 @@
 > world. The program has never left that world. This chapter writes a
 > system out as files that any copy of Quokka can load, with the values of
 > the variables you choose, and makes sure that private data is not among
-> them. The next step of the work, a program exported as a web page, will
-> load the same files into a world of its own.
+> them. Chapter 140 loads the same files into a world of its own to make
+> a web page of a program.
 
 *Status: done, the first half of step F of phase 7 (#329), with #341. The
-web page is the second half and is not built yet.*
+web page is the second half, chapter 140.*
 
 ## Giving a program away
 
@@ -381,4 +381,4 @@ uses another's packages loads only where those exist. Files that have come
 from someone else can be loaded, and nothing yet compares them with what a
 world has, definition by definition; that comes with a system's home (#330).
 And your friend needs Quokka. A program for someone who does not have it is a
-web page, which is the second half of this step.
+web page, which chapter 140 makes.

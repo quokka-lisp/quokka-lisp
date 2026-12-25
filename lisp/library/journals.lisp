@@ -165,6 +165,8 @@
                       sequence (%condition-text condition))))
           (setq %entry-being-replayed nil))))))
 
+(setq %loop-start-function '%replay-journals)
+
 ;;; A definition from the definitions journal a world kept before #219: the
 ;;; package, a line, and the text, loaded as a file is, so that the
 ;;; definition has its text again. With the standard readtable and base

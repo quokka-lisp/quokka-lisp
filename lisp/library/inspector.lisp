@@ -252,6 +252,8 @@
         (open-viewer 'inspector :object object))
     object))
 
+(setq %inspect-function '%show-in-inspector)
+
 ;;; `inspect`, CLHS 25.1.4: in the environment, the inspector; at a
 ;;; terminal, what the object is and its parts, as SBCL's first page shows.
 (defun inspect (object)

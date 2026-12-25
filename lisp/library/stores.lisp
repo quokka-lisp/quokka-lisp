@@ -481,6 +481,36 @@
                                         (export-error-object condition))
                      (export-error-reason condition)))))
 
+;;; `*RECENT* → element 2 → #<CARD John McCarthy>`.
+(defun %export-path-text (path object)
+  (let ((*print-length* 4) (*print-level* 3) (*print-circle* t) (*print-readably* nil)
+        (out (make-string-output-stream)))
+    (dolist (step path)
+      (cond ((not (consp step)) (format out "~S" step))
+            ((eq (car step) :element) (format out "element ~D" (second step)))
+            ((eq (car step) :key) (format out "the key ~S" (second step)))
+            ((eq (car step) :value) (format out "the value of ~S" (second step)))
+            (t (format out "~A" (%printed-or-type (second step)))
+               (let ((slot (and (third step) (%slot-holding (second step) (third step)))))
+                 (when slot (format out " → slot ~S" slot)))))
+      (write-string " → " out))
+    (write-string (%printed-or-type object) out)
+    (get-output-stream-string out)))
+
+;;; OBJECT as it prints, or its type when printing it fails: the text of
+;;; an error must not be an error.
+(defun %printed-or-type (object)
+  (or (ignore-errors (prin1-to-string object))
+      (format nil "#<~A>" (class-name (class-of object)))))
+
+;;; The slot of OBJECT that holds PART, to name it in a path; nil if a
+;;; `make-load-form` got PART some other way.
+(defun %slot-holding (object part)
+  (dolist (slot (ignore-errors (class-slots (class-of object))) nil)
+    (let ((name (slot-definition-name slot)))
+      (when (ignore-errors (and (slot-boundp object name) (eq (slot-value object name) part)))
+        (return name)))))
+
 (define-condition private-object-exported (export-error) ()
   (:default-initargs
    :reason "It is a private object, which never leaves its world; only a private store may hold one, and is exported empty"))

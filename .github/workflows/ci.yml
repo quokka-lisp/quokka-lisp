@@ -150,6 +150,7 @@ jobs:
       - name: A world answers in a JavaScript engine
         run: |
           cargo run --locked --release -p quokka -- build crates/quokka-wasm/www/world.qi
+          cargo run --locked --release -p quokka -- build --application crates/quokka-wasm/www/application.qi
           node scripts/smoke-wasm.mjs
       # The page's storage, which no browser run reached until #226: the
       # module that keeps worlds, against a directory kept in memory, with a
@@ -158,6 +159,10 @@ jobs:
         run: node scripts/storage-test.mjs
       - name: An exported system's archive reads back
         run: node scripts/zip-test.mjs
+      # Its web page (#329): made in Node, with the program checked in it,
+      # and opened from the disk by the browser in the next step.
+      - name: The tutorials' programs become web pages
+        run: node scripts/export-page-test.mjs
       # And the page itself, in the runner's Chrome with no window: it
       # fetches the world, runs a form in slices between which the browser
       # has the thread, and the answer is found in the document.

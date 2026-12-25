@@ -5,8 +5,9 @@
 #   scripts/environment.sh 9000       the same on another port
 #   scripts/environment.sh --no-build serve what was built last time
 #
-# It runs the three commands of docs/manual.md, "In the browser": build a
-# world from the Lisp sources on disk, bundle the machine for the browser
+# It runs the commands of docs/manual.md, "In the browser": build a world
+# from the Lisp sources on disk, and the one an application is exported into
+# as a web page, bundle the machine for the browser
 # with wasm-pack, and serve crates/quokka-wasm/www. The server tells the
 # browser not to cache anything, so a reload after a rebuild gets the new
 # world and scripts (python's plain http.server would let it keep old ones).
@@ -20,7 +21,7 @@ port=8080
 for arg in "$@"; do
   case "$arg" in
     --no-build) build=0 ;;
-    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *[!0-9]*|'') echo "usage: $0 [--no-build] [PORT]" >&2; exit 2 ;;
     *) port=$arg ;;
   esac
@@ -41,6 +42,7 @@ if [ "$build" = 1 ]; then
   fi
   echo "== building the world (the Lisp sources are compiled into the binary)"
   cargo run --quiet --release -p quokka -- build "$www/world.qi"
+  cargo run --quiet --release -p quokka -- build --application "$www/application.qi"
   echo "== bundling the machine for the browser"
   wasm-pack --quiet build crates/quokka-wasm --target web --out-dir www/pkg
 elif [ ! -f "$www/world.qi" ] || [ ! -d "$www/pkg" ]; then

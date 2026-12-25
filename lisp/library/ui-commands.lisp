@@ -175,6 +175,12 @@
 (defun %bar-command-p (command)
   (and (command-bar command) (%single-argument-p command)))
 
+;;; The names of the bar's commands that are shown only while they apply:
+;;; none in the environment, where a button that does not apply is there and
+;;; says why. An exported application's tile, often the only one, would
+;;; show a *Close* that never applies (`application.lisp`, #329).
+(defvar %shown-while-they-apply nil)
+
 ;;; Does COMMAND apply to a viewer of a class?
 (defun %viewer-command-p (command)
   (let ((class (and (symbolp (command-applies-to command))
@@ -386,9 +392,12 @@
         (let ((state (and value (member (command-name command) (cdr value)))))
           ;; Made in a function of its own: a closure made here would
           ;; share `dolist`'s one variable and find it nil when clicked.
-          (add-record frame (%command-button-record command viewer nil
-                                                    (if state (third state) :ask)
-                                                    (and state (fourth state)))))))))
+          (when (or state
+                    (not (%member-eq (command-name command) %shown-while-they-apply))
+                    (%command-state command viewer))
+            (add-record frame (%command-button-record command viewer nil
+                                                      (if state (third state) :ask)
+                                                      (and state (fourth state))))))))))
 
 ;;; A title as text: a string as it is, anything else as `princ` writes it.
 (defun %title-text (title)
@@ -410,8 +419,11 @@
         ((%bar-command-p (car commands))
          (let ((command (car commands)))
            (multiple-value-bind (enabled reason) (%command-state command viewer)
-             (list* (command-name command) (command-label command) enabled reason
-                    (%bar-command-states (cdr commands) viewer)))))
+             (if (and (not enabled)
+                      (%member-eq (command-name command) %shown-while-they-apply))
+                 (%bar-command-states (cdr commands) viewer)
+                 (list* (command-name command) (command-label command) enabled reason
+                        (%bar-command-states (cdr commands) viewer))))))
         (t (%bar-command-states (cdr commands) viewer))))
 
 ;;; A viewer whose frame only the two default methods above draw. Its cache
@@ -760,10 +772,10 @@
 ;;; menu) keep no function, and a function typed in before the world kept
 ;;; definitions has none to show.
 (defun %show-code-buttons (record)
-  (let ((definition (%drawing-definition record)))
+  (let ((definition (and %inspect-function (%drawing-definition record))))
     (if definition
         (list (%make-button "Show the code that drew this" t
-                            (lambda () (%show-in-inspector definition))))
+                            (lambda () (funcall %inspect-function definition))))
         nil)))
 
 ;;; The definition of the function that drew RECORD, or of the nearest

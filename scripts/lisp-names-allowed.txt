@@ -25,6 +25,11 @@ function %destructuring-too-long lists.lisp: a program-error, as SBCL signals
 function %destructuring-too-short lists.lisp: a program-error, as SBCL signals
 function %symbol-concat packages.lisp: interns in *package*, once packages exist
 
+# The environment's, and the other world's: an exported application's world
+# loads application.lisp in place of the environment's files (#329).
+function inspect application.lisp: describes the object, with no inspector to open
+function ed application.lisp: an error, with no editor to open
+
 # Replaced by a file that loads later and knows more.
 function %element-kind type-algebra.lisp: upgrades a deftype or member type
 function upgraded-array-element-type type-algebra.lisp: the full type algebra

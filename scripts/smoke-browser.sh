@@ -13,6 +13,8 @@
 #
 #   wasm-pack build crates/quokka-wasm --target web --out-dir www/pkg
 #   cargo run --release -p quokka -- build crates/quokka-wasm/www/world.qi
+#   cargo run --release -p quokka -- build --application crates/quokka-wasm/www/application.qi
+#   node scripts/export-page-test.mjs
 #   scripts/smoke-browser.sh
 #
 # Without a Chrome or Chromium it skips and says so, unless
@@ -41,7 +43,8 @@ if [ -z "$browser" ]; then
   [ -z "${SMOKE_BROWSER_REQUIRED:-}" ] || exit 1
   exit 0
 fi
-for needed in crates/quokka-wasm/www/pkg/quokka_wasm.js crates/quokka-wasm/www/world.qi; do
+for needed in crates/quokka-wasm/www/pkg/quokka_wasm.js crates/quokka-wasm/www/world.qi \
+  crates/quokka-wasm/www/application.qi target/pages/hanoi-open.html; do
   if [ ! -f "$needed" ]; then
     echo "smoke-browser: $needed is missing; the header of this script says how to make it" >&2
     exit 1
@@ -106,3 +109,5 @@ check_view "(quokka-ui:with-drawing%20(t%20:width%2040%20:height%2020)%20(quokka
 check_view "(car%205)" "is not of type LIST" "an error and its message"
 
 node scripts/smoke-reload.mjs "$browser" "http://localhost:$port/"
+# A system exported as a web page, and the file opened from the disk (#329).
+node scripts/smoke-export.mjs "$browser" "http://localhost:$port/"
