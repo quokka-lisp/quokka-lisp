@@ -126,14 +126,18 @@ at all until something wakes it (chapter 104).
                    (lambda ()
                      (%flush-output stream)
                      (setf (%line-entered stream) nil)
-                     (let ((prompt %console-prompt))
+                     (let ((prompt %console-prompt) (session %debug-session))
                        (setq %console-prompt "")
-                       (call-in-command-loop (lambda () (%show-reading-line stream nil prompt))))
+                       (call-in-command-loop
+                        (lambda () (%show-reading-line stream nil prompt session))))
                      (%wait-until (lambda () (%line-entered stream)) :on stream)
                      (%line-buffer stream)))))
         (setf (%line-buffer stream) line
               (%line-at stream) 0))))
 ```
+
+The `session` is the debugger's, when the reader is the debugger, for the
+tile that shows what it is looking at (chapter 141).
 
 Enter in that editor is handled in the command loop by `%enter-line`,
 which puts the line into the stream's buffer and wakes whatever waits on
@@ -192,7 +196,7 @@ every value (chapter 40, #258).
 Until now the browser page answered every console read with end of file,
 so the debugger stayed off there (chapter 89). The listener is a console
 that can answer, so the environment turns the debugger on, and a form runs
-under a handler that calls it. The debugger needed no change at all. It
+under a handler that calls it. The debugger needed no change for that. It
 reads its commands from `*debug-io*`, which is the listener's stream, and
 writes its banner and backtrace there:
 
@@ -219,6 +223,10 @@ taught to the debugger's backtrace, as lists it already keeps: the
 listener's evaluation is where a backtrace stops, as the evaluation of a
 form typed at an outer debugger is, and the listener's handler is not shown,
 as `error` itself is not.
+
+Under the message there is also a *Debug* button now, which opens a tile
+with the calls and their variables, and a click on a restart in the
+transcript takes it. Chapter 141 builds both.
 
 ## What did it cost?
 

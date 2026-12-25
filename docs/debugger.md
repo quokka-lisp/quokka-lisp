@@ -101,6 +101,8 @@ rest of its line (`frame 3`, `return (+ 1 2)`), as in SBCL.
    `backtrace`/`bt` [n], `frame` n, `up`, `down`, `top`, `bottom`,
    `print`, `list-locals`, `source`, `error`, `restart-frame`, `return`
    form, `abort`, `toplevel`, `continue`.
+   `install` package n evaluates the next N lines, read in PACKAGE; the
+   definition editor enters it (*In the environment*, below).
 3. A symbol naming an available restart invokes it: `store-value`,
    `use-value`.
 4. Anything else is evaluated where the error happened, in its dynamic
@@ -135,6 +137,64 @@ has them all, and a list that grew would make C2 and C3 differ.
 - **`source`** prints the text step C kept for the frame's function, if it was
   defined at the top level.
 
+## A name with no value
+
+An undefined function and an unbound variable offer SBCL's restarts (#331):
+`continue` tries the name again, `use-value` takes another function or
+value, and `store-value` gives a variable one. `docs/conditions.md` says how
+a value returned reaches the machine. SBCL's `return-value` and
+`return-nothing` are left out: they stand in for the call, and at that point
+the machine is only fetching the function.
+
+In front of them, **the debugger offers the nearest names**, at most three
+(`%suggestion-limit`): *Use ADD-RECORD instead.* A name is near when one or
+two slips make the one into the other, by the optimal string alignment
+distance: two slips from seven characters on, one from four, none below. The
+same spelling exported by a package not used here is offered too. They are
+in order of distance and then of the alphabet, so that a replayed form finds
+the same ones under the same numbers. The search is made when the debugger
+opens and not when the error is signalled, so a handled error does not pay
+for it.
+
+## In the environment
+
+An error in the listener is told there as at a terminal (#141), and the
+restarts it lists can be clicked. *Debug*, under it, opens the **debugger's
+tile** (`debugger-viewer.lisp`, #331): the condition, the restarts as
+buttons, and the frames, the chosen one with its variables, *Edit* and
+*Retry*.
+
+- **It opens on request.** SLIME opens its debugger for every error; in a
+  tiled screen that moves everything for each typo. Smalltalk shows a notice
+  first. Unfolding the frames in the transcript was the third way, and would
+  have pushed the transcript off the screen.
+- **What a debugger looks at is one object**, a `debug-session`, bound in
+  `%debug-session` in the stopped thread and handed to the listener with
+  the prompt. The command loop may read it while the prompt waits, since
+  the thread is parked.
+- **The tile acts only by entering lines at the prompt**
+  (`%enter-at-debugger`): a restart's number, `restart-frame`, `install`. So
+  what it does is in the transcript, among the form's journalled answers
+  (#219), and replayed. A new command of the tile must do the same.
+- **A frame chosen in the tile** becomes the prompt's current one with the
+  next line entered, by a `frame n` put in front of it
+  (`%chosen-frame-command`).
+- **Installing while the debugger waits** goes to the prompt as `install`
+  and not to an entry of its own, which a reload would run after the form it
+  repairs. An editor opened by the tile's *Edit* installs in the listener that
+  form is in (`%edited-mending`); any other editor installs in the
+  environment's own, as before, and at its debugger if that one waits. A
+  form that Stop ends is not run again, so what was installed at its debugger
+  is then journalled as entries of their own, under the numbers they took
+  when they were made. A definition made in one listener while a form waits
+  in another is replayed after the whole of that form, as with any two
+  forms that ran at once.
+- **A restart shown in the transcript is let go when its form ends**
+  (`%forget-offers`): it is a closure over the failed form's variables, and
+  the transcript would have kept them for good.
+- The tile follows the innermost debugger, stays while a retried form goes
+  on, and closes when the form ends, unless it is the last tile.
+
 ## What the review found
 
 The review of #131 reproduced nine faults, all fixed with a test
@@ -166,10 +226,11 @@ The review of #131 reproduced nine faults, all fixed with a test
 
 ## Left for later
 
-- The browser page answers console reads with end of file, so its world
-  keeps the debugger off. Phase 4's listener gives it a console.
 - Evaluating a form in a frame's lexical environment (SBCL's `debug 2`
   `eval` in frame): forms are evaluated in the dynamic environment only.
   `list-locals` shows the values.
 - Ctrl-C landing in the debugger: needs the host to interrupt a running
-  slice, with processes (step E).
+  slice (#160). In the browser, Stop ends the form and does not open the
+  debugger (`docs/display.md`, *Stopping a form, and errors*).
+- Correcting the form's own text when a suggested name is taken, as the
+  first mock-up had it.

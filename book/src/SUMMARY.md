@@ -188,6 +188,7 @@
 - [Commits, rolling back and save points](part-15-environment/138-commits-and-save-points.md)
 - [A system written as files](part-15-environment/139-a-system-written-as-files.md)
 - [An application as a web page](part-15-environment/140-an-application-as-a-web-page.md)
+- [The debugger in a tile](part-15-environment/141-the-debugger-in-a-tile.md)
 
 # Looking ahead
 

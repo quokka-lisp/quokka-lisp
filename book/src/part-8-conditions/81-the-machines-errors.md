@@ -64,6 +64,11 @@ SBCL's answer: a function or a name of one. An index out of bounds passes
 the index and `(integer 0 (length))`. A primitive that failed passes its
 name and its arguments.
 
+The function was written as one that never returns, and for most errors it
+does not. For a name with no value it may: the machine pushes what it
+returns where the value would have been, and chapter 141 uses that to offer
+SBCL's restarts for a missing name.
+
 ## Which argument was wrong?
 
 The last case leaves a question. `(+ 1 'a)` fails with the operands `(1 a)`,

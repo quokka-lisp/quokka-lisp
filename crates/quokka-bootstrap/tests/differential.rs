@@ -197,6 +197,7 @@ tier1_cases! {
     signalling => "signalling",
     machine_errors => "machine-errors",
     restarts => "restarts",
+    missing_names => "missing-names",
 }
 
 /// The Lisp reader (#45) reads every source the system is built from exactly
@@ -417,7 +418,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
         &mut heap,
         "(quokka::%rebuild-world)",
         // As `quokka rebuild` gives it (`crates/quokka/src/main.rs`, #75).
-        BUDGET * 200,
+        BUDGET * 400,
         SLICE,
         &mut host,
         |outcome| {
@@ -428,7 +429,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3823 :REPLACED 2696)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3889 :REPLACED 2744)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)
@@ -486,7 +487,7 @@ fn a_rebuild_keeps_classes_and_their_instances() {
                (eq *mi* #'make-instance) (area *i*) (prin1-to-string *i*) \
                (list (slot-value *m* 'a) (slot-value *m* 'b)) \
                (tallied *i*) (collected *i*) (summed *i*))",
-        BUDGET * 200,
+        BUDGET * 400,
         SLICE,
         &mut host,
         |outcome| {
@@ -1413,6 +1414,117 @@ fn the_debugger_review_findings() {
     assert!(
         nested.ends_with(
             "1] frame 1 2\nframe takes 0 to 1 arguments.\n1] abort\n0] return 7\n=> (7)\n"
+        ),
+        "{out}"
+    );
+}
+
+/// A name that is nearly another is most often that one mistyped, and the
+/// debugger offers it (#331): the defined functions, or the variables with a
+/// value, a slip or two away, before the standard restarts; the same
+/// spelling exported by a package not used here; and nothing for a name
+/// like no other, a short one, or one given to `funcall`, where a value
+/// returned would be taken for the call's. A form that failed carries on
+/// with what it had worked out.
+#[test]
+fn the_debugger_offers_what_was_meant() {
+    let out = run_compiled_typing(
+        "(quokka-debug:enable-debugger) \
+         (defun add-record (x) (list :added x)) \
+         (defvar *record-limit* 5) \
+         (list 1 (add-recrod 2)) \
+         (list 1 *recrod-limit*) \
+         (list 1 (open-viewer 2)) \
+         (list 1 (qzxw 2)) \
+         (list 1 (funcall 'add-recrod 2))",
+        &["0", "0", "abort", "use-value", "#'-", "abort"],
+    );
+    let offers = |marker: &str| {
+        out.split_once(marker)
+            .and_then(|x| x.1.split_once("by name):\n"))
+            .and_then(|x| x.1.split_once("0] "))
+            .map_or("", |x| x.0)
+            .to_string()
+    };
+    assert_eq!(
+        offers("ADD-RECROD is undefined"),
+        "  0:             Use ADD-RECORD instead.\n  \
+         1: [CONTINUE ] Retry calling COMMON-LISP-USER::ADD-RECROD.\n  \
+         2: [USE-VALUE] Call specified function.\n  \
+         3: [ABORT    ] Return to the top level.\n",
+        "{out}"
+    );
+    assert!(out.contains("0] 0\n=> (1 (:ADDED 2))\n"), "{out}");
+    assert!(
+        offers("*RECROD-LIMIT* is unbound").starts_with("  0:               Use *RECORD-LIMIT*"),
+        "{out}"
+    );
+    assert!(out.contains("0] 0\n=> (1 5)\n"), "{out}");
+    assert!(
+        offers("OPEN-VIEWER is undefined").contains("Use QUOKKA-UI:OPEN-VIEWER instead."),
+        "{out}"
+    );
+    assert!(
+        offers("QZXW is undefined").starts_with("  0: [CONTINUE "),
+        "{out}"
+    );
+    assert!(
+        out.contains("Enter a form to be evaluated: #'-\n=> (1 -2)\n"),
+        "{out}"
+    );
+    let last = out
+        .rsplit_once("ADD-RECROD is undefined")
+        .expect("funcall's")
+        .1;
+    assert!(
+        last.contains("  0: [ABORT] Return to the top level.\n"),
+        "{out}"
+    );
+}
+
+/// A definition typed at the debugger is kept with its text, comments and
+/// all, as one typed anywhere is (#331); it was kept as a form only.
+/// `install` evaluates the lines after it, read in the package it names,
+/// and leaves the debugger in the package it was in.
+#[test]
+fn a_repair_at_the_debugger_keeps_its_text() {
+    let out = run_compiled_typing(
+        "(quokka-debug:enable-debugger) \
+         (defpackage :shop (:use :common-lisp)) \
+         (defun broken (x) (error \"broken ~a\" x)) \
+         (list (broken 5)) \
+         (list (broken \"a\")) \
+         (quokka::definition-text (quokka::find-definition 'broken)) \
+         (quokka::definition-text (quokka::find-definition 'shop::price)) \
+         (list (shop::price) (shop::cost))",
+        &[
+            "(defun broken (x) ; mended",
+            "  (+ x 1))",
+            "restart-frame",
+            "install \"SHOP\" 3",
+            "(defun price () ; in SHOP",
+            "  1)",
+            "(defun cost () 2)",
+            "*package*",
+            "install \"NOWHERE\" 1",
+            "(defun lost ())",
+            "abort",
+            "return 0",
+        ],
+    );
+    assert!(out.contains("0] restart-frame\n=> (6)\n"), "{out}");
+    assert!(
+        out.contains(
+            "(defun cost () 2)\nPRICE\nCOST\n0] *package*\n#<PACKAGE \"COMMON-LISP-USER\">\n"
+        ),
+        "{out}"
+    );
+    assert!(out.contains("There is no package \"NOWHERE\"."), "{out}");
+    assert!(out.contains("1] abort\n0] return 0\n=> (0)\n"), "{out}");
+    assert!(
+        out.ends_with(
+            "=> \"(defun broken (x) ; mended\n  (+ x 1))\"\n\
+             => \"(defun price () ; in SHOP\n  1)\"\n=> (1 2)\n"
         ),
         "{out}"
     );

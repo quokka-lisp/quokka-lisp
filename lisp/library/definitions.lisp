@@ -152,6 +152,18 @@
     (or (gethash key %definitions) (gethash key %system-definitions)
         (and (eq kind :function) (find-definition name :command)))))
 
+;;; The definition of the function called NAME, as the compiler names it: a
+;;; method's function is named as SBCL names it, `(:method name qualifier...
+;;; specializers)`, and its definition by `(name qualifiers specializers)`.
+;;; Nil for a function with no global name, local or anonymous.
+(defun %function-definition (name)
+  (cond ((and (consp name) (eq (car name) :method) (consp (cdr name)))
+         (find-definition (list (second name) (butlast (cddr name)) (car (last name)))
+                          :method))
+        ((and name (or (symbolp name) (eq (car name) 'setf)))
+         (find-definition name :function))
+        (t nil)))
+
 ;;; The definitions named NAME that a person asking for "the definition"
 ;;; may mean: not the mark `save-with-value` puts beside a variable's.
 (defun %definitions-to-show (name)

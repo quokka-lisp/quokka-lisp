@@ -136,7 +136,9 @@ quokka> (hello)
   lists the commands (`backtrace`, `frame N`, `up`, `down`, `list-locals`,
   `source`, `restart-frame`, `return FORM`, `abort`, ...); anything else is
   evaluated where the error happened. Fix a function by typing its new
-  `defun`, then `restart-frame`. With input piped in, the debugger is off
+  `defun`, then `restart-frame`. For a name that is not defined, the first
+  restarts are the nearest names that are, *Use ADD-RECORD instead*. With
+  input piped in, the debugger is off
   and an error is reported as before; `(quokka-debug:enable-debugger)` and
   `disable-debugger` switch it. `(read-line)` and `(read)` read from the
   terminal too.
@@ -231,7 +233,12 @@ form makes a new line, indented; **Shift-Enter** makes a plain one. Any earlier 
 edited and run again with **Cmd-Enter** (or Ctrl-Enter): it runs as a new
 entry at the bottom, and the old results are struck through. An error opens
 the debugger in the listener, as at a terminal; type a restart's number, or
-a debugger command, at its `0]` prompt.
+a debugger command, at its `0]` prompt, or click on a restart. *Debug*, under
+the message, opens the **debugger's tile** (#331): the restarts as buttons and
+the calls that were going on. A click on a call, or the arrow keys, shows its
+variables; a click on a value inspects it; *Edit* opens the call's function
+in the definition editor, where Cmd-Enter installs it while the form waits;
+*Retry* makes the call again. The tile closes when the form ends.
 
 The listener's editors help while you type (phase 5 step H):
 - **Up** on the first line of the form at the bottom brings back the form
@@ -528,13 +535,14 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3823 :REPLACED 2696)`, and the numbers
+- Every rebuild reports `(:FORMS 3889 :REPLACED 2744)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
-  with two hundred times an ordinary form's step budget (a billion steps;
-  sixty times until #125, a hundred until #206, 150 until step H), and its
-  need grows with the library: about 201 million steps in phase 2, a little
-  over 300 million at phase 3's step B, a little over 750 million at phase
-  5's step H.
+  with four hundred times an ordinary form's step budget (two billion steps;
+  sixty times until #125, a hundred until #206, 150 until phase 5's step H,
+  two hundred until #331), and its need grows with the library: about 201
+  million steps in phase 2, a little over 300 million at phase 3's step B, a
+  little over 750 million at phase 5's step H, a little over a billion at
+  phase 7's step H.
   A rebuild that runs out says `BudgetExhausted`.
 - `cmp c2.qi c3.qi` still reports differences, and that is expected. The
   library's `gensym` starts from `*gensym-counter*` = 0 in every rebuild, so

@@ -61,6 +61,7 @@
     "lisp/library/definition-editor.lisp" "lisp/library/systems.lisp"
     "lisp/library/browser.lisp"
     "lisp/library/package-text.lisp" "lisp/library/help.lisp" "lisp/library/history.lisp"
+    "lisp/library/debugger-viewer.lisp"
     "lisp/library/stores.lisp" "lisp/library/export.lisp" "lisp/library/journals.lisp"
     "lisp/library/rebuild.lisp" "lisp/library/packages.lisp"))
 

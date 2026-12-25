@@ -958,6 +958,9 @@
     "HELP" "HELP-VIEWER"
     ;; `history.lisp` (#328)
     "HISTORY" "HISTORY-VIEWER" "SHOW-HISTORY" "COMMIT-CHANGES" "ROLL-BACK"
+    ;; `debugger-viewer.lisp` (#331)
+    "DEBUGGER-VIEWER" "OPEN-DEBUGGER" "CHOOSE-RESTART" "EDIT-FRAME" "RETRY-FRAME"
+    "MORE-FRAMES" "NEXT-FRAME" "PREVIOUS-FRAME"
     ;; `files.lisp`, and the listener's Upload File and Download File (#306)
     "IMAGE-FILES"))
 

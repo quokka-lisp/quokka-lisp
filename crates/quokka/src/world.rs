@@ -95,8 +95,11 @@ pub(crate) fn rebuild(args: &[String]) {
         // system. 20 ran out at floats (#17), 40 at step AB (#75, ~201M steps),
         // 60 at conditions' sub-step 2 (#125, just over 300M steps), 100 at
         // phase 5 step E (#206, just over 500M steps), 150 at step H (#200,
-        // just over 750M steps).
-        EVAL_BUDGET * 200,
+        // just over 750M steps), 200 at phase 7 step H (#331, just over a
+        // billion). Doubled then, not raised by a quarter as before: it
+        // guards against a rebuild that never ends, and being just above
+        // what one needs only makes a slower one look like that.
+        EVAL_BUDGET * 400,
         2_000,
         &mut NativeHost,
         |came| {

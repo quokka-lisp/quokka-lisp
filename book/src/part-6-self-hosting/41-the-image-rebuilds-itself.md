@@ -140,7 +140,7 @@ names it replaced. The first rebuild reported `(:FORMS 373 :REPLACED 316)`,
 and chapter 43 made it 421 and 348. The number is asserted by `rebuild` in
 `differential.rs`, which makes every rebuilt world the tests use, so every
 library form added since has had to change it on purpose. On 25 Dec 2026 it
-was `(:FORMS 3823 :REPLACED 2696)`.
+was `(:FORMS 3889 :REPLACED 2744)`.
 
 ## What the first rebuild found
 
@@ -204,11 +204,16 @@ ran out of that more than once. Twenty times a form's ran out at floats
 it was not looping, and we raised the budget: to sixty times, then a hundred
 when signalling moved into Lisp (chapter 80), then 150 in phase 5. On 1 Dec
 2026 a step of phase 5 took a rebuild past 150 times a form's, just over 750
-million steps, and the budget became 200 times a form's. `quokka rebuild`
-and the tests give it the same budget (`EVAL_BUDGET * 200` in
-`crates/quokka/src/world.rs`, and `BUDGET * 200` in `differential.rs`).
+million steps, and the budget became 200 times a form's. The debugger's tile
+(chapter 141) took it past that. We had changed how the machine's errors are
+signalled in the same step, so we took it for a loop and went looking for
+one there, until we timed a rebuild of the version before beside it. Both
+took thirty-five seconds. So we doubled the budget, to 400 times a form's.
+`quokka rebuild` and the tests give it the same (`EVAL_BUDGET * 400` in
+`crates/quokka/src/world.rs`, and `BUDGET * 400` in `differential.rs`).
 The number guards against a rebuild that never ends; it is not a
-performance target, so it sits well above what a rebuild needs.
+performance target, and one that is just above what a rebuild needs makes
+the next slower rebuild look like a loop.
 
 ## What was not here
 

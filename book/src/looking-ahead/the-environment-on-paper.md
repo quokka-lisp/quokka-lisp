@@ -72,7 +72,7 @@ debugger, which offers ways to continue: use `add-record` instead, define
 these **restarts**, and Part VIII built them. Choosing the first one
 corrects the text and finishes the form as if the typo had never happened.
 The suggestion of a nearby name is something SBCL does not offer; in
-Quokka's design it is a handler written in Lisp, which anyone can change.
+Quokka it is written in Lisp, which anyone can change (chapter 141).
 
 The file did not survive the next question, though. Both books show a
 transcript, and a beginner copying from one expects to see one. We chose a
@@ -471,6 +471,7 @@ the first steps of phase 7, have built much of it since, as designed:
 | commits of one system, rolling back to one, named save points, and the history viewer that lists both, drawn differently | chapter 138 |
 | a system exported as files, saved values, and private data that stays | chapter 139 |
 | an application as a web page, locked or open, that stops with a message and a report | chapter 140 |
+| the debugger on the screen, and the restart that suggests a nearby name | chapter 141 |
 | the six functions of the viewer protocol, under the names proposed above | `ui-viewers.lisp`; chapters 111, 112 and 121 tell the ones they use |
 
 Some of it was built differently from the design. Who-calls is not a
@@ -483,13 +484,14 @@ application's world is built fresh, from Quokka's sources and the
 exported files, and not shaken out of the running one as this chapter has
 it, so it carries only the values a program marks (chapter 140). A viewer is shown in a tile, and the tile's frame, with its title
 and its buttons, is drawn by Lisp (chapter 112), which this design did
-not foresee. A world keeps two journals, one for listener forms and one
+not foresee. Choosing a suggested name finishes the form and leaves the
+text as it was typed (chapter 141). A world keeps two journals, one for listener forms and one
 for the data of journalled stores, after phase 5 had built three
 (chapter 117).
 
 Still ahead, for phases 7 and 8 (the environment, then games): a system's
 home and a commit that writes to it, change sets, pruning history, an
-exported page that keeps what its user does, the restart that suggests a nearby name, the copy of a
+exported page that keeps what its user does, the copy of a
 world for changing the compiler, sound, and replaying a world from the
 host's recorded answers.
 

@@ -104,6 +104,11 @@ operators that offer them are now in Lisp:
    again. Until now they could only signal; they moved into
    `conditions.lisp`, where `restart-case` is defined.
 
+The machine's own errors for a missing name, an undefined function or a
+variable with no value, offered no restarts until phase 7. They now have
+SBCL's: `continue` to try the name again, `use-value`, and `store-value` for
+a variable (chapter 141).
+
 ## Entering the debugger
 
 An error nobody handles goes to `invoke-debugger`. The debugger is phase

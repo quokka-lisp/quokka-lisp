@@ -42,7 +42,7 @@ in [the book](book/README.md).
 | **Types** | `deftype`, `typep`, `typecase`, `coerce`, and a `subtypep` that answers by asking whether one type minus the other is empty |
 | **CLOS** | classes, generic functions with every standard method combination and `define-method-combination`, `change-class`, instances updated when their class is redefined, `print-object`, and the introspective part of the metaobject protocol in package `QUOKKA-MOP`, after AMOP ([#124](https://github.com/quokka-lisp/quokka-lisp/issues/124), [`docs/clos.md`](docs/clos.md)) |
 | **Definitions that keep their source** | every `defun`, `defmacro`, `defclass` and the rest evaluated in a world keeps its form, its text with the comments above it, and its earlier versions; `who-calls`, `who-macroexpands`; redefining a macro marks what used it stale, and `recompile-stale-definitions` recompiles them; a name used and never defined draws a warning when the file or the listener entry ends ([#55](https://github.com/quokka-lisp/quokka-lisp/issues/55), [`docs/definitions.md`](docs/definitions.md)) |
-| **Frames and the debugger** | every call frame keeps its arguments, so a backtrace shows `(BROKEN 10)` and a frame can be run again; the terminal debugger follows SBCL's, with restarts by number, `backtrace`, `list-locals`, `source`, `restart-frame` and `return` ([#130](https://github.com/quokka-lisp/quokka-lisp/issues/130), [#131](https://github.com/quokka-lisp/quokka-lisp/issues/131), [`docs/debugger.md`](docs/debugger.md)) |
+| **Frames and the debugger** | every call frame keeps its arguments, so a backtrace shows `(BROKEN 10)` and a frame can be run again; the terminal debugger follows SBCL's, with restarts by number, `backtrace`, `list-locals`, `source`, `restart-frame` and `return`; in the browser it is in the listener and, on request, in a tile, where a call's function is edited and the call made again; a misspelt name is offered the nearest defined ones ([#130](https://github.com/quokka-lisp/quokka-lisp/issues/130), [#131](https://github.com/quokka-lisp/quokka-lisp/issues/131), [`docs/debugger.md`](docs/debugger.md)) |
 | **Processes and channels** | green threads in one world, preempted at the end of a slice, with SBCL's `sb-thread` interface in package `QUOKKA-THREAD`: `make-thread`, `join-thread`, mutexes, wait queues; and Go's channels, `send`, `receive`, `select` and `spawn-task` ([#34](https://github.com/quokka-lisp/quokka-lisp/issues/34), [`docs/processes.md`](docs/processes.md)) |
 | **Streams** | string streams, console streams for output, input and errors, two-way streams, and Gray streams (SBCL's `SB-GRAY` names in `QUOKKA-GRAY`), so a program can make a stream of its own class |
 | **Presentations and commands** | a value on the screen that knows what it stands for (`present`, `with-output-as-presentation`, `define-presentation-type`); `define-command` for a viewer class or a presentation type, shown as frame buttons, keys, a right-click menu and a command line; `define-viewer` and `open-viewer`, each viewer in a tile; events as objects, which a viewer handles by methods on their class and which tell the page what to send; every part of the screen reached from the keyboard; tables whose columns the page sizes (`formatting-table`, [#301](https://github.com/quokka-lisp/quokka-lisp/issues/301)); fields bound to places, checked by their presentation types, and forms of them (`text-field`, `accepting-values`, [#302](https://github.com/quokka-lisp/quokka-lisp/issues/302)); commands that take an object after their viewer, from a row's button, a menu or the command line, and ask first with `:confirm` ([#303](https://github.com/quokka-lisp/quokka-lisp/issues/303)); layouts of named slots that viewers open into (`define-layout`, `open-viewer :slot`, [#304](https://github.com/quokka-lisp/quokka-lisp/issues/304)); output drawn again only when it changed (`updating-output`, [#299](https://github.com/quokka-lisp/quokka-lisp/issues/299)); themes, light, dark or as the system prefers; the inspector ([#199](https://github.com/quokka-lisp/quokka-lisp/issues/199), [#242](https://github.com/quokka-lisp/quokka-lisp/issues/242), [#241](https://github.com/quokka-lisp/quokka-lisp/issues/241), [`docs/display.md`](docs/display.md)) |
@@ -65,10 +65,10 @@ in [the book](book/README.md).
 | **Host requests** | a program asks the outside world for something by leaving a request in the heap and blocking; the host answers between slices, at once or when a browser Promise resolves. An image saved while a request is waiting reloads still waiting. The first request is `%read-source` |
 | **REPL** | in a terminal, `quokka WORLD.qi` runs a compiled world in its own Lisp, with the debugger when its input is a terminal, and `:save` saves it; `quokka rebuild` rebuilds one; `quokka bootstrap --compile` uses the bootstrap compiler, `--show-code` prints the instructions first. In the browser, the environment page with its listener, and the older dev console beside it |
 
-611 tests, green on native, under wasmtime, and with the GC torture mode on.
-Seventy-two Common Lisp files produce byte-identical output on Quokka and
+756 tests, green on native, under wasmtime, and with the GC torture mode on.
+Seventy-seven Common Lisp files produce byte-identical output on Quokka and
 SBCL: seventeen on Quokka interpreted, compiled and under WebAssembly,
-fifty-five more of tier 1 compiled only, and all seventy-two again in a world
+sixty more of tier 1 compiled only, and all seventy-seven again in a world
 that has rebuilt itself. Phase 3's gate is a test that types a session at the
 real `quokka` program, phase 4's drives the page in Node and in a headless
 Chrome, phase 5's types the Hanoi tutorial into the listener, and phase 6's
@@ -90,10 +90,9 @@ No single-floats or complex numbers, no pretty printer and no pathnames:
 files are on the image host only, named by strings, and only of
 characters.
 
-Export as a web page and file sync, the rest of the environment you would
-do daily work in, are phase 7, whose editor of one definition, browser of
-packages, package text, desktops, systems, commits and export as files are
-built, and
+File sync, the rest of the environment you would do daily work in, is phase
+7, whose editor of one definition, browser of packages, package text,
+desktops, systems, commits, export and debugger's tile are built, and
 images, sound and a frame clock for games are phase 8, the two swapped on
 4 Dec 2026 ([#323](https://github.com/quokka-lisp/quokka-lisp/issues/323);
 [`docs/design.md`](docs/design.md), *Roadmap*). Speed is measured but not yet where we want it: a key at the
@@ -210,6 +209,15 @@ tutorials run as written, in full.
   handles stops the program, and offers to restart it or to save a report.
   *Export As Open Web Page* puts the environment in as well. The page does
   not yet keep what its user does ([#344](https://github.com/quokka-lisp/quokka-lisp/issues/344)).
+- **The debugger in a tile** ([#331](https://github.com/quokka-lisp/quokka-lisp/issues/331)).
+  An error is told in the listener as before, its restarts can be clicked,
+  and *Debug* opens a tile with the calls, the chosen one's variables, *Edit*
+  and *Retry*. A function can be installed from the editor while the form
+  waits. All of it goes in at the debugger's prompt, so a reload does it
+  again. An undefined function or an unbound variable now has SBCL's
+  restarts, and in front of them the nearest defined names, *Use ADD-RECORD
+  instead*. A definition typed at the debugger keeps its text and comments,
+  which it had lost.
 - **A command that fills the heap says so** in the viewer, as one that
   signals an error does. The command loop used to end, and was started again
   with nothing shown.

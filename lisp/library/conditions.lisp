@@ -442,7 +442,8 @@
 ;;; When a primitive or an instruction fails, `(car 5)` say, the machine
 ;;; calls this function where the error happened, with the condition's
 ;;; type, its own message, and a property list of what it knows: `:name`
-;;; for an unbound variable or undefined function, `:datum` and
+;;; for an unbound variable or undefined function, with `:designator` when
+;;; the undefined name was given to `funcall` or its kin, `:datum` and
 ;;; `:expected-type` for a value called that is not a function or an index
 ;;; out of bounds, `:operation` and `:operands` for a primitive that failed
 ;;; (`Vm::fail_with`). Here the condition is made with the initargs CLHS
@@ -462,8 +463,13 @@
   (let ((depth (if (integerp %machine-error-depth) %machine-error-depth 0)))
     (if (> depth 3)
         (%signalled type message)
-        (error (let ((%machine-error-depth (+ depth 1)))
-                 (%machine-condition type message context))))))
+        (let ((condition (let ((%machine-error-depth (+ depth 1)))
+                           (%machine-condition type message context))))
+          (if (and (%plist-has-key context :name)
+                   (not (%plist-has-key context :designator))
+                   (%fboundp '%signal-missing-name))
+              (%signal-missing-name condition (getf context :name))
+              (error condition))))))
 
 ;;; The condition: of TYPE, with the initargs the context gives, and the
 ;;; machine's message as its report when it gives none.
@@ -743,6 +749,61 @@
 (defun use-value (value &optional condition)
   (let ((restart (find-restart 'use-value condition)))
     (if restart (invoke-restart restart value) nil)))
+
+;;; ------------------------------------------------------------------------
+;;; Names with no value (#331)
+;;;
+;;; The machine met NAME as a variable with no value, or as a function that
+;;; is not defined, and pushes what this returns where the value would have
+;;; been (`Vm::fail_with`). So a restart that supplies a value has only to
+;;; return it, and SBCL's are offered: try the name again, which works once
+;;; it is defined; use another value, or function; and for a variable, give
+;;; it one. SBCL's `return-value` and `return-nothing` are not here: they
+;;; stand in for the call, and at this point the machine is only fetching
+;;; the function, perhaps for `#'name`, which is no call.
+;;;
+;;; A name given to `funcall` is not handled here: there the machine is
+;;; already calling, and a value returned would be taken for the call's.
+(defun %signal-missing-name (condition name)
+  (if (typep condition 'undefined-function)
+      (%signal-undefined-function condition name)
+      (%signal-unbound-variable condition name)))
+
+;;; `continue` tries the name again, and signals again while it has nothing.
+(defun %signal-undefined-function (condition name)
+  (prog ()
+   again
+     (return
+       (restart-case (error condition)
+         (continue ()
+           :report (lambda (stream) (format stream "Retry calling ~A." (%name-with-prefix name)))
+           (if (%fboundp name) (symbol-function name) (go again)))
+         (use-value (function)
+           :report (lambda (stream) (write-string "Call specified function." stream))
+           :interactive %prompt-for-form
+           (if (functionp function) function (fdefinition function)))))))
+
+(defun %signal-unbound-variable (condition name)
+  (prog ()
+   again
+     (return
+       (restart-case (error condition)
+         (continue ()
+           :report (lambda (stream) (format stream "Retry using ~A." (%name-with-prefix name)))
+           (if (boundp name) (symbol-value name) (go again)))
+         (use-value (value)
+           :report (lambda (stream) (write-string "Use specified value." stream))
+           :interactive %prompt-for-form
+           value)
+         (store-value (value)
+           :report (lambda (stream) (write-string "Set specified value and use it." stream))
+           :interactive %prompt-for-form
+           (set name value))))))
+
+;;; What a person types for a restart that takes a value.
+(defun %prompt-for-form ()
+  (write-string "Enter a form to be evaluated: " *query-io*)
+  (list (eval (read *query-io*))))
 
 ;;; ------------------------------------------------------------------------
 ;;; The operators that offer restarts

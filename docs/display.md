@@ -358,7 +358,8 @@ it; and through which the debugger talks. Values, the new `*package*` and
 the end of the run are posted. So the command loop always turns: other
 viewers redraw while a form computes, and an error opens the debugger in
 the form's thread, at its `0]` prompt in the entry, while the screen goes
-on. A thread's `*standard-output*` is the host console unless it is given a
+on. The debugger's tile (#331, `docs/debugger.md`, *In the environment*)
+reads that debugger's session and acts by entering lines at that prompt. A thread's `*standard-output*` is the host console unless it is given a
 stream that posts, as the listener's form threads are.
 
 **Events are objects** (#242, phase 6 step B3). Each message the page

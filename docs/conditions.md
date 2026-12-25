@@ -47,6 +47,12 @@ The seven decisions argued on #125, taken as recommended:
    primitive or an instruction fails, the machine calls the library's
    `%signal-machine-error` with the condition's type and initargs, at the
    point of the error, the way an arithmetic primitive calls `%generic-+`.
+   The function may return for one kind of error, a name with no value met
+   as a variable or as a function to call (#331): what it returns is pushed
+   where the value would have been. So `continue`, `use-value` and
+   `store-value` are offered there, with SBCL's words. A name given to
+   `funcall` or `apply` is marked `:designator` in the initargs and gets
+   none, since there the value would be taken for the call's.
 4. **Restarts live in a special variable too**, `%restart-clusters`, and
    `restart-case` expands into `restart-bind` and a non-local exit, as
    SBCL's does.

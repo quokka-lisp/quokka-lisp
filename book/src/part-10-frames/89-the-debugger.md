@@ -230,4 +230,6 @@ either.
 
 When this chapter was written, the browser page had no console to read,
 so its worlds kept the debugger off. Chapter 98's listener is a console
-that can answer, and the page turns the debugger on.
+that can answer, and the page turns the debugger on. Chapter 141 shows the
+same debugger in a tile, and has it offer the name you meant when you
+misspell one.

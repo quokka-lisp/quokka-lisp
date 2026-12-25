@@ -298,6 +298,10 @@ pub const LIBRARY: &[(&str, &str)] = &[
         include_str!("../../../lisp/library/history.lisp"),
     ),
     (
+        "debugger-viewer.lisp",
+        include_str!("../../../lisp/library/debugger-viewer.lisp"),
+    ),
+    (
         "stores.lisp",
         include_str!("../../../lisp/library/stores.lisp"),
     ),
@@ -335,6 +339,7 @@ pub const ENVIRONMENT: &[&str] = &[
     "package-text.lisp",
     "help.lisp",
     "history.lisp",
+    "debugger-viewer.lisp",
     "export.lisp",
     "journals.lisp",
     "rebuild.lisp",

@@ -288,7 +288,7 @@ it was in. ([6](part-1-substrate/06-cheneys-algorithm.md))
 **Debounce.** Doing something a moment after the last of a run of changes, each change pushing the moment back, so that a burst costs one action, not one each. Alone it never acts while changes keep coming, so the page's checkpoint also has a ceiling, a time after the first change by which it acts anyway. ([117](part-13-presentations/117-a-world-that-keeps-itself.md))
 
 <a id="debugger"></a>
-**Debugger.** The program that takes over when an error is not handled: it shows the condition, the restarts and the stack, and lets the person evaluate forms where the error happened, choose a restart, return from a frame, or redefine a function and [retry its frame](#retrying-a-frame). Quokka's terminal debugger answers like SBCL's, with a `0]` prompt. ([89](part-10-frames/89-the-debugger.md))
+**Debugger.** The program that takes over when an error is not handled: it shows the condition, the restarts and the stack, and lets the person evaluate forms where the error happened, choose a restart, return from a frame, or redefine a function and [retry its frame](#retrying-a-frame). Quokka's debugger answers like SBCL's, with a `0]` prompt, at a terminal and in the [listener](#listener), where it can also be shown in a tile. ([89](part-10-frames/89-the-debugger.md), [141](part-15-environment/141-the-debugger-in-a-tile.md))
 
 <a id="declaration"></a>
 **Declaration.** Information about a program written at the start of a body, `(declare ...)`: that a variable is unused, holds a fixnum, or should be fast. An implementation may ignore every kind except `special`, which makes a variable dynamic for one binding or one region of code. ([50](part-6-self-hosting/50-first-gaps.md))
@@ -1121,7 +1121,7 @@ every language. ([Preface](what-has-to-be-built.md))
 **Reserve (heap).** An eighth more room that the machine grants itself, once, when an allocation passes the heap's limit, so that the `storage-condition` it then signals has room for a handler or the debugger to run. A collection takes the reserve back as soon as what is alive and the reserve together fit under the old limit. ([20](part-2-reading-and-running/20-errors-you-can-catch.md))
 
 <a id="restart"></a>
-**Restart.** A way of carrying on from an error that the code signalling it offers, chosen by a handler or by the person at the keyboard: `ccase`'s `store-value` stores a new value and tries again. `restart-case` establishes restarts for the extent of a form, and `invoke-restart` takes one. ([56](part-6-self-hosting/56-small-functions.md), [82](part-8-conditions/82-restarts.md))
+**Restart.** A way of carrying on from an error that the code signalling it offers, chosen by a handler or by the person at the keyboard: `ccase`'s `store-value` stores a new value and tries again. `restart-case` establishes restarts for the extent of a form, and `invoke-restart` takes one. ([56](part-6-self-hosting/56-small-functions.md), [82](part-8-conditions/82-restarts.md), [141](part-15-environment/141-the-debugger-in-a-tile.md))
 
 <a id="retrying-a-frame"></a>
 **Retrying a frame.** Leaving everything a [call frame](#call-frame) started, with its cleanups run and its special bindings undone, and making its call again in the same place, so that the caller receives the new call's values. With a function redefined in between, it is how a fix takes effect without starting the program again. Quokka's `restart-frame` calls the current definition of the frame's function's name. ([87](part-10-frames/87-retrying-a-frame.md))

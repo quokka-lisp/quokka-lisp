@@ -66,7 +66,8 @@ by itself would need its own journal, its own place for output and its own
 debugger, and would be a second listener. Running the text in the real one
 costs an entry in the transcript for every install, marked *from the
 definition editor*, and while the listener is running some other form,
-*Install* does not apply and says why.
+*Install* does not apply and says why, unless that form waits in the
+debugger.
 
 That left one thing to settle. The listener reads every form in its own
 package, the one its prompt shows, and a form can move it to another, as
@@ -87,7 +88,8 @@ that runs once a form has finished treats a pinned one differently
          (output (listener-entry-output entry))
          (pinned (listener-entry-package entry))
          (was (listener-package listener))
-         (before (or pinned was)))
+         (before (or pinned was))
+         ...)
     (if pinned
         ;; An entry read in a package of its own leaves the listener's.
         (setq package (listener-package listener))
@@ -111,14 +113,32 @@ With that, installing is short (`definition-editor.lisp`):
 
 ```lisp
 (defun %install-edited (viewer)
-  (let ((text (copy-seq (editor-text (%edited-editor viewer))))
-        (count %definition-count))
-    (%show-edited-status viewer "installing, in the listener")
-    (%run-text-in-listener *listener* text (%edited-package viewer)
-                           "from the definition editor"
-                           (lambda () (%install-finished viewer text count)))
-    (setf (%edited-installing viewer) (%listener-thread *listener*))))
+  (let* ((text (copy-seq (editor-text (%edited-editor viewer))))
+         (count %definition-count)
+         (package (%edited-package viewer))
+         (listener (%installing-listener viewer))
+         (stream (%listener-stream listener))
+         (then (lambda () (%install-finished viewer text count))))
+    (cond ((%debugger-waits-p listener)
+           (%show-edited-status viewer "installing, in the debugger")
+           ;; The debugger's `install`: the package, and how many of the
+           ;; lines after it are the text.
+           (%enter-at-debugger listener
+                               (format nil "install ~S ~D~%~A" (package-name package)
+                                       (+ 1 (count #\Newline text)) text)
+                               (lambda ()
+                                 (when (funcall then)
+                                   (push (list* (%reserve-journal-number) package text)
+                                         (%listener-repairs stream))))))
+          (t (%show-edited-status viewer "installing, in the listener")
+             (%run-text-in-listener listener text package "from the definition editor" then)))
+    (setf (%edited-installing viewer) (cons listener (%listener-thread listener)))))
 ```
+
+The second branch is the one described so far. The first came later, for a
+form that has stopped in the debugger, in this listener or another
+(`%installing-listener`), whose repair belongs with it and not in an entry of
+its own; chapter 141 tells why.
 
 The listener runs each form in a thread of its own (chapter 110), so the
 editor cannot wait for the answer: it hands the listener a function to
@@ -256,8 +276,9 @@ cost 0.9% and 0.1% more steps than before, and we wrote the new counts into
 the baseline. The listener's entry grew a slot, and its journal a field.
 
 The bigger cost is a constraint. Because an install is a listener entry,
-it can only happen when the listener is free: while a long computation
-runs at the listener, no editor can install anything. We took that over a
+it can only happen when the listener is free, or waits in the debugger:
+while a long computation runs at the listener, no editor can install
+anything. We took that over a
 second evaluator, since a second evaluator would also want the debugger,
 the journal and a place for its output, and those are the listener.
 

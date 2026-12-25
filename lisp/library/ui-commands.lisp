@@ -779,22 +779,11 @@
         nil)))
 
 ;;; The definition of the function that drew RECORD, or of the nearest
-;;; record around it that something drew, if the world has one. A method's
-;;; function is named as SBCL names it, `(:method name qualifier...
-;;; specializers)`, and its definition by `(name qualifiers specializers)`
-;;; (`definitions.lisp`).
+;;; record around it that something drew, if the world has one.
 (defun %drawing-definition (record)
   (cond ((null record) nil)
         ((null (record-drawn-by record)) (%drawing-definition (record-parent record)))
-        (t (let ((name (%function-name (record-drawn-by record))))
-             (cond ((and (consp name) (eq (car name) :method) (consp (cdr name)))
-                    (find-definition (list (second name) (butlast (cddr name))
-                                           (car (last name)))
-                                     :method))
-                   ((or (symbolp name)
-                        (and (consp name) (eq (car name) 'setf)))
-                    (and name (find-definition name :function)))
-                   (t nil))))))
+        (t (%function-definition (%function-name (record-drawn-by record))))))
 
 (defun %type-heading (type)
   (let ((*package* (find-package "KEYWORD")))

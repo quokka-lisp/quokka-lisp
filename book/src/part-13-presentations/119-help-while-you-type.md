@@ -490,8 +490,8 @@ script does that search for every name before each commit (chapter 45).
 No Rust: the help is Lisp in the world and JavaScript in the page, and the
 machine did not change. The rebuild compiles every form of the system, and
 the new forms took it over the step budget it is given, so the budget went
-from 150 to 200 times an ordinary form's; a rebuild now takes a little over
-750 million steps. Each listener entry works out its editor's syntax when
+from 150 to 200 times an ordinary form's; a rebuild then took a little over
+750 million steps (chapter 41 follows the number since). Each listener entry works out its editor's syntax when
 it is made, about a millisecond. Completing a name that is one letter long,
 with 130 candidates, took 72 milliseconds natively at first; most of that
 was the printer writing each candidate's name, and a name made only of

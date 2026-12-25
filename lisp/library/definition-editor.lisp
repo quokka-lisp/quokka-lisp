@@ -19,6 +19,12 @@
 ;;;; need its own journal, its own place for output and its own debugger,
 ;;;; and would be the listener again.
 ;;;;
+;;;; While a form waits in the listener's debugger, the text is entered at
+;;;; the debugger's prompt instead (#331): the repair is part of what
+;;;; happened to that form, between its error and its frame's being run
+;;;; again. As an entry of its own it would be journalled after the form,
+;;;; and a reload would retry the frame with the function still broken.
+;;;;
 ;;;; The editor knows its definition by kind and name, never by the object:
 ;;;; each install makes a new `definition`, and the one before becomes a
 ;;;; version of it. A definition installed from elsewhere meanwhile, from
@@ -47,7 +53,10 @@
    ;; the frame only when this changes (#167).
    (edited :initform nil :accessor %edited-p)
    ;; The listener's thread running the install, while it runs.
-   (installing :initform nil :accessor %edited-installing))
+   (installing :initform nil :accessor %edited-installing)
+   ;; The form this text was opened to mend, from a call in the debugger's
+   ;; tile, as `(listener . thread)` (#331).
+   (mending :initform nil :accessor %edited-mending))
   (:default-initargs :display-time nil :definition nil :package nil))
 
 ;;; Cmd-Enter, or Ctrl-Enter, installs: the editor sends them to the world
@@ -144,21 +153,43 @@
 ;;; ------------------------------------------------------------------------
 ;;; Installing
 
-;;; Whether the editor's own install is still running in the listener. A
-;;; listener started again after Stop has forgotten the thread, and so does
-;;; this.
+;;; Whether the editor's own install, `(listener . thread)`, is still
+;;; running. A listener started again after Stop has forgotten the thread,
+;;; and so does this.
 (defun %install-running-p (viewer)
-  (let ((thread (%edited-installing viewer)))
-    (and thread *listener* (eq thread (%listener-thread *listener*)))))
+  (let ((running (%edited-installing viewer)))
+    (and running (cdr running) (eq (cdr running) (%listener-thread (car running))))))
+
+;;; Where an install runs: in the environment's own listener, unless VIEWER
+;;; was opened from a call in the debugger's tile (`%edited-mending`) and
+;;; that form is still going on. The repair belongs to the form then,
+;;; whichever listener it is in: journalled after the form, it would come too
+;;; late on a reload, which would retry the call with the function still
+;;; broken. Any other text is no part of a form that happens to wait, and
+;;; put into it would be replayed with it, before definitions that were
+;;; there when it was installed.
+(defun %installing-listener (viewer)
+  (let ((mending (%edited-mending viewer)))
+    (if (and mending (cdr mending)
+             (eq (cdr mending) (%listener-thread (car mending)))
+             (%desktop-of (car mending)))
+        (car mending)
+        *listener*)))
+
+;;; Can an install run in LISTENER now: is it free, or does its form wait in
+;;; the debugger where a person can see it?
+(defun %takes-installs-p (listener)
+  (or (not (%listener-busy listener))
+      (and (%debugger-waits-p listener) (%desktop-of listener) t)))
 
 (defun %can-install-p (viewer)
   (cond ((%install-running-p viewer)
          (setq %unmet-reason "it is being installed.")
          nil)
-        ((not *listener*)
+        ((not (%installing-listener viewer))
          (setq %unmet-reason "there is no listener to run it in.")
          nil)
-        ((%listener-busy *listener*)
+        ((not (%takes-installs-p (%installing-listener viewer)))
          (setq %unmet-reason "the listener is running a form.")
          nil)
         ((%blank-p (editor-text (%edited-editor viewer)))
@@ -180,19 +211,32 @@
 ;;; twice, and a person's own defining macro, which this could not
 ;;; recognise, is found as well as `defun`.
 (defun %install-edited (viewer)
-  (let ((text (copy-seq (editor-text (%edited-editor viewer))))
-        (count %definition-count))
-    (%show-edited-status viewer "installing, in the listener")
-    (%run-text-in-listener *listener* text (%edited-package viewer)
-                           "from the definition editor"
-                           (lambda () (%install-finished viewer text count)))
-    (setf (%edited-installing viewer) (%listener-thread *listener*))))
+  (let* ((text (copy-seq (editor-text (%edited-editor viewer))))
+         (count %definition-count)
+         (package (%edited-package viewer))
+         (listener (%installing-listener viewer))
+         (stream (%listener-stream listener))
+         (then (lambda () (%install-finished viewer text count))))
+    (cond ((%debugger-waits-p listener)
+           (%show-edited-status viewer "installing, in the debugger")
+           ;; The debugger's `install`: the package, and how many of the
+           ;; lines after it are the text.
+           (%enter-at-debugger listener
+                               (format nil "install ~S ~D~%~A" (package-name package)
+                                       (+ 1 (count #\Newline text)) text)
+                               (lambda ()
+                                 (when (funcall then)
+                                   (push (list* (%reserve-journal-number) package text)
+                                         (%listener-repairs stream))))))
+          (t (%show-edited-status viewer "installing, in the listener")
+             (%run-text-in-listener listener text package "from the definition editor" then)))
+    (setf (%edited-installing viewer) (cons listener (%listener-thread listener)))))
 
 ;;; In the command loop, once the listener has run TEXT. What it made is,
 ;;; first, a new definition under the editor's kind and name, and
 ;;; otherwise the first definition it made: text that now defines another
 ;;; name, or a new definition's first install, makes the editor that
-;;; definition's.
+;;; definition's. Answers whether it made one.
 (defun %install-finished (viewer text count)
   (setf (%edited-installing viewer) nil)
   (let ((made (%definition-made-since viewer count)))
@@ -208,7 +252,8 @@
                                               (definition-kind made)
                                               (package-name (%edited-package viewer))
                                               (%version-number made))))
-        (%show-edited-status viewer "not installed: the listener shows what happened"))))
+        (%show-edited-status viewer "not installed: the listener shows what happened"))
+    (and made t)))
 
 (defun %definition-made-since (viewer count)
   (let ((own (and (%edited-kind viewer)

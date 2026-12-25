@@ -39,4 +39,5 @@ function %length-of-type types.lisp: wraps sequences.lisp's with %expand-type
 function %of-type types.lisp: wraps sequences.lisp's with %expand-type
 
 # Proclaimed special early, given its value when packages exist.
+variable *drawing* debugger.lisp proclaims it before it binds it; ui-drawing.lisp sets it
 variable *package* reader.lisp proclaims it before anything binds it; packages.lisp sets it

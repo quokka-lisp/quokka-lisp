@@ -287,6 +287,10 @@ enum Culprit<'h> {
     Nothing,
     /// The name of a variable or function: a `cell-error`'s.
     Name(Value<'h>),
+    /// The name of an undefined function that was being called through
+    /// `funcall` or its kin: a value returned here would be the call's, not
+    /// the function's (#331).
+    Designator(Value<'h>),
     /// A value that was not a function, called.
     NotAFunction(Value<'h>),
     /// A primitive, by its index, and the arguments it failed on.
@@ -934,7 +938,7 @@ impl<'a, 'h> Vm<'a, 'h> {
     fn call_value(&mut self, callee: Value<'h>, args: &[Value<'h>], tail: bool) -> Transition {
         let callee = match closure::designated(self.mc, callee) {
             Ok(function) => function,
-            Err(e) => return self.fail_with(e, Culprit::Name(callee)),
+            Err(e) => return self.fail_with(e, Culprit::Designator(callee)),
         };
         // A funcallable instance, such as a generic function, is called
         // through the function it holds, with the same arguments (#124). Its
@@ -1565,8 +1569,11 @@ impl<'a, 'h> Vm<'a, 'h> {
     /// condition and signals it like any other, so `handler-bind` sees
     /// `(car 5)` with the frames that failed still on the stack, and the
     /// floor of a running handler (CLHS 9.1.4.1) is respected. The call is
-    /// the arithmetic fallback's technique (`Vm::fallback`); the function
-    /// never returns, since `error` does not.
+    /// the arithmetic fallback's technique (`Vm::fallback`). For most errors
+    /// the function never returns, since `error` does not. For a name that
+    /// `GREF` or `GFREF` found no value for it may (#331): what it returns
+    /// is pushed where the value would have been, so the restarts that use
+    /// another value, or try the name again, are only a return.
     ///
     /// Before the library is loaded, and in the interpreter, the old way
     /// stands: a condition made here, unwinding to the innermost
@@ -1639,6 +1646,12 @@ impl<'a, 'h> Vm<'a, 'h> {
             Culprit::Nothing => {}
             Culprit::Name(name) => {
                 context.push(self.mc.intern_keyword("NAME"));
+                context.push(name);
+            }
+            Culprit::Designator(name) => {
+                context.push(self.mc.intern_keyword("NAME"));
+                context.push(name);
+                context.push(self.mc.intern_keyword("DESIGNATOR"));
                 context.push(name);
             }
             Culprit::NotAFunction(value) => {

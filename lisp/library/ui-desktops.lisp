@@ -89,6 +89,22 @@
                 (%layout-viewers (%desktop-surface desktop))))
           %desktops))
 
+;;; Take VIEWER off a desktop out of sight, as `close-viewer` takes one off
+;;; the surface: its slot is left empty, or its tile goes. The last tile of
+;;; the desktop stays.
+(defun %take-off-hidden-desktop (viewer)
+  (let* ((desktop (%desktop-of viewer))
+         (surface (%desktop-surface desktop))
+         (entry (rassoc viewer (%desktop-slots desktop)))
+         (empty (and entry (make-instance 'empty-slot :name (car entry)))))
+    (when (or entry (not (eq surface viewer)))
+      (when entry (setf (cdr entry) empty))
+      (let ((left (%layout-replacing surface viewer empty)))
+        (setf (%desktop-surface desktop) left)
+        (when (eq (%desktop-zoomed desktop) viewer) (setf (%desktop-zoomed desktop) nil))
+        (when (eq (%desktop-target desktop) viewer)
+          (setf (%desktop-target desktop) (or empty (car (%layout-viewers left)))))))))
+
 ;;; ------------------------------------------------------------------------
 ;;; Switching
 

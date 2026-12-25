@@ -272,6 +272,7 @@
           (t
            (setf (%listener-busy listener) nil
                  (%listener-thread listener) nil)
+           (%debugging-over listener)
            (%clear-pending stream)
            (%forget-reading-line stream)
            (setf (%listener-current-output stream) nil)
@@ -281,6 +282,129 @@
                  (%new-entry listener)
                  (when input (focus-record (listener-entry-editor input)))))))))
 
+;;; ------------------------------------------------------------------------
+;;; A form in the debugger (#331)
+;;;
+;;; The debugger's tile (`debugger-viewer.lisp`), its restarts in the
+;;; transcript and the definition editor's *Install* act on the stopped
+;;; form by entering a line at its prompt, as if it had been typed. So what
+;;; they do is in the transcript, and in the journal with the form's other
+;;; answers (#219), and a reload that runs the form again does it again. A
+;;; second way in, a function called in the form's thread, say, would have
+;;; needed a journal of its own.
+
+;;; The listeners with a form in the debugger, so that a frame or a restart
+;;; shown anywhere leads back to its own.
+(defvar %debugging-listeners nil)
+
+;;; In the command loop, as SESSION's prompt is about to be shown. The
+;;; button is for the innermost debugger, under what it said, so it moves
+;;; when a debugger opens inside another, and back when that one is left.
+(defun %note-debugging (stream out session)
+  (setf (%listener-prompting stream) t)
+  (pushnew (%stream-listener stream) %debugging-listeners)
+  (unless (eq session (%listener-session stream))
+    (%remove-debug-button stream)
+    (setf (%listener-offers stream) (append (debug-session-offers session)
+                                            (%listener-offers stream))
+          (debug-session-offers session) nil)
+    (setf (%listener-session stream) session)
+    (let ((row (make-block-record :layout :row)))
+      (add-record row (%command-button-record (find-command 'open-debugger)
+                                              (%stream-listener stream)))
+      (add-record (stream-container out) row)
+      (setf (%stream-current out) nil
+            (%listener-debug-button stream) row)))
+  (%run-when-prompted stream))
+
+(defun %run-when-prompted (stream)
+  (let ((then (%listener-when-prompted stream)))
+    (setf (%listener-when-prompted stream) nil)
+    (when then (funcall then))))
+
+(defun %remove-debug-button (stream)
+  (let ((row (%listener-debug-button stream)))
+    (when (and row (record-parent row)) (remove-record row))
+    (setf (%listener-debug-button stream) nil)))
+
+;;; The restarts shown in the transcript are over with their form: each
+;;; line stays, as a presentation of its own text. A restart is a closure,
+;;; and through it the transcript, and every snapshot, would have kept the
+;;; condition and the variables of each form that ever failed.
+(defun %forget-offers (stream)
+  (dolist (offer (%listener-offers stream))
+    (setf (slot-value offer 'object) (%records-text offer)
+          (slot-value offer 'type) 'string))
+  (setf (%listener-offers stream) nil))
+
+;;; In the command loop, once the form has ended, however it did: nothing
+;;; is being debugged, and the session, with every frame it holds, goes.
+(defun %debugging-over (listener)
+  (let ((stream (%listener-stream listener)))
+    (setq %debugging-listeners (remove listener %debugging-listeners))
+    (setf (%listener-prompting stream) nil
+          (%entered-elsewhere stream) nil
+          (%prompt-draft stream) nil)
+    (%forget-offers stream)
+    (when (%listener-session stream)
+      (%remove-debug-button stream)
+      (setf (%listener-session stream) nil)
+      (%close-debugger-tiles listener))
+    (%run-when-prompted stream)))
+
+;;; Is a line being read in LISTENER that is not a debugger's command: a
+;;; value a restart asks for, or the program's own `read-line`?
+(defun %reads-a-line-p (listener)
+  (let ((stream (%listener-stream listener)))
+    (and (%listener-reading-editor stream) (not (%listener-prompting stream)))))
+
+;;; Is a debugger's prompt waiting for a line in LISTENER?
+(defun %debugger-waits-p (listener)
+  (let ((stream (%listener-stream listener)))
+    (and (%listener-prompting stream) (%listener-reading-editor stream) t)))
+
+;;; Enter TEXT at the debugger's prompt. What was typed there and not
+;;; entered is kept for the next prompt. THEN runs in the command loop when
+;;; the debugger prompts again, this one or one that opened inside it, or
+;;; when the form ends.
+(defun %enter-at-debugger (listener text &optional then)
+  (let* ((stream (%listener-stream listener))
+         (editor (%listener-reading-editor stream)))
+    (setf (%listener-when-prompted stream) then
+          (%entered-elsewhere stream) (not (eq %focused-viewer listener))
+          (%prompt-draft stream) (if (%blank-p (editor-text editor))
+                                     nil
+                                     (editor-text editor)))
+    (set-editor-text editor text)
+    (%enter-line listener editor)))
+
+;;; What goes in front of TEXT, entered at SESSION's prompt, for a frame
+;;; chosen in the tile: the debugger's own `frame n`, which makes it the
+;;; current one there too. The prompt has a current frame, which `return`
+;;; and `up` work on; were it another than the one shown chosen, `return 42`
+;;; would return from a frame nobody was looking at. A number takes a
+;;; restart, for which the frame does not matter, and a blank line is
+;;; nothing. After any other line the choice is used up, and the tile shows
+;;; the prompt's own frame again: a choice kept, even one the prompt already
+;;; had, was put in front of every later line and undid each `up`.
+(defun %chosen-frame-command (session text)
+  (let ((chosen (debug-session-chosen session)))
+    (if (or (null chosen)
+            (every (lambda (c) (or (digit-char-p c) (%blank-p (string c)))) text))
+        ""
+        (progn (setf (debug-session-chosen session) nil)
+               (if (eql chosen (debug-session-frame session))
+                   ""
+                   (format nil "frame ~D~%" chosen))))))
+
+;;; The restarts a debugger lists in the transcript are presentations, and
+;;; a click on one takes it.
+(defmethod viewer-input ((listener listener) (event pointer-press))
+  (let ((presentation (and (eql (event-button event) 0) (event-presentation event))))
+    (when (and presentation (typep (presentation-object presentation) 'restart))
+      (%run-command-on (find-command 'choose-restart) (presentation-object presentation))
+      t)))
+
 ;;; A line no one will read: it stays on the screen as a record of what was
 ;;; typed, and takes no more keys.
 (defun %forget-reading-line (stream)
@@ -289,6 +413,7 @@
       (setf (record-property reading :readonly) t)
       (setf (record-property reading :keys) nil)))
   (setf (%listener-reading-editor stream) nil
+        (%listener-prompting stream) nil
         (%reading-out stream) nil))
 
 (defun %blank-p (text)
@@ -449,7 +574,10 @@
          (output (listener-entry-output entry))
          (pinned (listener-entry-package entry))
          (was (listener-package listener))
-         (before (or pinned was)))
+         (before (or pinned was))
+         ;; What was half typed at the debugger's prompt when a button of
+         ;; its tile ended the form (#331).
+         (draft (%prompt-draft stream)))
     (if pinned
         ;; An entry read in a package of its own leaves the listener's.
         (setq package (listener-package listener))
@@ -474,6 +602,7 @@
     (setf (%listener-busy listener) nil
           (%listener-thread listener) nil
           (%listener-current-output stream) nil)
+    (%debugging-over listener)
     ;; A form that ended while it read a line, as one Stop ended does. A
     ;; line with no thread to hand it to is the command loop's own, read
     ;; nested, and it still waits for it.
@@ -485,14 +614,20 @@
       (remove-record output)
       (setf (listener-entry-output entry) nil))
     (%journal-entry-safely listener entry before package sequence ended answers)
-    (when then (funcall then))))
+    (when then (funcall then))
+    (let ((input (%input-entry listener)))
+      (when (and draft input (%blank-p (editor-text (listener-entry-editor input))))
+        (set-editor-text (listener-entry-editor input) draft)))))
 
 ;;; Keeping the journal must never stop the listener.
 (defun %journal-entry-safely (listener entry before after sequence ended answers)
-  (handler-case (%journal-transcript listener entry before after sequence ended answers)
+  (handler-case
+      (progn (%journal-transcript listener entry before after sequence ended answers)
+             (when (eq ended :stopped) (%journal-repairs listener)))
     (error (condition)
       (format *error-output* "~&; the listener journal did not keep this entry: ~A~%"
-              (%condition-text condition)))))
+              (%condition-text condition))))
+  (setf (%listener-repairs (%listener-stream listener)) nil))
 
 ;;; An error in a command run on the listener, such as a key in its
 ;;; history (#232): a line under the entry waiting at the bottom, which
@@ -528,20 +663,37 @@
 ;;; world no longer held them (#220).
 
 (defun %journal-transcript (listener entry before after sequence ended answers)
+  (%journal-fields (list (and before (package-name before))
+                         (and after (package-name after))
+                         (listener-entry-ran entry)
+                         (%records-text (listener-entry-output entry))
+                         (%records-text (listener-entry-values entry))
+                         ended
+                         answers
+                         (eq listener *listener*)
+                         (and (listener-entry-package entry) t))
+                   sequence))
+
+(defun %journal-fields (fields &optional sequence)
   (%write-journal "listener"
                   (with-standard-io-syntax
-                    (let ((*print-readably* nil))
-                      (prin1-to-string
-                       (list (and before (package-name before))
-                             (and after (package-name after))
-                             (listener-entry-ran entry)
-                             (%records-text (listener-entry-output entry))
-                             (%records-text (listener-entry-values entry))
-                             ended
-                             answers
-                             (eq listener *listener*)
-                             (and (listener-entry-package entry) t)))))
+                    (let ((*print-readably* nil)) (prin1-to-string fields)))
                   sequence))
+
+;;; What the definition editor installed at the debugger is among the
+;;; form's answers and comes back with the form (#331). But a form Stop
+;;; ended is not run again (#220), and the editor had said *installed*. So
+;;; each install is then journalled as the entry of its own it would have
+;;; been with no form waiting, under the number it took when it was made: a
+;;; definition made since, in another listener, comes after it on replay as
+;;; it did then, and a snapshot taken since already has it.
+(defun %journal-repairs (listener)
+  (let ((after (package-name (listener-package listener))))
+    (dolist (repair (reverse (%listener-repairs (%listener-stream listener))))
+      (destructuring-bind (number package . text) repair
+        (%journal-fields (list (package-name package) after text
+                               nil nil :done nil (eq listener *listener*) t)
+                         number)))))
 
 ;;; The characters a record and everything in it show, in order; nil for
 ;;; no record. A line typed at a reader (the debugger's `0] `) is an editor
@@ -855,6 +1007,25 @@
    ;; Where a thread's line is being read, until it is entered.
    (reading-out :initform nil :accessor %reading-out)
    (entered :initform nil :accessor %line-entered)
+   ;; The debugger a form stopped in (`debug-session`): the innermost one
+   ;; that has shown its prompt here, until the form ends; whether its
+   ;; prompt is what waits for a line now; the *Debug* button under what it
+   ;; said; and what to run when it next prompts, or the form ends (#331).
+   (session :initform nil :accessor %listener-session)
+   (prompting :initform nil :accessor %listener-prompting)
+   (debug-button :initform nil :accessor %listener-debug-button)
+   (when-prompted :initform nil :accessor %listener-when-prompted)
+   ;; True while a line entered from another tile is carried out: the next
+   ;; prompt leaves the focus where the person is working.
+   (entered-elsewhere :initform nil :accessor %entered-elsewhere)
+   ;; What was typed at the prompt and not entered when such a line went
+   ;; in, put back at the next prompt.
+   (prompt-draft :initform nil :accessor %prompt-draft)
+   ;; The records showing restarts of the form being debugged, and what the
+   ;; definition editor installed at its debugger, each as `(number package
+   ;; . text)`, with the journal number it took then.
+   (offers :initform nil :accessor %listener-offers)
+   (repairs :initform nil :accessor %listener-repairs)
    ;; Lines written since the page was last told (`%note-lines`).
    (lines :initform 0 :accessor %lines-unsent)))
 
@@ -1016,9 +1187,10 @@
                    (lambda ()
                      (%flush-output stream)
                      (setf (%line-entered stream) nil)
-                     (let ((prompt %console-prompt))
+                     (let ((prompt %console-prompt) (session %debug-session))
                        (setq %console-prompt "")
-                       (call-in-command-loop (lambda () (%show-reading-line stream nil prompt))))
+                       (call-in-command-loop
+                        (lambda () (%show-reading-line stream nil prompt session))))
                      (%wait-until (lambda () (%line-entered stream)) :on stream)
                      (%line-buffer stream)))))
         (setf (%line-buffer stream) line
@@ -1026,13 +1198,19 @@
 
 ;;; The prompt and an editor for a line, in the command loop; with NESTED,
 ;;; run the command loop until it is entered.
-(defun %show-reading-line (stream nested &optional (prompt %console-prompt))
+;;;
+;;; Only the debugger's first line has a prompt: a form continued on a
+;;; second line, or a value a restart asks for, has none. So a line with a
+;;; prompt is the one a debugger's command may be entered at.
+(defun %show-reading-line (stream nested &optional (prompt %console-prompt)
+                                                   (session %debug-session))
   (let* ((out (%listener-out stream))
          (line (make-block-record :layout :row))
          (editor (make-instance 'editor-record
                                 :properties (list :keys '("Enter")))))
     (when nested (setq %console-prompt ""))
     (fresh-line out)
+    (when (and session (not (equal prompt ""))) (%note-debugging stream out session))
     ;; The prompt and the line side by side, as at the bottom of the
     ;; transcript.
     (unless (equal prompt "")
@@ -1043,7 +1221,14 @@
     (add-record (stream-container out) line)
     (setf (%listener-reading-editor stream) editor)
     (when nested (setf (%line-entered stream) nil))
-    (focus-record editor)
+    ;; A line with no prompt is asked for, by a restart that wants a value
+    ;; or by the program, and has to be typed here.
+    (unless (and (%entered-elsewhere stream) (not (equal prompt "")))
+      (focus-record editor))
+    (setf (%entered-elsewhere stream) nil)
+    (when (and (%prompt-draft stream) (%listener-prompting stream))
+      (set-editor-text editor (%prompt-draft stream))
+      (setf (%prompt-draft stream) nil))
     (flush-display)
     (if nested
         (unwind-protect (read-event-loop (lambda () (%line-entered stream)))
@@ -1058,11 +1243,15 @@
 ;;; Enter in the line being read: the line, with its newline, is what the
 ;;; reader reads next, and its editor stays as a record of what was typed.
 (defun %enter-line (listener editor)
-  (let ((stream (%listener-stream listener)))
+  (let* ((stream (%listener-stream listener))
+         (text (editor-text editor))
+         (session (if (%listener-prompting stream) (%listener-session stream) nil)))
     (setf (%line-buffer stream)
           (concatenate 'string (subseq (%line-buffer stream) (%line-at stream))
-                       (editor-text editor) (string #\Newline))
+                       (if session (%chosen-frame-command session text) "")
+                       text (string #\Newline))
           (%line-at stream) 0
+          (%listener-prompting stream) nil
           (%line-entered stream) t)
     (setf (record-property editor :readonly) t)
     (setf (record-property editor :keys) nil)

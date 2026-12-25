@@ -991,6 +991,446 @@ fn an_error_opens_the_debugger_in_the_listener() {
     assert!(next.contains("NIL \"42\")"), "{next}");
 }
 
+// ---- the debugger's tile (#331) ----------------------------------------------
+
+/// A press of the left button on the record TARGET.
+fn left_press(q: &mut Quokka, target: u64) -> String {
+    q.post_event(&format!(
+        "(:pointer :target {target} :action :down :x 1 :y 1 :button 0)"
+    ));
+    settle(q)
+}
+
+/// The enabled button LABEL, made in MESSAGES.
+fn enabled_button(messages: &str, label: &str) -> u64 {
+    node_id(
+        messages,
+        "BUTTON",
+        &format!(" (:LABEL \"{label}\" :ENABLED T"),
+    )
+    .unwrap_or_else(|| panic!("an enabled button {label}: {messages}"))
+}
+
+/// A listener whose last form waits in the debugger, `(caller 5)` having
+/// called `broken`, and the debugger's tile open: the world, what the
+/// failure showed and what opening the tile showed.
+fn debugging() -> (Quokka, String, String) {
+    let (mut q, first) = listener();
+    let failed = type_forms(
+        &mut q,
+        &first,
+        &[
+            "(defun broken (x) (error \"broken ~a\" x))",
+            "(defun caller (y) (list :got (broken (* y 2))))",
+            "(list :form (caller 5))",
+        ],
+    );
+    assert!(failed.contains("debugger invoked"), "{failed}");
+    let debug = enabled_button(&failed, "Debug");
+    let tile = click(&mut q, debug);
+    (q, failed, tile)
+}
+
+/// Phase 3's gate with the mouse: an error in the listener, *Debug*, *Edit*
+/// on the failing call, the function mended in the editor and installed
+/// while the form waits, *Retry*, and the form finishes with the mended
+/// function's answer. The tile closes with the form. All of it went in at
+/// the debugger's prompt, so a reload does it again and the world is the
+/// same (#219).
+#[test]
+fn the_debugger_tile_mends_and_retries() {
+    let (mut q, failed, tile) = debugging();
+    assert!(
+        !failed.contains("\"Debugger"),
+        "an error does not open a tile by itself: {failed}"
+    );
+    assert!(tile.contains("\"Debugger · simple-error\""), "{tile}");
+    assert!(tile.contains("\"broken 10\""), "{tile}");
+    assert!(tile.contains("0: (BROKEN 10)"), "{tile}");
+    assert!(tile.contains("1: (CALLER 5)"), "{tile}");
+    assert!(tile.contains("X = "), "the frame's variables: {tile}");
+    enabled_button(&tile, "0: Return to the listener.");
+    let edit_button = enabled_button(&tile, "Edit");
+    let opened = click(&mut q, edit_button);
+    assert!(opened.contains("\"Edit · BROKEN\""), "{opened}");
+    let editor = focused(&opened);
+    let text = "(defun broken (x) ; mended\n  (+ x 1))";
+    edit(&mut q, editor, text);
+    let installed = press(&mut q, editor, "Enter", "Enter", ":meta", text.len());
+    assert!(
+        installed.contains("\"installed: function in COMMON-LISP-USER, version 2\""),
+        "{installed}"
+    );
+    assert!(
+        installed.contains("install \\\"COMMON-LISP-USER\\\" 2"),
+        "entered at the prompt: {installed}"
+    );
+    assert!(
+        !installed.contains("(:FOCUS ") || focused(&installed) == editor,
+        "the editor keeps the focus: {installed}"
+    );
+    let retry = enabled_button(&tile, "Retry");
+    let done = click(&mut q, retry);
+    assert!(done.contains("(:FORM (:GOT 11))"), "{done}");
+    assert!(
+        done.contains("\"CL-USER> \""),
+        "a new prompt, with the focus: {done}"
+    );
+    let open = ask(
+        &mut q,
+        &done,
+        "(count-if (lambda (v) (typep v 'quokka-env:debugger-viewer)) \
+                   (quokka::%layout-viewers quokka::*surface*))",
+    );
+    assert!(open.contains("\"0\""), "the tile closed: {open}");
+
+    let (mut again, shown) = reopen(&mut q);
+    assert!(
+        !shown.contains("not run again"),
+        "the form replayed as it ran: {shown}"
+    );
+    let mended = ask(
+        &mut again,
+        &shown,
+        "(list (broken 1) (quokka-debug:definition-text (quokka::find-definition 'broken)))",
+    );
+    assert!(
+        mended.contains("(2 \\\"(defun broken (x) ; mended"),
+        "{mended}"
+    );
+}
+
+/// A frame chosen in the tile is the one the prompt works on (#331): the
+/// choice goes in with the next line, as the `frame 1` it means, and is
+/// replayed with it. Choosing says nothing in the transcript by itself.
+#[test]
+fn a_frame_chosen_in_the_tile_is_the_prompts() {
+    let (mut q, failed, tile) = debugging();
+    let prompt = focused(&failed);
+    let caller = presentation_before(&tile, "\"  1: (CALLER 5)\"");
+    let chosen = left_press(&mut q, caller);
+    assert!(chosen.contains("▸ 1: (CALLER 5)"), "{chosen}");
+    assert!(chosen.contains("Y = "), "its variables: {chosen}");
+    assert!(!chosen.contains("0] "), "nothing typed: {chosen}");
+    let done = type_in(&mut q, prompt, "return 42", "Enter");
+    assert!(done.contains("1: (CALLER 5)"), "the prompt moved: {done}");
+    assert!(done.contains("(:FORM 42)"), "{done}");
+    let (mut again, shown) = reopen(&mut q);
+    assert!(!shown.contains("not run again"), "{shown}");
+    let value = ask(&mut again, &shown, "(list **)");
+    assert!(value.contains("NIL"), "{value}");
+}
+
+/// A restart in the transcript is a presentation, and a click takes it: here
+/// the name that was meant. The tile is not needed for that.
+#[test]
+fn a_restart_in_the_transcript_is_clicked() {
+    let (mut q, first) = listener();
+    let failed = type_forms(
+        &mut q,
+        &first,
+        &[
+            "(defun add-record (x) (list :added x))",
+            "(list 1 (add-recrod 2))",
+        ],
+    );
+    let meant = presentation_before(&failed, "\"0:             Use ADD-RECORD instead.\"");
+    let done = left_press(&mut q, meant);
+    assert!(done.contains("(1 (:ADDED 2))"), "{done}");
+    // Once the form has ended, the restart leads nowhere, and says so.
+    let after = left_press(&mut q, meant);
+    assert!(!after.contains("0] "), "{after}");
+    let next = type_in(&mut q, focused(&done), "(+ 40 2)", "Enter");
+    assert!(next.contains("NIL \"42\")"), "{next}");
+}
+
+/// The tile follows the innermost debugger: one that an error opened inside
+/// it, then the outer one again; and a frame retried that fails again is
+/// shown in the same tile. Its buttons act on the debugger that waits.
+#[test]
+fn the_debugger_tile_follows_the_debugger() {
+    let (mut q, failed, tile) = debugging();
+    let outer = focused(&failed);
+    let nested = type_in(&mut q, outer, "(car 5)", "Enter");
+    assert!(nested.contains("\"Debugger · type-error\""), "{nested}");
+    assert!(nested.contains("Inside 1 other debugger."), "{nested}");
+    assert!(
+        nested.contains("\"0: Return to debug level 0.\""),
+        "{nested}"
+    );
+    // The first restart's button is the same record, given another label.
+    let first_restart = enabled_button(&tile, "0: Return to the listener.");
+    let outer_again = click(&mut q, first_restart);
+    assert!(
+        outer_again.contains("\"Debugger · simple-error\""),
+        "{outer_again}"
+    );
+    enabled_button(&outer_again, "Debug");
+    let retry = enabled_button(&outer_again, "Retry");
+    let failed_again = click(&mut q, retry);
+    assert!(
+        failed_again.contains("debugger invoked"),
+        "it is still broken: {failed_again}"
+    );
+    let left = click(&mut q, first_restart);
+    let next = type_in(&mut q, focused(&left), "(+ 40 2)", "Enter");
+    assert!(next.contains("NIL \"42\")"), "{next}");
+}
+
+/// What was half typed at the prompt when a button entered a line there is
+/// at the next prompt, and nowhere in the form's answers.
+#[test]
+fn a_button_in_the_tile_keeps_what_was_half_typed() {
+    let (mut q, failed, tile) = debugging();
+    edit(&mut q, focused(&failed), "(broken");
+    let failed_again = click(&mut q, enabled_button(&tile, "Retry"));
+    assert!(
+        failed_again.contains("(:TEXT \"restart-frame\"")
+            || failed_again.contains(":TEXT \"restart-frame\""),
+        "{failed_again}"
+    );
+    assert!(
+        failed_again.contains("(:EDITOR ") && failed_again.contains(":TEXT \"(broken\""),
+        "{failed_again}"
+    );
+}
+
+/// The tile survives a snapshot, taken while the form waits, and goes on
+/// from there; Stop ends the form, and the tile goes with it.
+#[test]
+fn the_debugger_tile_survives_a_snapshot_and_a_stop() {
+    let (mut q, _, _) = debugging();
+    let (mut again, back) = reload_snapshot(&mut q);
+    assert!(back.contains("\"Debugger · simple-error\""), "{back}");
+    let leave = enabled_button(&back, "0: Return to the listener.");
+    let left = click(&mut again, leave);
+    let next = type_in(&mut again, focused(&left), "(+ 40 2)", "Enter");
+    assert!(next.contains("NIL \"42\")"), "{next}");
+
+    q.interrupt();
+    let stopped = settle(&mut q);
+    let next = type_in(&mut q, focused(&stopped), "(+ 40 2)", "Enter");
+    assert!(next.contains("NIL \"42\")"), "{next}");
+    let open = ask(
+        &mut q,
+        &next,
+        "(list :open (count-if (lambda (v) (typep v 'quokka-env:debugger-viewer)) \
+                   (quokka::%layout-viewers quokka::*surface*)))",
+    );
+    assert!(open.contains("(:OPEN 0)"), "{open}");
+}
+
+/// How many debugger's tiles are on the surface shown and on the others.
+const TILES: &str = "(count-if (lambda (v) (typep v 'quokka-env:debugger-viewer)) \
+     (append (quokka::%layout-viewers quokka::*surface*) (quokka::%other-desktops-viewers)))";
+
+/// A choice in the tile is used up by the next line, one of the prompt's
+/// own frame too (review of #331): kept, it was put in front of every later
+/// line, and `up` twice went up once.
+#[test]
+fn a_frame_chosen_in_the_tile_is_used_up() {
+    let (mut q, failed, tile) = debugging();
+    let broken = presentation_before(&tile, "\"▸ 0: (BROKEN 10)\"");
+    left_press(&mut q, broken);
+    let up = type_in(&mut q, focused(&failed), "up", "Enter");
+    assert!(up.contains("1: (CALLER 5)"), "{up}");
+    assert!(up.contains("▸ 1: (CALLER 5)"), "the tile follows: {up}");
+    let done = type_in(&mut q, focused(&up), "return 42", "Enter");
+    assert!(done.contains("(:FORM 42)"), "from CALLER's frame: {done}");
+}
+
+/// A form failed in a second listener is mended there, whatever the
+/// environment's own listener is doing (review of #331): installed in that
+/// one, the repair was journalled after the form, and a reload retried the
+/// frame with the function still broken.
+#[test]
+fn an_install_goes_to_the_listener_that_waits() {
+    let (mut q, first) = listener();
+    let defined = type_forms(
+        &mut q,
+        &first,
+        &[
+            "(defun broken (x) (error \"broken ~a\" x))",
+            "(defvar *got* nil)",
+            "(quokka-ui:open-viewer 'quokka-env:listener)",
+        ],
+    );
+    let second = focused(&defined);
+    let failed = type_in(&mut q, second, "(setq *got* (list (broken 5)))", "Enter");
+    assert!(failed.contains("debugger invoked"), "{failed}");
+    let debug = enabled_button(&failed, "Debug");
+    let tile = click(&mut q, debug);
+    let edit_button = enabled_button(&tile, "Edit");
+    let opened = click(&mut q, edit_button);
+    let editor = focused(&opened);
+    let text = "(defun broken (x) (+ x 1))";
+    edit(&mut q, editor, text);
+    let installed = press(&mut q, editor, "Enter", "Enter", ":meta", text.len());
+    assert!(
+        installed.contains("install \\\"COMMON-LISP-USER\\\" 1"),
+        "at the second listener's prompt: {installed}"
+    );
+    let done = click(&mut q, enabled_button(&tile, "Retry"));
+    assert!(done.contains("(6)"), "{done}");
+    let (mut again, shown) = reopen(&mut q);
+    let got = ask(&mut again, &shown, "(list :got *got* (broken 1))");
+    assert!(got.contains("(:GOT (6) 2)"), "{got}");
+}
+
+/// What was installed at the debugger of a form that Stop then ended is in
+/// the world after a reload, though the form is not run again (review of
+/// #331).
+#[test]
+fn an_install_outlives_a_stopped_form() {
+    let (mut q, _, tile) = debugging();
+    let opened = click(&mut q, enabled_button(&tile, "Edit"));
+    let editor = focused(&opened);
+    let text = "(defun broken (x) (+ x 1))";
+    edit(&mut q, editor, text);
+    let installed = press(&mut q, editor, "Enter", "Enter", ":meta", text.len());
+    assert!(installed.contains("version 2"), "{installed}");
+    q.interrupt();
+    settle(&mut q);
+    let (mut again, shown) = reopen(&mut q);
+    assert!(shown.contains("not run again"), "{shown}");
+    let got = ask(&mut again, &shown, "(list :got (broken 1))");
+    assert!(got.contains("(:GOT 2)"), "{got}");
+}
+
+/// Such an install keeps its place among what was done elsewhere while the
+/// form waited (review of #331): a definition made after it, in another
+/// listener, is still the newer one after a reload.
+#[test]
+fn an_install_keeps_its_place_in_the_journal() {
+    let (mut q, _, tile) = debugging();
+    let opened = click(&mut q, enabled_button(&tile, "Edit"));
+    let editor = focused(&opened);
+    let text = "(defun broken (x) (list :second x))";
+    edit(&mut q, editor, text);
+    let installed = press(&mut q, editor, "Enter", "Enter", ":meta", text.len());
+    assert!(installed.contains("version 2"), "{installed}");
+    // The listener of a new desktop, while the form still waits.
+    let elsewhere = click(&mut q, enabled_button(&listener().1, "+"));
+    let third = type_in(
+        &mut q,
+        focused(&elsewhere),
+        "(defun broken (x) (list :third x))",
+        "Enter",
+    );
+    assert!(third.contains("BROKEN"), "{third}");
+    q.interrupt();
+    settle(&mut q);
+    let (mut again, shown) = reopen(&mut q);
+    let got = ask(&mut again, &shown, "(broken 1)");
+    assert!(got.contains("(:THIRD 1)"), "{got}");
+}
+
+/// An editor not opened from the debugger's tile installs in the
+/// environment's own listener, though a form waits in another (review of
+/// #331): put into that form, it would be replayed with it, before what was
+/// defined since.
+#[test]
+fn an_unrelated_install_stays_out_of_a_waiting_form() {
+    let (mut q, first) = listener();
+    let opened = type_forms(
+        &mut q,
+        &first,
+        &[
+            "(defun price () 1)",
+            "(quokka-ui:open-viewer 'quokka-env:listener)",
+        ],
+    );
+    let second = focused(&opened);
+    // The other input made then is the first listener's next one.
+    let own = opened
+        .match_indices("(:EDITOR ")
+        .filter_map(|(at, open)| {
+            let digits: String = opened[at + open.len()..]
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            digits.parse::<u64>().ok()
+        })
+        .find(|id| *id != second)
+        .unwrap_or_else(|| panic!("the first listener's input: {opened}"));
+    let failed = type_in(&mut q, second, "(car 5)", "Enter");
+    assert!(failed.contains("debugger invoked"), "{failed}");
+    let ran = type_in(&mut q, own, "(ed 'price)", "Enter");
+    let editor = focused(&ran);
+    let text = "(defun price () 2)";
+    edit(&mut q, editor, text);
+    let installed = press(&mut q, editor, "Enter", "Enter", ":meta", text.len());
+    assert!(installed.contains("version 2"), "{installed}");
+    assert!(
+        installed.contains("from the definition editor"),
+        "an entry of its own: {installed}"
+    );
+}
+
+/// Once the form is over, its tile goes from a desktop out of sight too,
+/// and the transcript lets its restarts go (review of #331).
+#[test]
+fn a_form_that_is_over_leaves_nothing_behind() {
+    let (mut q, _, _) = debugging();
+    // The strip was sent when the world started; every world starts alike.
+    let plus = enabled_button(&listener().1, "+");
+    let elsewhere = click(&mut q, plus);
+    q.interrupt();
+    settle(&mut q);
+    let tiles = ask(&mut q, &elsewhere, &format!("(list :tiles {TILES})"));
+    assert!(tiles.contains("(:TILES 0)"), "{tiles}");
+    let kept = ask(
+        &mut q,
+        &tiles,
+        "(let ((n 0)) (labels ((walk (r) (when (and (typep r 'quokka::presentation-record) \
+           (typep (quokka::presentation-object r) 'restart)) (incf n)) \
+           (when (typep r 'quokka::container-record) \
+             (dolist (c (quokka::record-children r)) (walk c))))) \
+           (walk (quokka::%listener-transcript quokka::*listener*))) (list :kept n))",
+    );
+    assert!(kept.contains("(:KEPT 0)"), "{kept}");
+}
+
+/// A restart that asks for a value has it typed in the listener, which
+/// gets the focus, and the tile says what the form waits for; and what was
+/// half typed when a button ended the form is at the next prompt (review of
+/// #331).
+#[test]
+fn a_restart_that_wants_a_value_asks_in_the_listener() {
+    let (mut q, first) = listener();
+    let failed = type_forms(&mut q, &first, &["(list :got qzxw)"]);
+    let tile = click(&mut q, enabled_button(&failed, "Debug"));
+    let asked = click(&mut q, enabled_button(&tile, "1: Use specified value."));
+    assert!(
+        asked.contains("The form asks for a line in the listener."),
+        "{asked}"
+    );
+    let done = type_in(&mut q, focused(&asked), "42", "Enter");
+    assert!(done.contains("(:GOT 42)"), "{done}");
+
+    let failed = type_in(&mut q, focused(&done), "(car 5)", "Enter");
+    let tile = click(&mut q, enabled_button(&failed, "Debug"));
+    edit(&mut q, focused(&failed), "(half typed");
+    let left = click(&mut q, enabled_button(&tile, "0: Return to the listener."));
+    assert!(left.contains("(half typed"), "{left}");
+}
+
+/// A form that fails while it draws is told in the transcript, and its
+/// restarts are not put into the picture (review of #331).
+#[test]
+fn an_error_in_a_drawing_is_told_outside_it() {
+    let (mut q, first) = listener();
+    let failed = type_forms(
+        &mut q,
+        &first,
+        &["(quokka-ui:with-drawing (t :width 10 :height 10) (car 5))"],
+    );
+    let leave = presentation_before(&failed, "\"0: [ABORT] Return to the listener.\"");
+    let left = left_press(&mut q, leave);
+    let next = type_in(&mut q, focused(&left), "(+ 40 2)", "Enter");
+    assert!(next.contains("NIL \"42\")"), "{next}");
+}
+
 /// A form at the listener runs in a process of its own (#148), so the
 /// command loop goes on while it waits: a form that posts something to the
 /// command loop (#149) and waits for its answer gets it. When forms ran
