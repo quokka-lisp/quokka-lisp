@@ -90,7 +90,7 @@ $ quokka build world.qi
 world.qi: 2410904 bytes, 301313 words, sequence 1
 
 $ quokka world.qi
-Quokka 0.0.0 — phase 6 · Tables, fields and stores
+Quokka 0.0.0 — phase 7 · The environment
 world.qi: 317704 words, sequence 1 · compiled · tier 1
 :save FILE saves this world · Ctrl-D leaves
 quokka> (defun hello () :saved-in-the-world)
@@ -389,8 +389,7 @@ wants to change the program. What is done in an exported page is gone when
 it is closed (#344).
 `(open-viewer 'some-viewer)` at the listener
 splits the tile with the focus and shows a new viewer in the other half;
-`docs/tutorials/tower-of-hanoi.md` builds one, and its code, as it is typed,
-is `tests/tutorials/tower-of-hanoi.lisp`. A viewer lines up a list with
+`docs/tutorials/tower-of-hanoi.md` builds one. A viewer lines up a list with
 CLIM's `formatting-table`, `formatting-row` and `formatting-cell` (#301):
 the page sizes the columns, and text written outside a cell is an error.
 `text-field` binds a field to a place and `accepting-values` lays fields
@@ -430,12 +429,15 @@ into the listener and entered, in the environment:
 `http://localhost:8080/#(+ 1 2)`. Three scripts check the result of those
 four commands, and CI runs them: `node scripts/smoke-wasm.mjs` loads the
 bundle in Node, has a world answer, and drives the environment through the
-renderer's model, comparing its text dump of the screen; it walks the Tower
-of Hanoi tutorial in order (phase 5's gate, #210), typing
-`tests/tutorials/tower-of-hanoi.lisp` form by form (keep a blank line
-between forms there) and checking each screen the tutorial describes, and
-then the Rolodex tutorial the same way (phase 6's gate, #270), from
-`tests/tutorials/rolodex.lisp`; `node scripts/export-page-test.mjs` makes
+renderer's model, comparing its text dump of the screen; it follows the
+Tower of Hanoi and the Rolodex tutorials to the end (the gates of phases 5, 6
+and 7, #332), from their own text: `scripts/tutorials.mjs` reads the code
+blocks of a file in `docs/tutorials/`. A `lisp` block is typed form by form,
+with a blank line between forms and none inside one; a line after a prompt
+is typed and the lines under it are the answer it must give; a line such as
+`New System hanoi` goes to the command line. So a change to a tutorial's code
+is a change to its test, and what the prose claims is checked in
+`smoke-wasm.mjs`, between the blocks. `node scripts/export-page-test.mjs` makes
 web pages of both tutorials, plays them through the renderer's model and
 leaves them in `target/pages/` to be opened; and
 `scripts/smoke-browser.sh` opens both pages in a headless Chrome and looks
@@ -535,7 +537,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3889 :REPLACED 2744)`, and the numbers
+- Every rebuild reports `(:FORMS 3891 :REPLACED 2745)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with four hundred times an ordinary form's step budget (two billion steps;
   sixty times until #125, a hundred until #206, 150 until phase 5's step H,

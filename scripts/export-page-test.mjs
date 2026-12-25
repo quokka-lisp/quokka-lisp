@@ -13,6 +13,7 @@ import { initSync, Quokka } from "../crates/quokka-wasm/www/pkg/quokka_wasm.js";
 import { SCRIPTS, bundle, installed, pageOf } from "../crates/quokka-wasm/www/export-page.js";
 import { Model } from "../crates/quokka-wasm/www/renderer.js";
 import { print, kw, readAll } from "../crates/quokka-wasm/www/sexp.js";
+import { programOf, readTutorial } from "./tutorials.mjs";
 
 const www = new URL("../crates/quokka-wasm/www/", import.meta.url);
 const read = (path) => new Uint8Array(readFileSync(new URL(path, www)));
@@ -33,12 +34,12 @@ const ask = (vm, form) => {
   return vm.take_output();
 };
 
-// The files *Export System* writes of a tutorial's program, with SYSTEM
-// defined as the tutorial's last section does.
-function filesOf(tutorial, name, system) {
+// The files *Export System* writes of a tutorial's program, taken from
+// SECTIONS of its text, with MORE typed after it.
+function filesOf(tutorial, name, sections, more = "") {
   const vm = new Quokka(read("world.qi"));
-  ask(vm, readFileSync(new URL(`../tests/tutorials/${tutorial}.lisp`, import.meta.url), "utf8"));
-  ask(vm, `(in-package :${name}) ${system}`);
+  ask(vm, programOf(readTutorial(tutorial), sections).join("\n"));
+  ask(vm, `(in-package :${name}) ${more}`);
   const files = readAll(ask(vm, `(quokka::%export-files :${name})`)).pop();
   check(`${name}: its files`, Array.isArray(files) && files[0][0] === `${name}/system.lisp`, print(files));
   return files;
@@ -79,8 +80,7 @@ new Function(`return async () => {${bundle(sources).replace(/import\.meta/g, "({
 
 // The Tower of Hanoi, locked: the puzzle and its two buttons, and nothing of
 // the environment around them.
-const hanoi = filesOf("tower-of-hanoi", "hanoi",
-                      "(define-system :hanoi (:packages :hanoi) (:main-view hanoi-viewer))");
+const hanoi = filesOf("tower-of-hanoi", "hanoi", [1, 2, 3, 4, 5, 6, 9]);
 const locked = await installed(Quokka, read("application.qi"), "hanoi", hanoi, pause);
 let page = opened(locked);
 let shown = page.screen.dump();
@@ -97,9 +97,11 @@ shown = page.screen.dump();
 check("an open page has the desktops", /Desktop 1/.test(shown) && /Tower of Hanoi/.test(shown), shown);
 await write("hanoi-open.html", "hanoi", true, openWorld);
 
-// The Rolodex: its layout, and none of its cards.
-const rolodex = filesOf("rolodex", "rolodex", `(define-system :rolodex (:packages :rolodex)
-  (:main-view card-list) (:layout rolodex-layout)) (save-with-value *cards*)`);
+// The Rolodex: its layout, and none of its cards, though it holds one and
+// the variable is marked to go with its value.
+const rolodex = filesOf("rolodex", "rolodex", [1, 2, 3, 4, 5, 6, 7, 8],
+  '(store-add *cards* (make-instance (quote card) :name "John McCarthy")) (save-with-value *cards*)');
+check("the cards' store goes with its value", rolodex.some(([name]) => name === "rolodex/values.lisp"));
 const cards = await installed(Quokka, read("application.qi"), "rolodex", rolodex, pause);
 page = opened(cards);
 check("an empty Rolodex", /Rolodex/.test(page.screen.dump()) && !/McCarthy/.test(page.screen.dump()),

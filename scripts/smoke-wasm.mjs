@@ -292,394 +292,303 @@ if (!model.dump().includes("ticks 1")) {
 }
 console.log("a right press at x = 3.5 opened a menu, and fifty frames ticked a viewer once");
 
-// The Tower of Hanoi tutorial, phase 5's gate (#210): its code typed into
-// the listener form by form, as a person follows it, and each thing the
-// tutorial says the screen does, checked on the screen as text. Systems,
-// the history viewer and export are phase 7's; in phase 5 the package is
-// made at the listener and entered with `in-package`.
-const hanoi = new Quokka(new Uint8Array(readFileSync(new URL("world.qi", www))));
-const screen5 = new Model();
-const settle5 = () => {
-  let slices = 0;
-  while (hanoi.run(20000)) {
-    if (++slices > 100000) throw new Error("the environment did not settle");
-  }
-  screen5.applyText(hanoi.take_messages());
-};
-const typeInto = (id, text, modifiers = []) => {
-  screen5.nodes.get(id).props.text = text;
-  hanoi.post_event(editEvent(id, text, text.length, text.length));
-  hanoi.post_event(print([kw("key"), kw("target"), id, kw("key"), "Enter", kw("code"), "Enter",
-                          kw("modifiers"), modifiers.map(kw), kw("start"), text.length,
-                          kw("end"), text.length]));
-  settle5();
-};
-const failGate = (what, shown) => {
-  console.error(`the tutorial: ${what}\n${shown}`);
-  process.exit(1);
-};
-const editors = () => [...screen5.nodes.values()].filter((n) => n.kind === "editor");
-// The listener's input: the last editor that is not the command line's.
-const listenerInput = () => editors().filter((n) => !same(n.props.keys, ["Enter", "Escape"])).at(-1);
-const commandLine = () => editors().find((n) => same(n.props.keys, ["Enter", "Escape"]));
-const enterForm = (text) => typeInto(listenerInput().id, text);
-// What the listener showed for TEXT: the line after its prompt and form.
-const answer = (text) => {
-  enterForm(text);
-  const lines = screen5.dump().split("\n");
-  const at = lines.lastIndexOf(`HANOI> [${text}]`);
-  return at < 0 ? null : lines[at + 1];
-};
-// The tutorial's tile, found by its title: every tile has keys since F6
-// moves between them (#241).
-const tileNode = () => [...screen5.nodes.values()].find((n) => n.kind === "tile"
-  && screen5.dump(n).includes("== Tower of Hanoi"));
-const button = (label) => {
-  const find = (n) => n.kind === "button" && n.props.label === label ? n
-    : n.children.map(find).find(Boolean);
-  return find(tileNode());
-};
-const press = (key) => {
-  hanoi.post_event(print([kw("key"), kw("target"), tileNode().id, kw("key"), key,
-                          kw("code"), key, kw("modifiers"), []]));
-  settle5();
-};
-const click = (node) => {
-  hanoi.post_event(print([kw("click"), kw("target"), node.id]));
-  settle5();
-};
-// The pegs as the picture shows them, each disk's number worked out from
-// its width (the tutorial's half width is 10 + 34 × disk/n) and each peg's
-// disks listed top first: "4 | 1 2 | 3".
-const pegs = (n = 4) => {
-  const disks = [[], [], []];
-  const walk = (node) => {
-    if (node.kind === "presentation") {
-      const rect = node.children[0].props;
-      const disk = Math.round((rect.width / 2 - 10) * n / 34);
-      const peg = Math.round((rect.x + rect.width / 2 - 55) / 95);
-      disks[peg].push([rect.y, disk]);
-    } else node.children.forEach(walk);
-  };
-  walk(tileNode());
-  return disks.map((d) => d.sort((a, b) => a[0] - b[0]).map((x) => x[1]).join(" ")).join(" | ");
-};
+// The two tutorials followed in full, from their own text (#332, #274):
+// phase 5's gate (#210), phase 6's (#297) and phase 7's. Each section's
+// blocks are given to the world as a person gives them (`tutorials.mjs`), so
+// a program, a command or an answer changed in a tutorial is changed here;
+// what stands between them below is what the tutorial says in prose.
+const { Person, readTutorial } = await import("./tutorials.mjs");
+const { installed } = await import("../crates/quokka-wasm/www/export-page.js");
+const newWorld = () => new Quokka(new Uint8Array(readFileSync(new URL("world.qi", www))));
 
-hanoi.start("%RUN-ENVIRONMENT");
-settle5();
-// Sections 1 to 6: every form of the program, one entry each. The forms
-// are the tutorial's, kept in the test file a blank line apart.
-const program = readFileSync(new URL("../tests/tutorials/tower-of-hanoi.lisp", import.meta.url), "utf8")
-  .split(/\n\s*\n/).map((form) => form.trim()).filter((form) => form && !form.startsWith(";"));
-for (const form of program) enterForm(form);
-if (!screen5.dump().includes("HANOI> []")) failGate("the prompt should be HANOI>", screen5.dump());
-const checkAnswer = (text, wanted) => {
-  const got = answer(text);
-  if (got !== wanted) failGate(`${text} should have answered ${wanted}, not ${got}`, screen5.dump());
-  console.log(`HANOI> ${text}\n${got}`);
-};
-checkAnswer("(solve 3)", "((0 . 2) (0 . 1) (2 . 1) (0 . 2) (1 . 0) (1 . 2) (0 . 2))");
-checkAnswer("(length (solve 10))", "1023");
-checkAnswer("(car (last (positions 3)))", "#(NIL NIL (1 2 3))");
-checkAnswer("(macroexpand-1 '(define-viewer hanoi-viewer () ((disks :initform 4)) (:minimum-size 320 220)))",
-  "(PROGN (DEFCLASS HANOI-VIEWER (VIEWER) ((DISKS :INITFORM 4))) (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)) (QUOTE HANOI-VIEWER))");
-// The page names a key held with modifiers as the world does, in one order
-// (#243): keyName against %page-key-name, for every set of the four.
+// The world a page exported as FILES of SYSTEM opens with, someone at it.
+async function exported([, , system, , ...files]) {
+  const image = new Uint8Array(readFileSync(new URL("application.qi", www)));
+  return new Person(new Quokka(await installed(Quokka, image, system, files, async () => {})),
+                    `${system}.html`);
+}
 {
-  const { keyName } = await import("../crates/quokka-wasm/www/renderer.js");
-  const sets = [...Array(16).keys()].map((m) => ["control", "alt", "shift", "meta"].filter((_, i) => m & (1 << i)));
-  const page = sets.map((set) => keyName({
-    ctrlKey: set.includes("control"), altKey: set.includes("alt"),
-    shiftKey: set.includes("shift"), metaKey: set.includes("meta"), key: "s", code: "KeyS",
-  }));
-  const keys = sets.map((set) => `(${[...set.map((m) => `:${m}`), ":s"].join(" ")})`).join(" ");
-  checkAnswer(`(mapcar #'quokka::%page-key-name '(${keys}))`, `(${page.map((n) => JSON.stringify(n)).join(" ")})`);
-}
-// Section 7: the tile opens beside the listener, with the focus, at move 0.
-checkAnswer("(open-viewer 'hanoi-viewer :disks 4)", "#<HANOI-VIEWER Tower of Hanoi · move 0 of 15>");
-if (screen5.focus !== tileNode()) failGate("the new tile should have the focus", screen5.dump());
-const opened = screen5.dump(tileNode());
-if (!opened.startsWith("== Tower of Hanoi · move 0 of 15 == {-Back-} {Forward} {Zoom} {Split} {Close}")
-    || pegs() !== "1 2 3 4 |  | ") {
-  failGate("the puzzle should open at move 0 with Back not applying", `${opened}${pegs()}`);
-}
-// Fifteen presses take every disk across; a sixteenth does nothing.
-for (let i = 0; i < 16; i++) press("ArrowRight");
-const solved = screen5.dump(tileNode());
-if (!solved.startsWith("== Tower of Hanoi · move 15 of 15 == {Back} {-Forward-}") || pegs() !== " |  | 1 2 3 4") {
-  failGate("fifteen moves should solve it, and Forward then not apply", `${solved}${pegs()}`);
-}
-// Section 6: typing Step Forward says why it does not apply.
-typeInto(commandLine().id, "Step Forward");
-if (!screen5.dump().includes("Step Forward does not apply now: (< (CURRENT-STEP V) (LAST-STEP V)) is false.")) {
-  failGate("Step Forward at the last move should say why it does not apply", screen5.dump());
-}
-// Back seven times, by its button: move 8, the largest disk home.
-for (let i = 0; i < 7; i++) click(button("Back"));
-if (pegs() !== " | 1 2 3 | 4") failGate("move 8 should have three disks on the middle peg", pegs());
-// Zoom fills the screen and gives it back as it was.
-const before = screen5.dump();
-click(button("Zoom"));
-if (screen5.dump().includes("CL-USER>") || screen5.dump().includes("HANOI> [")) {
-  failGate("zoomed, the tile should fill the screen", screen5.dump());
-}
-click(button("Zoom"));
-if (screen5.dump() !== before) failGate("unzoomed, the screen should be as it was", screen5.dump());
-// Section 8: draw-disk changed in the listener; the tile redraws at once,
-// at the same step, the disks shaded by size.
-enterForm(`(defun draw-disk (stream disk n x level)
-  (let ((half-width (+ 10 (* 34 (/ disk n))))
-        (bottom (- 160 (* level 14))))
-    (with-output-as-presentation (stream disk 'disk)
-      (draw-rectangle* (- x half-width) (- bottom 12) (+ x half-width) bottom
-                       :ink (shade +teal+ (/ disk n))
-                       :corner-radius 3))))`);
-const inks = [];
-const collect = (node) => {
-  if (node.kind === "presentation") inks.push(node.children[0].props.ink.name);
-  node.children.forEach(collect);
-};
-collect(tileNode());
-if (!screen5.dump(tileNode()).startsWith("== Tower of Hanoi · move 8 of 15 ==") || pegs() !== " | 1 2 3 | 4"
-    || !same(inks.sort(), ["teal-100", "teal-25", "teal-50", "teal-75"])) {
-  failGate("draw-disk redefined should redraw the tile at move 8 with shaded disks",
-           `${screen5.dump(tileNode())}${pegs()} ${inks}`);
-}
-console.log(screen5.dump());
-console.log("the Tower of Hanoi tutorial ran as written, sections 1 to 8");
+  const person = new Person(newWorld(), "tower-of-hanoi", readTutorial("tower-of-hanoi"));
+  const section = (n) => person.section(n);
+  const answers = (form, wanted) => {
+    const got = person.enter(form);
+    if (got !== wanted) person.fail(`${form} should have answered ${wanted}`, got);
+  };
+  // The pegs as the picture shows them, each disk's number worked out from
+  // its width (the tutorial's half width is 10 + 34 × disk/n) and each peg's
+  // disks listed top first: "4 | 1 2 | 3".
+  const disks = (n = 4) => person.all((node) => node.kind === "presentation", person.at("Tower of Hanoi"))
+    .map((node) => {
+      const { x, y, width, ink } = node.children[0].props;
+      return { node, y, ink: ink.name, disk: Math.round((width / 2 - 10) * n / 34),
+               peg: Math.round((x + width / 2 - 55) / 95) };
+    });
+  const pegs = () => [0, 1, 2].map((peg) => disks().filter((d) => d.peg === peg)
+    .sort((a, b) => a.y - b.y).map((d) => d.disk).join(" ")).join(" | ");
+  const puzzle = (move, wanted, what) => {
+    person.expectText(`move ${move} of 15`, what, "Tower of Hanoi");
+    if (pegs() !== wanted) person.fail(`${what}: the pegs should be ${wanted}`, pegs());
+  };
 
-// The Rolodex tutorial, phase 6's gate (#297): its code typed into the
-// listener form by form, and each thing section 9 says the screen does,
-// checked on the screen as text. Systems and export are phase 7's; the
-// package is made at the listener, and the layout and the list are opened
-// by the two forms section 8 ends with.
-const rolodex = new Quokka(new Uint8Array(readFileSync(new URL("world.qi", www))));
-const screen6 = new Model();
-const settle6 = () => {
-  let slices = 0;
-  while (rolodex.run(20000)) {
-    if (++slices > 100000) throw new Error("the environment did not settle");
-  }
-  screen6.applyText(rolodex.take_messages());
-};
-const failRolodex = (what, shown) => {
-  console.error(`the Rolodex tutorial: ${what}\n${shown}`);
-  process.exit(1);
-};
-const editors6 = () => [...screen6.nodes.values()].filter((n) => n.kind === "editor");
-// The listener's input: the last editor in the listener's tile, which is
-// the debugger's prompt while it is open. The Rolodex's fields are editors
-// too, in tiles of their own.
-const inside6 = (outer, node) => { for (let n = node; n; n = n.parent) if (n === outer) return true; return false; };
-const input6 = () => editors6().filter((n) => inside6(tile6("Listener"), n)).at(-1);
-const commandLine6 = () => editors6().find((n) => same(n.props.keys, ["Enter", "Escape"]));
-const type6 = (id, text, key = "Enter") => {
-  screen6.nodes.get(id).props.text = text;
-  rolodex.post_event(editEvent(id, text, text.length, text.length));
-  if (key) {
-    rolodex.post_event(print([kw("key"), kw("target"), id, kw("key"), key, kw("code"), key,
-                              kw("modifiers"), [], kw("start"), text.length, kw("end"), text.length]));
-  }
-  settle6();
-};
-const enter6 = (text) => type6(input6().id, text);
-// What the listener showed for TEXT: everything after its prompt and form,
-// up to the next prompt.
-const answer6 = (text) => {
-  enter6(text);
-  const shown = screen6.dump();
-  // After whichever prompt: `ROLODEX> ` or the debugger's `0] `.
-  const form = `> [${text}]\n`.replace(/^> /, text === "0" ? "] " : "> ");
-  const at = shown.lastIndexOf(form);
-  if (at < 0) return null;
-  const rest = shown.slice(at + form.length);
-  const next = rest.search(/^(ROLODEX|\d+)\] |^ROLODEX> /m);
-  return (next < 0 ? rest : rest.slice(0, next)).trimEnd();
-};
-const tile6 = (title) => [...screen6.nodes.values()].find((n) => n.kind === "tile"
-  && screen6.dump(n).startsWith(`== ${title}`));
-const button6 = (within, label) => {
-  const find = (n) => n.kind === "button" && n.props.label === label ? n
-    : n.children.map(find).find(Boolean);
-  return find(within);
-};
-const click6 = (node) => {
-  rolodex.post_event(print([kw("click"), kw("target"), node.id]));
-  settle6();
-};
+  // 1. *New System* makes the package and opens its definition, which the
+  // tutorial changes and installs with Cmd-Enter.
+  const [newSystem, definition, inPackage] = section(1);
+  person.follow(newSystem);
+  person.expectText("HANOI> []", "New System should enter the package", "Listener");
+  person.install('Edit · "HANOI"', person.take(definition));
+  person.expectText("version 2", "the package should be installed", 'Edit · "HANOI"');
+  person.follow(inPackage);
 
-rolodex.start("%RUN-ENVIRONMENT");
-settle6();
-const rolodexProgram = readFileSync(new URL("../tests/tutorials/rolodex.lisp", import.meta.url), "utf8")
-  .split(/\n\s*\n/).map((form) => form.trim()).filter((form) => form && !form.startsWith(";"));
-for (const form of rolodexProgram) enter6(form);
-// The program goes in without an error, and the only warnings are the
-// five the tutorial explains: functions used before they are defined, in
-// a command's body and in its `:when` (#341).
-const warnings6 = screen6.dump().split("\n").filter((line) => line.startsWith("WARNING"));
-if (screen6.dump().includes("debugger invoked")
-    || !same(warnings6, ["WARNING: undefined function: EDITING-P", "WARNING: undefined function: OPEN-EDITOR",
-                         "WARNING: undefined function: EDITING-P", "WARNING: undefined function: OPEN-EDITOR",
-                         "WARNING: undefined function: NAME-FREE-P"])) {
-  failRolodex("the program should go in with only the five warnings the tutorial explains", screen6.dump());
+  // 2. `solve`, in an editor the browser opens; its answer inspected, and
+  // dragged into a form.
+  const [solve, solved] = section(2);
+  person.press("Listener", "Browser");
+  person.press("Browser", "Add Definition");
+  person.install("New definition", person.take(solve));
+  person.expectText("SOLVE *", "the browser should list solve", "Browser");
+  person.follow(solved);
+  answers("(length (solve 10))", "1023");
+  const moves = solved.exchanges[0].answer;
+  person.choose(person.shown("Listener", moves), "Inspect");
+  person.expectText("a list of 7", "Inspect should show the list", "Inspector · cons");
+  person.press("Inspector · cons", "Close");
+  const line = person.editors("Listener").at(-1);
+  person.type(line, "(length )");
+  person.send("drop", "target", line.id, "source", person.shown("Listener", moves).id, "start", 8);
+  if (line.props.text !== `(length '${moves})`) person.fail("the list should be dropped in quoted", line.props.text);
+  answers(line.props.text, "7");
+
+  // 3 to 6. The rest of the program, and what the listener is asked on the way.
+  for (const n of [3, 4, 5, 6]) person.followAll(section(n));
+  // The page names a key held with modifiers as the world does, in one order
+  // (#243): keyName against %page-key-name, for every set of the four.
+  {
+    const { keyName } = await import("../crates/quokka-wasm/www/renderer.js");
+    const sets = [...Array(16).keys()].map((m) => ["control", "alt", "shift", "meta"].filter((_, i) => m & (1 << i)));
+    const page = sets.map((set) => keyName({
+      ctrlKey: set.includes("control"), altKey: set.includes("alt"),
+      shiftKey: set.includes("shift"), metaKey: set.includes("meta"), key: "s", code: "KeyS",
+    }));
+    const keys = sets.map((set) => `(${[...set.map((m) => `:${m}`), ":s"].join(" ")})`).join(" ");
+    answers(`(mapcar #'quokka::%page-key-name '(${keys}))`, `(${page.map((n) => JSON.stringify(n)).join(" ")})`);
+  }
+
+  // 7. The tile opens with the focus, at move 0.
+  person.followAll(section(7));
+  const tile = person.tile("Tower of Hanoi");
+  if (person.screen.focus !== tile) person.fail("the new tile should have the focus");
+  person.expectText("== {-Back-} {Forward} {Zoom} {Split} {Close}", "Back should not apply yet", "Tower of Hanoi");
+  puzzle(0, "1 2 3 4 |  | ", "the puzzle should open at the start");
+  // Fifteen presses take every disk across; a sixteenth does nothing.
+  for (let i = 0; i < 16; i++) person.key(tile, "ArrowRight");
+  puzzle(15, " |  | 1 2 3 4", "fifteen moves should solve it");
+  person.expectText("{Back} {-Forward-}", "Forward should not apply at the end", "Tower of Hanoi");
+  // 6, once there is a tile: a command that does not apply says why, and the
+  // same commands are in the tile's menu.
+  person.command("Step Forward");
+  person.expectText("Step Forward does not apply now: (< (CURRENT-STEP V) (LAST-STEP V)) is false.",
+                    "the command line should say why");
+  person.choose(tile, "Back");
+  for (let i = 0; i < 6; i++) person.press("Tower of Hanoi", "Back");
+  puzzle(8, " | 1 2 3 | 4", "at move 8 the largest disk is home");
+  // 5, the same: a disk is a presentation of its number.
+  person.choose(disks().find((d) => d.disk === 3).node, "Inspect");
+  person.expect("Inspector · fixnum", "== Inspector · fixnum == {-Back-} {-Edit-} {Zoom} {Split} {Close}\n3\na fixnum\n",
+                "Inspect on the third disk");
+  person.press("Inspector · fixnum", "Close");
+  // Zoom fills the screen and gives it back as it was.
+  const before = person.screen.dump();
+  person.press("Tower of Hanoi", "Zoom");
+  if (person.tile("Listener") || person.tile("Browser")) person.fail("zoomed, the tile should fill the screen");
+  person.press("Tower of Hanoi", "Zoom");
+  if (person.screen.dump() !== before) person.fail("unzoomed, the screen should be as it was");
+
+  // 8. draw-disk changed in its editor; the tile redraws at once, at the same
+  // step, the disks shaded by size.
+  const inks = () => disks().map((d) => d.ink).sort();
+  const coloured = inks();
+  const shaded = ["teal-100", "teal-25", "teal-50", "teal-75"];
+  person.select(person.shown("Browser", "DRAW-DISK"));
+  person.press("Browser", "Edit");
+  const text = person.editors("Edit · DRAW-DISK")[0].props.text;
+  const old = ":ink (nth (mod (1- disk) 6) *disk-inks*)";
+  if (!text.includes(old)) person.fail("draw-disk should be in the editor", text);
+  person.install("Edit · DRAW-DISK", text.replace(old, () => person.take(section(8)[0])));
+  puzzle(8, " | 1 2 3 | 4", "the tile should stay at its step");
+  if (!same(inks(), shaded)) person.fail("the disks should be shaded by size", inks().join(" "));
+
+  // 9. Committed; a later change rolled back; started as an application, and
+  // exported.
+  const [history, commit, system, start, exportPage] = section(9);
+  person.expectText("DRAW-DISK *", "the browser should mark what is not committed", "Browser");
+  person.follow(history);
+  person.expectText("draw-disk", "the history should list what changed", "History of hanoi");
+  person.follow(commit);
+  person.expectText("Tower of Hanoi, first version", "the commit should be listed", "History of hanoi");
+  person.expectText("Nothing has changed since the last commit.", "all should be committed", "History of hanoi");
+  if (person.text("Browser").includes("DRAW-DISK *")) person.fail("the asterisks should go", person.text("Browser"));
+  person.enter(text);
+  if (!same(inks(), coloured)) person.fail("the old draw-disk should be back for now", inks().join(" "));
+  person.choose(person.all((n) => n.kind === "presentation"
+    && person.screen.dump(n).includes("Tower of Hanoi, first version"), person.at("History of hanoi"))[0], "Roll Back");
+  person.expectText("Put back as the commit has it: draw-disk.", "Roll Back should say what it will do");
+  person.click(person.all((n) => n.kind === "button" && n.props.label === "Roll Back" && n.parent?.kind === "dialog")[0]);
+  if (!same(inks(), shaded)) person.fail("the commit's draw-disk should be back", inks().join(" "));
+  person.follow(system);
+  person.follow(start);
+  person.expectText("move 0 of 15", "the application should open the puzzle", "Tower of Hanoi");
+  if (person.tile("Listener")) person.fail("the application should have a desktop of its own");
+  person.expectText("hanoi", "the strip should name the desktop");
+  person.follow(exportPage);
+  const page = person.asked.find(([what]) => what === "export-page");
+  if (page?.[1] !== "hanoi.html" || page[3]) person.fail("the page should be asked for hanoi.html", print(page ?? []));
+  const someone = await exported(page);
+  if (!/^== Tower of Hanoi · move 0 of 15 == \{-Back-\} \{Forward\}\n<drawing [^\n]*>\n*$/.test(someone.screen.dump())) {
+    someone.fail("the page should show the puzzle, its two buttons and nothing else");
+  }
+  someone.key(someone.tile("Tower of Hanoi"), "ArrowRight");
+  someone.expectText("move 1 of 15", "the page should play");
+  person.finished();
+  console.log(person.screen.dump());
+  console.log("the Tower of Hanoi tutorial was followed as written, in full");
 }
-const check6 = (text, wanted) => {
-  const got = answer6(text);
-  if (got !== wanted) failRolodex(`${text} should have answered ${wanted}, not ${got}`, screen6.dump());
-};
-const want6 = (title, wanted, what) => {
-  const got = tile6(title) ? screen6.dump(tile6(title)) : null;
-  if (got !== wanted) failRolodex(`${what}: the tile ${title} should read\n${wanted}`, got ?? screen6.dump());
-};
-// Sections 2 to 4 at the listener. A card is shown by its type's `present`
-// method as a value, and by `print-object` inside a list.
-check6(`(store-add *cards* (make-instance 'card :name "Ada Lovelace"
-                                   :phone "020 7946 0018"))`, "Ada Lovelace");
-check6(`(store-add *cards* (make-instance 'card :name "John McCarthy"
-                                   :phone "650 723 2273"))`, "John McCarthy");
-check6("(store-items *cards*)", "(#<CARD Ada Lovelace> #<CARD John McCarthy>)");
-check6(`(with-transaction (*cards*)
-  (setf (email (first (store-items *cards*))) "ada@example.org"))`, '"ada@example.org"');
-const outside6 = answer6(`(setf (email (first (store-items *cards*))) "ada@lovelace.org")`);
-if (!outside6.includes("#<CARD Ada Lovelace> is in the journalled store *CARDS*,\nand was changed outside a transaction.")
-    || !outside6.includes("0: [JOURNAL-CHANGE     ] Make this change through the store")
-    || !outside6.includes("1: [CHANGE-UNJOURNALLED] Change it anyway, unjournalled")) {
-  failRolodex("a write outside a transaction should offer the store's two restarts", outside6);
+{
+  const person = new Person(newWorld(), "rolodex", readTutorial("rolodex"));
+  const section = (n) => person.section(n);
+
+  // 1 to 6. The package from *New System*, and the program so far: in the
+  // order the tutorial has it, so that a card answers as `#<CARD ...>` until
+  // section 5 says how one is presented.
+  const [newSystem, packages] = section(1);
+  person.follow(newSystem);
+  person.install('Edit · "ROLODEX"', person.take(packages));
+  person.expectText("version 2", "the package should be installed", 'Edit · "ROLODEX"');
+  person.enter(person.take(packages, 1));
+  for (const n of [2, 3, 4, 5]) person.followAll(section(n));
+  const ada = person.enter("(first (store-items *cards*))");
+  if (ada !== "Ada Lovelace") person.fail("a card should now be shown by its name", ada);
+  for (const n of [6, 7]) person.followAll(section(n));
+  // The only warnings are those the tutorial explains: functions used before
+  // they are defined, in a command's body and in its `:when` (#341).
+  const warnings = person.text("Listener").split("\n").filter((line) => line.startsWith("WARNING"));
+  if (!same(warnings, ["EDITING-P", "OPEN-EDITOR", "EDITING-P", "OPEN-EDITOR", "NAME-FREE-P"]
+        .map((name) => `WARNING: undefined function: ${name}`))) {
+    person.fail("the program should go in with only the warnings the tutorial explains", warnings.join("\n"));
+  }
+
+  // 8. The layout beside the listener, the list in its main slot; then the
+  // same as an application, on a desktop of its own.
+  const [layout, opened, system, start] = section(8);
+  person.followAll([layout, opened, system, start]);
+  person.expectText("| Ada Lovelace |", "the application should show the list", "Rolodex");
+  if (person.tile("Listener")) person.fail("the application should have a desktop of its own");
+  person.press(null, "Desktop 1");
+  person.follow(start);
+  if (person.tile("Listener")) person.fail("asked again, it should show that desktop");
+  person.press(null, "Desktop 1");
+  if (person.all((n) => n.kind === "button" && n.props.label === "rolodex").length !== 1) person.fail("one desktop for it");
+
+  // 9. The list on the left and an empty slot on the right.
+  const list = (bar, search, ...rows) =>
+    `== Rolodex == {${bar}} {Zoom} {Split} {Close}\n[${search}]\n${rows.map((row) => `| ${row} |\n`).join("")}`;
+  const editor = (title, save, ...rows) =>
+    `== ${title} == {${save}} {Cancel} {Zoom} {Split} {Close}\n${rows.map((row) => `| ${row} |\n`).join("")}`;
+  const nothing = "== Detail == {Zoom} {Split} {-Close-}\nNothing open";
+  person.expect("Rolodex", list("New card", "", "Ada Lovelace | 020 7946 0018 | {Edit}{Delete}",
+                                "John McCarthy | 650 723 2273 | {Edit}{Delete}"), "both cards");
+  person.expect("Detail", nothing, "the editor's slot should be empty");
+  // Searching narrows the list as you type.
+  person.type(person.editors("Rolodex")[0], "mc");
+  person.expect("Rolodex", list("New card", "mc", "John McCarthy | 650 723 2273 | {Edit}{Delete}"),
+                "mc should leave only John McCarthy");
+  // Edit opens the editor on the right; New card and Edit stop applying.
+  person.press("Rolodex", "Edit");
+  person.expect("Rolodex", list("-New card-", "mc", "John McCarthy | 650 723 2273 | {-Edit-}{Delete}"),
+                "with a card open, New card and Edit should not apply");
+  person.expect("Edit John McCarthy", editor("Edit John McCarthy", "Save", "Name | [John McCarthy]",
+    "Phone | [650 723 2273]", "Email | []", "Notes | []"), "the editor should open on his card");
+  // A letter in the phone number: the field complains, Save stops applying.
+  const phone = () => person.editors("Edit John McCarthy")[1];
+  person.type(phone(), "650 723 227x");
+  person.expect("Edit John McCarthy", editor("Edit John McCarthy", "-Save-", "Name | [John McCarthy]",
+    "Phone | [650 723 227x]!A phone number is digits, spaces and + - ( ).", "Email | []", "Notes | []"),
+    "a letter in the phone number should be refused");
+  // Fixed, and Return saves: the list shows the new number, the slot is empty.
+  person.type(phone(), "650 723 2274", "Enter");
+  person.expect("Rolodex", list("New card", "mc", "John McCarthy | 650 723 2274 | {Edit}{Delete}"),
+                "Return should save the card");
+  person.expect("Detail", nothing, "a saved card's editor should close");
+  // n opens an empty editor, and so does New card; Escape and Cancel close it.
+  person.type(person.editors("Rolodex")[0], "");
+  const empty = editor("New card", "Save", "Name | []", "Phone | []", "Email | []", "Notes | []");
+  person.key(person.tile("Rolodex"), "n");
+  person.expect("New card", empty, "n should open the editor on a new card");
+  person.press("New card", "Cancel");
+  person.expect("Detail", nothing, "Cancel should close it");
+  person.press("Rolodex", "New card");
+  person.expect("New card", empty, "New card should open the editor");
+  person.key(person.editors("New card")[0], "Escape");
+  person.expect("Detail", nothing, "Escape should close it");
+  // Delete asks first, with the command's :confirm text.
+  person.press("Rolodex", "Delete");
+  person.expectText("?? Delete Ada Lovelace? {Delete} {Cancel}", "Delete should ask first", "Rolodex");
+  person.click(person.all((n) => n.kind === "button" && n.props.label === "Delete" && n.parent?.kind === "dialog")[0]);
+  person.expect("Rolodex", list("New card", "", "John McCarthy | 650 723 2274 | {Edit}{Delete}"),
+                "the card should be gone once the question is answered");
+
+  // 10. A slot added while the Rolodex runs: every card is the same object
+  // with a new slot, and the editor shows the new field.
+  person.followAll(section(10));
+  person.press("Rolodex", "Edit");
+  person.expect("Edit John McCarthy", editor("Edit John McCarthy", "Save", "Name | [John McCarthy]",
+    "Phone | [650 723 2274]", "Email | []", "Birthday | []", "Notes | []"), "the editor should show the new field");
+  person.press("Edit John McCarthy", "Cancel");
+
+  // 11. Committed, kept and given away. The page says first that it keeps
+  // the world, as it does when it opens one.
+  person.send("save-points", "kept", kw("t"), "points", []);
+  const [history, commit, savePoint, exportPage, exportSystem] = section(11);
+  person.follow(history);
+  person.follow(commit);
+  person.expectText("Rolodex, first version", "the commit should be listed", "History of rolodex");
+  person.follow(savePoint);
+  const kept = person.asked.find(([what]) => what === "save-point");
+  if (kept?.[1] !== "Before the import") person.fail("the page should be asked for a save point", print(kept ?? []));
+  // Marked to go with its value, the store still goes without its cards: it
+  // is private. Unmarked, only its `defvar` would go, and the look for a
+  // card below would find none whatever `:private` did.
+  person.enter("(save-with-value *cards*)");
+  person.follow(exportPage);
+  const page = person.asked.find(([what]) => what === "export-page");
+  if (page?.[1] !== "rolodex.html") person.fail("the page should be asked for rolodex.html");
+  const someone = await exported(page);
+  if (!/^== Rolodex == \{New card\}\n\[\]\nNo card matches ""\./.test(someone.text("Rolodex"))) {
+    someone.fail("someone should get the list, and an empty Rolodex");
+  }
+  someone.press("Rolodex", "New card");
+  if (someone.editors("New card").length !== 5) someone.fail("the editor should have its five fields");
+  // The program's text: one archive, whose files are stored in it as they
+  // are, so their text can be looked for in its bytes.
+  const archiveOf = () => {
+    const saved = person.asked.findLast(([what]) => what === "download");
+    return saved && { name: saved[1], text: new TextDecoder().decode(saved[2]) };
+  };
+  person.follow(exportSystem);
+  const archive = archiveOf();
+  if (archive?.name !== "rolodex.zip") person.fail("the export should be saved as rolodex.zip");
+  for (const text of ["rolodex/system.lisp", "rolodex/values.lisp", "(define-viewer card-editor", "(define-command (save-card",
+                      "(define-layout rolodex-layout", ":private t"]) {
+    if (!archive.text.includes(text)) person.fail(`the exported files should hold ${text}`, archive.text);
+  }
+  if (print(page).includes("McCarthy") || archive.text.includes("McCarthy")) person.fail("a private card left its world");
+  // 2's promise: kept in a variable of its own, the same card stops the export.
+  person.asked = [];
+  person.enter("(defvar *recent* (list 1 2 *john*))");
+  person.enter("(save-with-value *recent*)");
+  person.follow(exportSystem);
+  person.expectText("*RECENT* → element 2 →", "an export that reaches a private card should say how");
+  if (archiveOf()) person.fail("an export that reaches a private card should stop");
+  person.finished();
+  console.log(person.screen.dump());
+  console.log("the Rolodex tutorial was followed as written, in full");
 }
-check6("0", '"ada@lovelace.org"');
-check6(`(matching-cards "mc")`, "(#<CARD John McCarthy>)");
-// Section 8 ends by opening the layout beside the listener and the list in
-// its main slot.
-check6("(open-layout 'rolodex-layout)", "ROLODEX-LAYOUT");
-check6("(open-viewer 'card-list :slot :main)", "#<CARD-LIST Rolodex>");
-const fields6 = (title) => editors6().filter((n) => inside6(tile6(title), n));
-const press6 = (id, key) => {
-  rolodex.post_event(print([kw("key"), kw("target"), id, kw("key"), key, kw("code"), key,
-                            kw("modifiers"), [], kw("start"), 0, kw("end"), 0]));
-  settle6();
-};
-// Section 9: the list on the left and an empty slot on the right.
-want6("Rolodex", `== Rolodex == {New card} {Zoom} {Split} {Close}
-[]
-| Ada Lovelace | 020 7946 0018 | {Edit}{Delete} |
-| John McCarthy | 650 723 2273 | {Edit}{Delete} |
-`, "the list should open with both cards");
-want6("Detail", "== Detail == {Zoom} {Split} {-Close-}\nNothing open", "the editor's slot should be empty");
-// Searching narrows the list as you type.
-type6(fields6("Rolodex")[0].id, "mc", null);
-want6("Rolodex", `== Rolodex == {New card} {Zoom} {Split} {Close}
-[mc]
-| John McCarthy | 650 723 2273 | {Edit}{Delete} |
-`, "mc should leave only John McCarthy");
-// Edit opens the editor on the right; New card and Edit stop applying.
-click6(button6(tile6("Rolodex"), "Edit"));
-want6("Rolodex", `== Rolodex == {-New card-} {Zoom} {Split} {Close}
-[mc]
-| John McCarthy | 650 723 2273 | {-Edit-}{Delete} |
-`, "with a card open, New card and Edit should not apply");
-want6("Edit John McCarthy", `== Edit John McCarthy == {Save} {Cancel} {Zoom} {Split} {Close}
-| Name | [John McCarthy] |
-| Phone | [650 723 2273] |
-| Email | [] |
-| Notes | [] |
-`, "the editor should open on his card");
-// A letter in the phone number: the field complains, Save stops applying.
-const phone6 = () => fields6("Edit John McCarthy")[1];
-type6(phone6().id, "650 723 227x", null);
-want6("Edit John McCarthy", `== Edit John McCarthy == {-Save-} {Cancel} {Zoom} {Split} {Close}
-| Name | [John McCarthy] |
-| Phone | [650 723 227x]!A phone number is digits, spaces and + - ( ). |
-| Email | [] |
-| Notes | [] |
-`, "a letter in the phone number should be refused");
-// Fixed, and Return saves: the list shows the new number, the slot is empty.
-type6(phone6().id, "650 723 2274", "Enter");
-want6("Rolodex", `== Rolodex == {New card} {Zoom} {Split} {Close}
-[mc]
-| John McCarthy | 650 723 2274 | {Edit}{Delete} |
-`, "Return should save the card");
-want6("Detail", "== Detail == {Zoom} {Split} {-Close-}\nNothing open", "a saved card's editor should close");
-// n opens an empty editor; Cancel closes it.
-type6(fields6("Rolodex")[0].id, "", null);
-press6(tile6("Rolodex").id, "n");
-want6("New card", `== New card == {Save} {Cancel} {Zoom} {Split} {Close}
-| Name | [] |
-| Phone | [] |
-| Email | [] |
-| Notes | [] |
-`, "n should open the editor on a new card");
-click6(button6(tile6("New card"), "Cancel"));
-// Delete asks first, with the command's :confirm text.
-click6(button6(tile6("Rolodex"), "Delete"));
-if (!screen6.dump(tile6("Rolodex")).includes("?? Delete Ada Lovelace? {Delete} {Cancel}")) {
-  failRolodex("Delete should ask first", screen6.dump(tile6("Rolodex")));
-}
-click6([...screen6.nodes.values()].find((n) => n.kind === "button" && n.props.label === "Delete"
-  && n.parent && n.parent.kind === "dialog"));
-want6("Rolodex", `== Rolodex == {New card} {Zoom} {Split} {Close}
-[]
-| John McCarthy | 650 723 2274 | {Edit}{Delete} |
-`, "the card should be gone once the question is answered");
-// Section 10: a slot added while the Rolodex runs. Every card is the same
-// object with a new slot, and the editor shows the new field.
-check6("(defvar *john* (first (store-items *cards*)))", "*JOHN*");
-enter6(`(defclass card (private-object)
-  ((name  :initarg :name  :accessor name)
-   (phone :initarg :phone :initform "" :accessor phone)
-   (email :initarg :email :initform "" :accessor email)
-   (notes :initarg :notes :initform "" :accessor notes)
-   (birthday :initarg :birthday :initform "" :accessor birthday))
-  (:metaclass stored-class))`);
-enter6(`(defmethod initialize-instance :after ((e card-editor) &key)
-  (let ((card (edited-card e)))
-    (setf (draft e)
-          (if card
-              (list :name (name card) :phone (phone card)
-                    :email (email card) :notes (notes card)
-                    :birthday (birthday card))
-              (list :name "" :phone "" :email "" :notes "" :birthday "")))))`);
-enter6(`(defmethod display-viewer ((e card-editor) stream)
-  (accepting-values (stream)
-    (text-field stream (getf (draft e) :name)  :label "Name"  :type 'name-text
-                :check (lambda (name) (name-free-p name (edited-card e))))
-    (text-field stream (getf (draft e) :phone) :label "Phone" :type 'phone-number)
-    (text-field stream (getf (draft e) :email) :label "Email" :type 'email-address)
-    (text-field stream (getf (draft e) :birthday) :label "Birthday")
-    (text-field stream (getf (draft e) :notes) :label "Notes" :type 'paragraph)))`);
-check6("(list (eq *john* (first (store-items *cards*))) (birthday *john*) (phone *john*))",
-       '(T "" "650 723 2274")');
-click6(button6(tile6("Rolodex"), "Edit"));
-want6("Edit John McCarthy", `== Edit John McCarthy == {Save} {Cancel} {Zoom} {Split} {Close}
-| Name | [John McCarthy] |
-| Phone | [650 723 2274] |
-| Email | [] |
-| Birthday | [] |
-| Notes | [] |
-`, "the editor should show the new field");
-console.log(screen6.dump());
-console.log("the Rolodex tutorial ran as written, sections 2 to 10");
-// Section 11: the program given away and the cards kept (#329). The page is
-// asked to save one archive; its files are stored in it as they are, so
-// their text can be looked for in its bytes.
-let saved6 = null;
-screen6.observer = (kind, name, contents) => { if (kind === "download") saved6 = { name, contents }; };
-enter6(`(define-system :rolodex (:packages :rolodex) (:main-view rolodex)
-  (:layout rolodex-layout))`);
-enter6("(save-with-value *cards*)");
-type6(commandLine6().id, "Export System rolodex");
-const archive6 = saved6 && new TextDecoder().decode(saved6.contents);
-if (saved6?.name !== "rolodex.zip") failRolodex("the export should be saved as rolodex.zip", screen6.dump());
-for (const text of ["rolodex/system.lisp", "(define-viewer card-editor", "(define-command (save-card",
-                    "(define-layout rolodex-layout", ":private t"]) {
-  if (!archive6.includes(text)) failRolodex(`the exported files should hold ${text}`, archive6);
-}
-if (archive6.includes("McCarthy")) failRolodex("a private card left its world", archive6);
-// Kept in a variable of its own, the same card stops the export.
-saved6 = null;
-enter6("(defvar *recent* (list 1 2 *john*))");
-enter6("(save-with-value *recent*)");
-type6(commandLine6().id, "Export System rolodex");
-if (saved6 || !screen6.dump().includes("*RECENT* → element 2 →")) {
-  failRolodex("an export that reaches a private card should stop and say how", screen6.dump());
-}
-console.log("the Rolodex was exported as files, and its cards stayed");

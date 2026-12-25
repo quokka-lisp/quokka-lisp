@@ -66,7 +66,8 @@ model of the page runs in Node as well as in a browser and can write the
 screen out as text. So a script can type a tutorial's code into the
 listener form by form, as a person would, and compare what the screen
 says with what the tutorial says it should. Chapter 121 tells how that was
-built for the Tower of Hanoi, and chapter 129 for the Rolodex.
+built for the Tower of Hanoi, chapter 129 for the Rolodex, and chapter 142
+how both came to be followed in full from the tutorials' own text.
 
 We considered keeping the seven phases and adding steps inside them for
 what was missing. That would have filled the gaps we knew of and left the

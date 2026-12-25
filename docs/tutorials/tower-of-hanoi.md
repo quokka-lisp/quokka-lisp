@@ -1,16 +1,12 @@
 # Tutorial: the Tower of Hanoi
 
-> *Phase 5's gate* (#210). This tutorial was written before the
-> environment existed, to find out what writing a small graphical program
-> should feel like, and it is now a test: `scripts/smoke-wasm.mjs` types its
-> code into the listener form by form and checks each screen it describes.
-> Systems are built (#327): *New System*, *Start Application* and the
-> browser's *Add Definition* work as the tutorial says, and so do commits
-> and the history viewer (#328). *Export System hanoi* writes the program
-> as files, and *Export As Web Page hanoi* as a web page (#329). The test
-> types the program into the listener, starting with the `defpackage` and
-> then `(in-package :hanoi)`, which does what *New System* and the edit in
-> section 1 do.
+> *Phase 5's gate* (#210), *and, in full, phase 7's* (#332). This tutorial
+> was written before the environment existed, to find out what writing a
+> small graphical program should feel like, and it is now a test:
+> `scripts/smoke-wasm.mjs` follows it from this file, giving every command,
+> typing every block of code and comparing every answer with the one printed
+> here, and checks each screen it describes. All of it is built, except what
+> *Try next* says is not.
 
 In this tutorial you will write a program that solves the Tower of Hanoi and
 shows the solution in a tile of its own, one move at a time, with a *Back*
@@ -47,8 +43,16 @@ others:
   (:export #:hanoi-viewer #:solve))
 ```
 
-Press Cmd-Enter. The definition is installed, and you are ready to write
-the first function.
+Press Cmd-Enter (Ctrl-Enter where there is no Cmd key). The definition is
+installed, and you are ready to write the first function.
+
+You can also follow this tutorial without the editors, by typing each form
+into the listener. The second form is then this one, which *New System* ran
+for you:
+
+```lisp
+(in-package :hanoi)
+```
 
 ## 2. Solving it in the listener
 
@@ -58,7 +62,9 @@ the largest out of the way, onto the spare peg; move the largest disk; then
 move the *n − 1* disks from the spare peg onto it. Moving *n − 1* disks is
 the same problem, smaller, and moving none is nothing at all.
 
-In the browser, choose *Function* under *Add a definition*, and write:
+Press *Browser* in the listener's bar. The browser opens with the package
+`hanoi` selected; press *Add Definition* in its bar, and in the empty editor
+that opens write:
 
 ```lisp
 (defun solve (n &optional (from 0) (to 2) (via 1))
@@ -81,14 +87,21 @@ Seven moves, and the fourth, `(0 . 2)`, is the largest disk going home with
 the other two parked on the middle peg. `(length (solve 10))` is 1023:
 every disk you add doubles the work and adds one.
 
-The result is a presentation, so you can right-click it and choose *Inspect*
-to see it as a table, or drag it into the editor. It is the same list.
+The result is a presentation: what you see on the screen remembers the list
+it stands for. Right-click it and choose *Inspect* to see the list as a
+table. Or type `(length )` at the prompt and drag the result in before the
+closing parenthesis: Quokka writes the list there with a quote in front,
+`(length '((0 . 2) (0 . 1) ...))`, so that it is read as a list and not as a
+call, and the answer is 7.
 
 ## 3. From moves to positions
 
 To show the puzzle we need positions, not moves: where every disk is after
 each move. A position is three lists, one per peg, the top disk first.
-Disks are numbered from 1, the smallest, to *n*.
+Disks are numbered from 1, the smallest, to *n*. Write these three
+functions as you wrote `solve`, in an editor, or type them into the
+listener, whichever you like; a definition is the same either way, and the
+browser lists it.
 
 ```lisp
 (defun start-position (n)
@@ -153,10 +166,12 @@ what it means:
 ```
 HANOI> (macroexpand-1 '(define-viewer hanoi-viewer () ((disks :initform 4)) (:minimum-size 320 220)))
 (PROGN (DEFCLASS HANOI-VIEWER (VIEWER) ((DISKS :INITFORM 4))) (DEFMETHOD VIEWER-MINIMUM-SIZE ((V HANOI-VIEWER)) (VALUES 320 220)) (QUOTE HANOI-VIEWER))
+T
 ```
 
 Quokka prints it on one line, since it has no pretty printer yet to break
-it where the parts begin.
+it where the parts begin. The `T` under it is a second value, by which
+`macroexpand-1` says that there was a macro to expand.
 
 A viewer is a class whose superclass is `viewer`, and each option is a
 method on one of the functions the window manager calls. Anything you can
@@ -206,16 +221,18 @@ at any size.
 Four things to notice.
 
 1. The drawing functions end in a star, `draw-rectangle*`, because they take
-   coordinates as separate numbers. The versions without a star take point
-   objects. The convention is CLIM's, which Quokka's drawing follows.
+   coordinates as separate numbers. The convention is CLIM's, which
+   Quokka's drawing follows; in CLIM the versions without a star take point
+   objects, and Quokka does not have those.
 2. `(/ disk n)` is a ratio, 1/4 for the smallest of four disks. Drawing
    takes any real number, so you never have to round.
 3. Inks such as `+coral+` and `+structure+` are named colours from the theme,
    not fixed values. In the dark theme they come out darker, and you did
    nothing for it.
 4. `with-output-as-presentation` makes each disk a presentation of its
-   number. Right-click a disk on the screen and *Inspect* shows `3`, and any
-   command that wants a disk will accept a click on one.
+   number. Once the tile is open, in section 7, right-click the third disk
+   and *Inspect* shows `3`, a fixnum, which is Lisp's name for a small
+   integer. Any command that wants a disk will accept a click on one.
 
 ## 6. Commands, buttons and keys
 
@@ -292,15 +309,16 @@ where it was. You wrote no code for either.
 ## 8. Changing it while it is on the screen
 
 Every disk a different colour is cheerful but tells you nothing. Shade the
-disks by size instead: change `draw-disk` to take its ink from the disk's
-size, and press Cmd-Enter.
+disks by size instead. Select `draw-disk` in the browser and press *Edit*,
+change the line that gives its ink so that it depends on the disk's size,
+and press Cmd-Enter.
 
 ```lisp
 :ink (shade +teal+ (/ disk n))
 ```
 
 The tile redraws at once, at the same step, with the same disks in the same
-places. After every form the listener runs, as after every command, Quokka
+places. After every definition you install, as after every command, Quokka
 redraws the visible viewers, and this time `display-viewer` calls the new
 `draw-disk`. Nothing was restarted, and the viewer object, with its step, is
 the one you had.
@@ -311,11 +329,24 @@ the one you had.
 
 ## 9. Keeping it
 
-The browser marks `draw-disk` with an asterisk, as changed since your last
-commit. When you like the program, type *History* on the command line to
-open the history viewer, which lists what changed, and commit it with a
-message: *Commit Tower of Hanoi, first version*. If a later change goes
-wrong, *Roll Back* on that commit puts the definitions back as they were.
+The browser marks with an asterisk what has changed since your last commit,
+which so far is everything. When you like the program, open the history
+viewer, which lists what changed, by typing on the command line:
+
+```
+History
+```
+
+and commit the program with a message:
+
+```
+Commit Tower of Hanoi, first version
+```
+
+The asterisks go. If a later change goes wrong, right-click the commit in
+the history viewer and choose *Roll Back*: Quokka says what it will put back,
+and when you agree the definitions are as they were.
+
 To give the program a desktop of its own,
 name its main view in the system's definition, which the browser lists
 under the package's *systems*:
@@ -326,16 +357,21 @@ under the package's *systems*:
   (:main-view hanoi-viewer))
 ```
 
-*Start Application hanoi* then opens the puzzle on a desktop named
-`hanoi`. To give the program to someone who does not use Quokka, export it
-as a web page:
+The next command then opens the puzzle on a desktop named `hanoi`:
+
+```
+Start Application hanoi
+```
+
+To give the program to someone who does not use Quokka, export it as a web
+page:
 
 ```
 Export As Web Page hanoi
 ```
 
-They get a page that opens straight into the puzzle, with the Back and
-Forward buttons, and nothing else of the environment.
+You get one file, `hanoi.html`, that opens straight into the puzzle, with
+the Back and Forward buttons, and nothing else of the environment.
 
 ## Try next
 
@@ -349,10 +385,12 @@ Forward buttons, and nothing else of the environment.
   is in the air the step is already 8, so Back, the inspector and saving
   the world all see a true position, never a half-made move.
 - A *Play* command that steps forward by itself, twice a second. It needs a
-  process of its own, so that the listener still answers while it plays;
-  the process calls `(redisplay v)` after each step, and the time between
-  steps comes from the host, never from the program.
-- A sound on every move, pitched by the disk's size: `(play (pluck (disk-pitch
-  disk)))`, with `pluck` built from an oscillator and an envelope.
-- A slider for the number of disks. Fifteen disks is 32,767 moves; a step
-  counter that is a presentation can take you to any of them.
+  process of its own, made with `quokka-thread:make-thread`, so that the
+  listener still answers while it plays; the process takes a step, calls
+  `(redisplay v)`, and waits with `(sleep 1/2)`.
+- A field for the number of disks, above the picture: `text-field`, which the
+  Rolodex tutorial explains, with `:type 'integer`. Fifteen disks is 32,767
+  moves; a step counter that is a presentation can take you to any of them.
+- *Not built yet; sound belongs to phase 8.* A sound on every move, pitched
+  by the disk's size: `(play (pluck (disk-pitch disk)))`, with `pluck` built
+  from an oscillator and an envelope.

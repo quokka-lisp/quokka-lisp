@@ -331,9 +331,8 @@ method, and one more method made each row of the benchmark's list of a
 hundred numbers 230 steps dearer. A system prints as a desktop does.
 
 The warm rebuild compiles 45 forms more, `(:FORMS 3619 :REPLACED 2558)`.
-The three tutorials say that systems are built, and their tests still
-type the `defpackage` into the listener, which is what *New System* and
-the edit after it do.
+The first two tutorials start with *New System*, and since chapter 142
+their tests do too.
 
 ## What is still missing?
 

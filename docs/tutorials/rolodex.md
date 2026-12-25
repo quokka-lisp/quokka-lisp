@@ -1,15 +1,14 @@
 # Tutorial: a Rolodex
 
-> *Phase 6's gate* (#270). This tutorial was written before the
-> environment existed, to find out what writing a small application with
-> lists and forms should feel like, and it is now a test:
-> `scripts/smoke-wasm.mjs` types its code into the listener form by form
-> and checks each screen it describes, and a test of the browser's world
-> reloads it and finds the cards and the layout again. Systems are built
-> (#327): *New System*, `define-system` and *Start Application* work as the
-> tutorial says, and so do commits (#328). Export belongs to a later step
-> of phase 7 (#329). The test types the program into the listener and opens the
-> Rolodex with the two forms at the end of section 8. The decisions the tutorial led to are in
+> *Phase 6's gate* (#270), *and, in full, phase 7's* (#332). This tutorial
+> was written before the environment existed, to find out what writing a
+> small application with lists and forms should feel like, and it is now a
+> test: `scripts/smoke-wasm.mjs` follows it from this file, giving every
+> command, typing every block of code and comparing every answer with the
+> one printed here, and checks each screen it describes; and a test of the
+> browser's world reloads it and finds the cards and the layout again. All
+> of it is built, except that an exported Rolodex does not yet keep the
+> cards typed into it (#344). The decisions the tutorial led to are in
 > `docs/design.md`, *Platform, libraries and applications*, and the Tower of
 > Hanoi tutorial (`docs/tutorials/tower-of-hanoi.md`) introduces viewers,
 > drawing and commands more gently.
@@ -25,11 +24,15 @@ gives an application a place of its own on the screen.
 ## 1. A package
 
 A program of more than a few lines gets a system of its own to hold its
-packages. Type *New System rolodex* on the command line at the bottom of
-the screen: Quokka makes a package and a system, both called `rolodex`, by
-running three forms in the listener, and opens the package's definition in
-an editor. Change the definition to the `defpackage` below and press
-Cmd-Enter:
+packages. Type this on the command line at the bottom of the screen:
+
+```
+New System rolodex
+```
+
+Quokka makes a package and a system, both called `rolodex`, by running three
+forms in the listener, and opens the package's definition in an editor.
+Change the definition to the `defpackage` below and press Cmd-Enter:
 
 ```lisp
 (defpackage :rolodex
@@ -39,10 +42,10 @@ Cmd-Enter:
 (in-package :rolodex)
 ```
 
-Or type both forms into the listener, which is what the test does; the
-`in-package` is what *New System* ran for you. Either
-way the listener's prompt is now `ROLODEX>`, and every name you type from
-now on is read in the new package.
+The `in-package` is what *New System* ran for you; if you would rather not
+use the command, type both forms into the listener. Either way the
+listener's prompt is now `ROLODEX>`, and every name you type from now on is
+read in the new package.
 
 `quokka-ui` is the platform: viewers, drawing, commands. `quokka-stores` is
 a library built on it, for keeping data safe. The two never call each
@@ -52,10 +55,9 @@ other; your program is where they meet.
 
 A card is a class with a slot for each thing you want to remember. Its
 superclass, `private-object`, marks a card as yours, to stay in this world.
-Export arrives in phase 7: a Rolodex you export to give to someone will go
-without your cards, and Quokka will refuse to export a card it finds
-anywhere else. Until then the class is empty and nothing reads it, so your
-cards are marked before there is anything to keep them from.
+A Rolodex you export to give to someone (section 11) goes without your
+cards, and Quokka refuses to export a card it finds anywhere else, in a
+variable of your own, say.
 
 ```lisp
 (defclass card (private-object)
@@ -78,10 +80,10 @@ keep its contents safe:
   "Every card in the Rolodex.")
 ```
 
-`:private t` makes it a private store, which an export will write as an
-empty one (phase 7; for now nothing reads the flag). `:journalled t` means that every change to it is written to the
-world's journal the moment it happens, so a card you add survives a crash a
-second later, long before the next snapshot. `:name` is only for people: the
+`:private t` makes it a private store, which an export writes as an empty
+one. `:journalled t` means that every change to it is written to the world's
+journal the moment it happens, so a card you add survives a crash a second
+later, long before the next snapshot. `:name` is only for people: the
 store's messages call it by that name, and since the variable is the name
 you will look for, it is the natural one to give. Try it in the listener:
 
@@ -126,8 +128,7 @@ changing a card outside a transaction, as anyone would on their first day:
 ```
 ROLODEX> (setf (email (first (store-items *cards*))) "ada@lovelace.org")
 
-debugger invoked on a CHANGED-OUTSIDE-TRANSACTION in thread "listener form 33":
-#<CARD Ada Lovelace> is in the journalled store *CARDS*,
+debugger invoked on a CHANGED-OUTSIDE-TRANSACTION in thread "listener form 33": #<CARD Ada Lovelace> is in the journalled store *CARDS*,
 and was changed outside a transaction.
 
 Type HELP for debugger help.
@@ -141,10 +142,13 @@ restarts (invokable by number or by name):
 "ada@lovelace.org"
 ```
 
-This is the debugger, which you met in the Tower of Hanoi tutorial; the
+This is the debugger. The form has stopped where the error was signalled,
+and the numbered lines, called *restarts*, are the ways it can go on; the
 thread's number and the frame it shows under the restarts will be different
-on your screen. Answering 0 journals the change as a transaction of its
-own, and the form finishes as if nothing had happened. The store library
+on your screen. Answering 0, or clicking that line, journals the change as a
+transaction of its own, and the form finishes as if nothing had happened.
+(The *Debug* button opens a tile that shows the functions that were running
+and their variables, which this error does not need.) The store library
 offers the first two restarts; the rule it enforces is its own, not the
 platform's, and a program using a different kind of store would meet
 different rules.
@@ -440,9 +444,16 @@ definition, which the browser lists under the package's *systems*:
   (:layout rolodex:rolodex-layout))
 ```
 
-*Start Application rolodex* then does what the two forms do, on a desktop
-named `rolodex`, and asked again shows that desktop. The rest of the
-tutorial keeps the Rolodex beside the listener, where you can watch both.
+This command then does what the two forms do, on a desktop named `rolodex`,
+and asked again shows that desktop:
+
+```
+Start Application rolodex
+```
+
+The strip at the top of the screen names the desktops; click *Desktop 1* to
+come back. The rest of the tutorial keeps the Rolodex beside the listener,
+where you can watch both.
 
 ## 9. Using it
 
@@ -531,13 +542,27 @@ Email and Notes. No card was lost, and nothing was restarted.
 
 ## 11. Keeping it, and giving it away
 
-*Built (#328, #329), except that an exported Rolodex does not yet keep the
-cards typed into it when its page is closed (#344).*
+Commit when you are happy. This opens the history viewer, which lists what
+changed:
 
-Commit when you are happy: *History* opens the history viewer, and *Commit
-Rolodex, first version* commits. Rolling back to a commit later puts the
-Rolodex's definitions back and leaves your cards alone, since they are
-data. A save point, *Save Point Before the import*, keeps the cards too.
+```
+History
+```
+
+and this commits it:
+
+```
+Commit Rolodex, first version
+```
+
+Rolling back to a commit later puts the Rolodex's definitions back and
+leaves your cards alone, since they are data. A save point keeps the whole
+world, the cards too:
+
+```
+Save Point Before the import
+```
+
 To give the Rolodex to someone, export it:
 
 ```
@@ -546,8 +571,17 @@ Export As Web Page rolodex
 
 They get one file, `rolodex.html`, and open it in their browser. In it are
 the list, the search bar, the editor and the buttons, and an empty
-Rolodex, because `*cards*` is a private store. Your cards stay with you.
-*Export System rolodex* gives someone who has Quokka the program's text.
+Rolodex. An export writes your program and not your data: `*cards*` goes as
+its `defvar`, which makes a new store. A variable can be marked to go with
+its value, with `(save-with-value *cards*)`, and even then this store would
+arrive empty, because it is private. Your cards stay with you.
+(The cards they type into it are gone when they close the page; keeping them
+is not built yet, #344.) Someone who has Quokka may want the program's text
+instead, and this gives them that, as an archive of files:
+
+```
+Export System rolodex
+```
 
 ## Try next
 

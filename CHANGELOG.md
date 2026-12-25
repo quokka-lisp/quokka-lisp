@@ -71,8 +71,8 @@ SBCL: seventeen on Quokka interpreted, compiled and under WebAssembly,
 sixty more of tier 1 compiled only, and all seventy-seven again in a world
 that has rebuilt itself. Phase 3's gate is a test that types a session at the
 real `quokka` program, phase 4's drives the page in Node and in a headless
-Chrome, phase 5's types the Hanoi tutorial into the listener, and phase 6's
-the Rolodex tutorial. Everything
+Chrome, and those of phases 5 to 7 follow the Hanoi and the Rolodex tutorials
+from their own text. Everything
 above the primitive table is Lisp.
 
 ## What does not exist yet
@@ -106,7 +106,17 @@ Phase 7, *the environment*
 a person needs to write a program larger than a few forms inside the world:
 an editor of definitions, a browser to find them, desktops, systems, history,
 export and file sync. Its gate is the Tower of Hanoi and the Rolodex
-tutorials run as written, in full.
+tutorials run as written, in full, and it is met
+([#332](https://github.com/quokka-lisp/quokka-lisp/issues/332)): the smoke
+test follows both from their own text, giving every command, typing every
+form and comparing every answer with the one the tutorial prints, through
+*New System*, a commit, a roll back, *Start Application* and an exported page
+that is opened and used. On the way eight mistakes in the tutorials were
+corrected; a list or a symbol dragged into a Lisp editor is written there
+with a quote; and the inspector shows a number as itself and its class
+([#274](https://github.com/quokka-lisp/quokka-lisp/issues/274)). File sync
+([#330](https://github.com/quokka-lisp/quokka-lisp/issues/330)) is still to
+come.
 
 - **An editor of one definition**
   ([#324](https://github.com/quokka-lisp/quokka-lisp/issues/324)). *Edit* in

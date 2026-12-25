@@ -25,6 +25,11 @@
 (defmethod inspector-fields ((object t))
   (list (cons "type" (type-of object))))
 
+;;; A number is all there is to it: its class is said above the table, and
+;;; the type `type-of` gives, `(integer 0 4611686018427387903)` for 3, says
+;;; less to a person than it takes to read (#274).
+(defmethod inspector-fields ((object number)) nil)
+
 (defmethod inspector-fields ((object standard-object))
   (%slot-fields object))
 
@@ -58,7 +63,7 @@
 (defmethod inspector-fields ((object vector))
   (if (stringp object)
       (list (cons "type" (type-of object)) (cons "length" (length object)))
-      (let ((fields (list (cons "length" (length object))))
+      (let ((fields (list (cons "length" (length object)) (cons "type" (type-of object))))
             (count (min (length object) %inspector-field-limit)))
         (dotimes (i count)
           (push (cons (princ-to-string i) (aref object i)) fields))
@@ -182,13 +187,14 @@
           (add-record block (%text-record text))
           (add-record (stream-container stream) block))))))
 
-;;; "A list of 3", "An instance of POINT", "A FIXNUM".
+;;; "a list of 3", "an instance of POINT", "a fixnum". The exact type of a
+;;; string or an array is in the table.
 (defun %object-kind-text (object)
   (cond ((consp object) (format nil "a list~@[ of ~D~]" (handler-case (list-length object)
                                                           (error () nil))))
         ((typep object 'standard-object)
          (format nil "an instance of ~S" (class-name (class-of object))))
-        (t (format nil "~(~A~)" (type-of object)))))
+        (t (string-downcase (%with-article (class-name (class-of object)))))))
 
 ;;; On a desktop made from a layout with a `:tools` slot, the inspector
 ;;; opens there (#326).

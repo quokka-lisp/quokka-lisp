@@ -84,17 +84,15 @@ for:
 Chapter 136 built systems. Section 1 now makes the package with *New
 System rolodex*, and section 8 follows the two forms with the system's
 definition and *Start Application rolodex*, which opens the same layout on
-a desktop of its own. The gate still types the program as forms, the
-`defpackage` and the two forms included, and keeps the Rolodex beside the
-listener; systems have tests of their own.
+a desktop of its own. The gate does both since chapter 142.
 
 ## The gate
 
 `scripts/smoke-wasm.mjs` runs the gate as it runs the Tower of Hanoi's. It
 loads the world built for the browser into the page's own code, without a
-browser, takes the program from `tests/tutorials/rolodex.lisp`, and types it
-into the listener form by form, as a person would, through the same
-messages the page sends. It then checks the answers the tutorial prints,
+browser, and types the program into the listener form by form, as a person
+would, through the same messages the page sends. The program is read from
+the tutorial itself since chapter 142; at first the test had a copy. It then checks the answers the tutorial prints,
 clicks the buttons it mentions, and compares each tile with the text the
 tutorial describes. The renderer's model can write a tile as text, a
 button in braces, one that does not apply in dashes, a field in brackets
@@ -109,8 +107,8 @@ number in section 9 is checked as
 | Notes | [] |
 ```
 
-The gate also asks that the program goes in with exactly the three
-warnings the tutorial explains, and ends with section 10: the class
+The gate also asks that the program goes in with exactly the
+warnings the tutorial explains, and in phase 6 it ended with section 10: the class
 redefined with a birthday, the card held in a variable before it still the
 same object afterwards, and the editor showing the new field.
 
@@ -223,8 +221,8 @@ screen does are kept.
 
 ## What is still missing
 
-Section 11 describes commits and export, and says that they are still
-to come in phase 7. Section 9 says that a
+Section 11, commits and export, was left out of this gate and is followed in
+chapter 142. Section 9 says that a
 reload brings back the cards and the layout. It does not promise the
 search text or an open editor: those are made by events, which are not
 journalled, and come back only from a snapshot taken after them, which the

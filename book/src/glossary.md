@@ -355,6 +355,8 @@ name) or a character (a string of one); `string` turns any into a string.
 **Diverse double-compiling.** Compiling a compiler's source with two *different* compilers and comparing the results, as a defence against a compiler that hides something in itself (Wheeler, 2005). Quokka's C1 (compiled by the interpreted compiler) against C2 (by the compiled one) is a small instance. ([42](part-6-self-hosting/42-the-fixpoint.md))
 
 <a id="documentation-string"></a>
+**Doctest.** A test whose text is a document: the examples printed in it are run, and what they give is compared with what the document says. The name is that of Python's module for it. Quokka's first two tutorials are tested this way. ([142](part-15-environment/142-two-tutorials-to-the-end.md))
+
 **Documentation string.** A string at the start of a function's body, or in a class or variable's definition, that says what it does; `documentation` gives it back. A string that is a function's whole body is the value it returns instead (CLHS 3.4.11). A command's is its function's, and the help shows it. ([84](part-9-definitions/84-definitions-keep-their-source.md), [135](part-15-environment/135-help.md))
 
 <a id="dotted-pair"></a>

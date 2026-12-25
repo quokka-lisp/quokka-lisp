@@ -120,7 +120,7 @@ the spirit of Tanenbaum's operating systems books. It explains each part as
 it is built, and why it was built that way, including the decisions that
 were wrong the first time, and assumes no prior knowledge of language
 implementation: it explains what a garbage collector is, what `car` and `cdr`
-are, and why a program would want to compile itself. A hundred and eighteen
+are, and why a program would want to compile itself. A hundred and forty-two
 chapters are written so far; start with
 [What has to be built](book/src/what-has-to-be-built.md), which is the map.
 
@@ -132,8 +132,9 @@ mdbook serve book --open     # needs `cargo install mdbook`; optional
 
 Seven of the nine phases on the roadmap are finished, the last on 3 Dec
 2026, when the Rolodex tutorial first ran as written. Phase 7, the
-environment you would do daily work in, is under way, with the Tower of
-Hanoi and the Rolodex run in full as its gate: a definition has an editor of
+environment you would do daily work in, has met its gate, the Tower of
+Hanoi and the Rolodex followed to the end, and has one step left, keeping a
+system as files in a folder: a definition has an editor of
 its own, which installs it on Cmd-Enter, a browser lists every package's
 definitions, a package opens as one text whose install changes only
 what was changed in it, the screen has desktops, one per task, and F1
@@ -184,12 +185,12 @@ lisp/library/            everything else, in Lisp: packages, reader, printer, ev
 tests/lisp/              differential tests — the same file run interpreted, compiled, and in SBCL
 tests/ansi/              the runner and baseline that measure Quokka against ansi-test
 tests/steps/             the step benchmark's forms and baseline
-tests/tutorials/         the tutorials' code, typed into the listener by the gate tests
 book/                    The Road to Quokka
 docs/design.md           the design, and the roadmap
 docs/manual.md           the developer manual: building, running, testing
 CHANGELOG.md             what exists, what does not yet, and how each phase went
-docs/tutorials/          three programs a user should be able to type; each is a phase's gate
+docs/tutorials/          three programs a user should be able to type; each is a phase's gate,
+                         and the first two are followed from their text by a test
 docs/*.md                one design document for each step that needed one: bytecode, CLOS,
                          conditions, definitions, frames, debugger, processes, display
 assets/                  mascot, icons, palette

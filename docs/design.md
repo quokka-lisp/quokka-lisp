@@ -603,6 +603,10 @@ The picture shows the first plan, which had seven phases. Phases 5 onward were r
 > **Phase 4 finished** (#134; gate met 27 Nov 2026, #142): a form is typed into the listener in a browser, evaluated, edited and run again, every part of the screen drawn by Lisp through the display protocol (`docs/display.md`); tested in the world's half from Rust, through the renderer's model in Node, and in a headless Chrome. Drawing (#143) followed the gate.
 >
 > **Phase 5 finished** (#199; gate met 2 Dec 2026, #210): the Tower of Hanoi tutorial runs as written, minus systems, history and export, which are phase 7's: `scripts/smoke-wasm.mjs` types it into the listener form by form and checks each screen it describes, and a reloaded tab shows the listener as it was.
+>
+> **Phase 6 finished** (#297; gate met 3 Dec 2026, #270): the Rolodex tutorial runs as written and survives a reload.
+>
+> **Phase 7's gate is met** (#333; 26 Dec 2026, #332): both tutorials are followed in full, from their own text, by `scripts/smoke-wasm.mjs`: each command given, each form typed, each answer compared with the one printed, through systems, commits, rolling back and export. File sync ([#330](https://github.com/quokka-lisp/quokka-lisp/issues/330)) is left, after the gate, which does not use it.
 
 No dates yet: this is a hobby-pace project. Phases 0 to 3 are mostly Rust and compiler work; the phases after them are mostly Lisp.
 

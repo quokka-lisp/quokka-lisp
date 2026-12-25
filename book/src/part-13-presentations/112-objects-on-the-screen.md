@@ -243,10 +243,10 @@ its release together, as the page does.
 No Rust. Three library files, `ui-presentations.lisp`, `ui-commands.lisp`
 and `inspector.lisp`, and the tiles in `ui-viewers.lisp`; in the page, tiles,
 buttons, menus and presentations, and one more version of the display
-protocol, since a viewer's node changed shape. The tutorial's code is now a
-file, `tests/tutorials/tower-of-hanoi.lisp`, which the tests type into the
-listener; a Node test steps the puzzle to move 8 and compares the screen as
-text. At the end of this step the tutorial still needed the inks of a
-theme (`shade`, which chapter 113 built in step F) and dragging a value
-into an editor (chapter 121). What it still needs are the systems and the
-browser of phase 7.
+protocol, since a viewer's node changed shape. The tests type the
+tutorial's code into the listener, at first from a copy and since chapter 142
+from the tutorial's text; a Node test steps the puzzle to move 8 and compares
+the screen as text. At the end of this step the tutorial still needed the
+inks of a theme (`shade`, which chapter 113 built in step F), dragging a value
+into an editor (chapter 121), and the systems and the browser of phase 7
+(chapters 132 and 136).

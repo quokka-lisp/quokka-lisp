@@ -48,9 +48,9 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The phase this build implements, for the banner.
 ///
-/// Phase 6's gate, the Rolodex tutorial run as written and surviving a
-/// reload, passes (#297, 3 Dec 2026); phase 5 is complete (#199).
-pub const PHASE: &str = "6 · Tables, fields and stores";
+/// Phase 7's gate, the Tower of Hanoi and Rolodex tutorials followed in full
+/// from their own text, is `scripts/smoke-wasm.mjs` (#332).
+pub const PHASE: &str = "7 · The environment";
 
 #[cfg(test)]
 #[path = "unit/lib.rs"]

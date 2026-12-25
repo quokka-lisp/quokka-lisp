@@ -340,7 +340,9 @@ dragged, chapter 138 adds commits of a system's definitions, rolling back
 to one, and save points of the whole world, chapter 139 writes a
 system as files that another world can load, chapter 140 puts one into
 a web page that runs by itself, and chapter 141 gives the debugger a tile,
-in which a failed call is mended and made again.
+in which a failed call is mended and made again. Chapter 142 meets the
+phase's gate: the Tower of Hanoi and the Rolodex tutorials, followed from
+their own text to the end. File sync is still to come.
 
 The last chapter, *The environment, on paper*, is the design of what a
 person sees and uses once the phases are done, written before phase 4
@@ -491,6 +493,7 @@ Each chapter answers one question.
 | 139 | [A system written as files](part-15-environment/139-a-system-written-as-files.md) | How does a program leave its world as text, with the values that belong to it and without the data that does not? |
 | 140 | [An application as a web page](part-15-environment/140-an-application-as-a-web-page.md) | How does someone without Quokka run your program, from one file and with nothing in it that you did not mean to send? |
 | 141 | [The debugger in a tile](part-15-environment/141-the-debugger-in-a-tile.md) | How do you mend a failed call with the mouse, and have a reload do it again, when the debugger runs in another thread than the screen? |
+| 142 | [Two tutorials, followed to the end](part-15-environment/142-two-tutorials-to-the-end.md) | How do you test a tutorial from its own text, and what does that find that a copy of its code does not? |
 | — | [The environment, on paper](looking-ahead/the-environment-on-paper.md) | What did we decide a person would see and use once phases 4 to 8 are built, and what changes when a program is a live database of definitions instead of a pile of files? |
 
 Chapters 3 and 4 come before 5 and 6 because of the contracts-first rule: 3
@@ -503,11 +506,10 @@ The language, the compiler that compiles itself, objects, conditions,
 processes, the display, and as much of the environment as the Tower of
 Hanoi and Rolodex tutorials need are built. Four things are still to come:
 
-1. Phase 7, the environment proper: the browser and an editor of
-   definitions, desktops and switching between them, history, systems and
-   export, the debugger's own viewer, and file sync. *The environment, on
-   paper* describes them as designed. Its gate is the Tower of Hanoi and
-   the Rolodex run in full, systems, history, commits and export included.
+1. What is left of phase 7, the environment proper. Its gate, the Tower of
+   Hanoi and the Rolodex run in full, is met (chapter 142). File sync, which
+   keeps a system's packages as files in a folder, such as a Git checkout,
+   is not built. *The environment, on paper* describes it as designed.
 2. The rest of phase 8, whose gate is the Quokka Hop tutorial. Viewers drawn
    every frame, keys as events and the drawing functions exist; the name of
    a key, a key-up when a tile loses the focus, sound, images, and telling a

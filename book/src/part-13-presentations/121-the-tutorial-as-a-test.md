@@ -189,9 +189,11 @@ posting an event that names the editor, the presentation and the caret:
 
 The world writes the object there as `prin1` prints it, read in the
 editor's package, so that `(solve 3)`'s list dropped into a form reads back
-as the same list. A space goes on either side where the text would
-otherwise run into a token, so that a list dropped after `(length` gives
-`(length ((0 . 2) ...))` and not `(length((0 . 2) ...))`. An object with no
+as the same list. A list or a symbol gets a quote in front, since what is in
+the editor is code; at first it did not, and chapter 142 tells what came of
+that. A space goes on either side where the text would otherwise run into a
+token, so that a list dropped after `(length` gives
+`(length '((0 . 2) ...))` and not `(length'((0 . 2) ...))`. An object with no
 readable printing comes out as `#<...>`. Refusing it would be the other
 choice, but it would leave the person wondering why nothing happened, and
 the reader's complaint says it plainly. The disks cannot be dragged yet: the
@@ -251,10 +253,11 @@ still come back as text.
 ## The test
 
 `scripts/smoke-wasm.mjs`, which runs the browser bundle in Node with the
-renderer's model and writes the screen out as text (chapter 99), now walks
-the tutorial in order. It splits `tests/tutorials/tower-of-hanoi.lisp` at
-its blank lines and types each form into the listener, then checks, in
-order:
+renderer's model and writes the screen out as text (chapter 99), walks the
+tutorial in order. As built in this step it typed a copy of the tutorial's
+code, kept in a file of its own, into the listener form by form; since
+chapter 142 it reads the tutorial itself, and goes on to the systems, commits
+and export that phase 5 left out. In phase 5 it checked, in order:
 
 1. The prompt becomes `HANOI> `.
 2. `(solve 3)`, `(length (solve 10))`, `(car (last (positions 3)))` and the
@@ -322,8 +325,9 @@ puzzle has no line in the step benchmark; the profiler counted about
 
 ## What is still missing?
 
-The gate excludes what phase 7 builds: systems, the browser, the history
-viewer and export. A disk in the picture cannot be dragged. A border between
+This gate excluded what phase 7 has built since: systems, the browser, the
+history viewer and export, which chapter 142 adds. A disk in the picture
+cannot be dragged. A border between
 tiles cannot be dragged yet, though the minimum size is ready for it. The
 listener journal brings back values as text. And the walk through the
 tutorial runs against the renderer's model in Node, not the page itself: the

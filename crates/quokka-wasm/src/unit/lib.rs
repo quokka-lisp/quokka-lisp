@@ -2020,6 +2020,9 @@ fn desktops_each_keep_their_own_tiles() {
     // back with F8 finds the inspector with it again, not the first tile.
     let inspected = at_listener(&mut q, &back, "(inspect 42)");
     assert!(inspected.contains("\"Inspector · fixnum\""), "{inspected}");
+    // What it is, in words, and no table of its type (#274).
+    assert!(inspected.contains("\"a fixnum\n"), "{inspected}");
+    assert!(!inspected.contains("4611686018427387903"), "{inspected}");
     let inspector = focused(&inspected);
     assert_ne!(inspector, second_form, "{inspected}");
     let first_button = node_id(&inspected, "BUTTON", " (:LABEL \"Desktop 1\" :ENABLED T")
@@ -2768,12 +2771,43 @@ fn node_id(messages: &str, kind: &str, after: &str) -> Option<u64> {
     None
 }
 
+const HANOI: &str = include_str!("../../../../docs/tutorials/tower-of-hanoi.md");
+const ROLODEX: &str = include_str!("../../../../docs/tutorials/rolodex.md");
+
+/// The forms of a tutorial's program, in SECTIONS, taken from its text: its
+/// `lisp` blocks, a blank line between forms (#274). `scripts/tutorials.mjs`
+/// reads them the same way.
+fn tutorial_program(text: &str, sections: std::ops::RangeInclusive<u32>) -> Vec<String> {
+    let mut section = 0;
+    let mut block: Option<String> = None;
+    let mut forms = Vec::new();
+    let mut fenced = false;
+    for line in text.lines() {
+        if line.starts_with("```") {
+            fenced = !fenced;
+            if let Some(code) = block.take() {
+                forms.extend(code.split("\n\n").map(|form| form.trim().to_string()));
+            } else if fenced && line == "```lisp" && sections.contains(&section) {
+                block = Some(String::new());
+            }
+        } else if let Some(code) = &mut block {
+            code.push_str(line);
+            code.push('\n');
+        } else if let Some(heading) = line.strip_prefix("## ").filter(|_| !fenced) {
+            let number = heading.split('.').next().and_then(|n| n.parse().ok());
+            section = number.unwrap_or(section);
+        }
+    }
+    assert!(!forms.is_empty(), "no program in sections {sections:?}");
+    forms
+}
+
 /// The Tower of Hanoi tutorial's code, typed into the listener as one
 /// entry, and then `open-viewer`: the tile with the focus, the listener, is
 /// split and the puzzle shown beside it with its command bar.
 fn hanoi() -> (Quokka, String) {
     let (mut q, first) = listener();
-    let program = include_str!("../../../../tests/tutorials/tower-of-hanoi.lisp");
+    let program = &tutorial_program(HANOI, 1..=6).join("\n\n");
     let after = type_in(&mut q, focused(&first), program, "Enter");
     assert!(after.contains("STEP-FORWARD"), "{after}");
     let opened = type_in(
@@ -3055,7 +3089,7 @@ fn the_command_line_runs_commands_by_name() {
         " (:TEXT \"\" :START 0 :END 0 :KEYS (\"Enter\" \"Escape\"))",
     )
     .expect("the command line's editor");
-    let program = include_str!("../../../../tests/tutorials/tower-of-hanoi.lisp");
+    let program = &tutorial_program(HANOI, 1..=6).join("\n\n");
     let after = type_in(&mut q, focused(&first), program, "Enter");
     let opened = type_in(
         &mut q,
@@ -3096,7 +3130,7 @@ fn the_command_line_names_what_it_could_mean() {
         " (:TEXT \"\" :START 0 :END 0 :KEYS (\"Enter\" \"Escape\"))",
     )
     .expect("the command line's editor");
-    let program = include_str!("../../../../tests/tutorials/tower-of-hanoi.lisp");
+    let program = &tutorial_program(HANOI, 1..=6).join("\n\n");
     let after = type_in(&mut q, focused(&first), program, "Enter");
     let opened = type_in(
         &mut q,
@@ -4720,8 +4754,10 @@ fn a_move_sends_one_disk() {
 }
 
 /// The tutorial's section 2: a result is a presentation, and dragged into
-/// an editor it is written there as it reads back, spaced from the token
-/// before it.
+/// an editor it is written there, quoted, since what is in the editor is
+/// code (#274), and spaced from the token before it. After a quote that is
+/// there already it gets no second one, a number needs none, and the
+/// command line, which holds no Lisp, gets the text alone.
 #[test]
 fn a_presentation_dropped_in_an_editor_is_written_there() {
     let (mut q, first) = listener();
@@ -4737,8 +4773,43 @@ fn a_presentation_dropped_in_an_editor_is_written_there() {
     ));
     let dropped = settle(&mut q);
     assert!(
-        dropped.contains(":EDIT (7 7 \" (1 2 A)\" \"\")"),
+        dropped.contains(":EDIT (7 7 \" '(1 2 A)\" \"\")"),
         "{dropped}"
+    );
+    edit(&mut q, editor, "(length '");
+    q.post_event(&format!(
+        "(:drop :target {editor} :source {value} :start 9)"
+    ));
+    let quoted = settle(&mut q);
+    assert!(quoted.contains(":EDIT (9 9 \"(1 2 A)\" \"\")"), "{quoted}");
+    let line = command_line(&first);
+    q.post_event(&format!("(:drop :target {line} :source {value} :start 0)"));
+    let command = settle(&mut q);
+    assert!(
+        command.contains(":EDIT (0 0 \"(1 2 A)\" \"\")"),
+        "{command}"
+    );
+    edit(&mut q, editor, "");
+    let shown = type_in(&mut q, editor, "(+ 40 2)", "Enter");
+    let number = node_id(&shown, "PRESENTATION", "").expect("the number");
+    let next = focused(&shown);
+    q.post_event(&format!("(:drop :target {next} :source {number} :start 0)"));
+    let plain = settle(&mut q);
+    assert!(plain.contains(":EDIT (0 0 \"42\" \"\")"), "{plain}");
+    // A symbol: quoted as an argument, and not as the name of a call.
+    let shown = type_in(&mut q, next, "'solve", "Enter");
+    let symbol = node_id(&shown, "PRESENTATION", "").expect("the symbol");
+    let last = focused(&shown);
+    edit(&mut q, last, "(");
+    q.post_event(&format!("(:drop :target {last} :source {symbol} :start 1)"));
+    let call = settle(&mut q);
+    assert!(call.contains(":EDIT (1 1 \"SOLVE\" \"\")"), "{call}");
+    edit(&mut q, last, "(list ");
+    q.post_event(&format!("(:drop :target {last} :source {symbol} :start 6)"));
+    let argument = settle(&mut q);
+    assert!(
+        argument.contains(":EDIT (6 6 \"'SOLVE\" \"\")"),
+        "{argument}"
     );
 }
 
@@ -5424,12 +5495,8 @@ fn files_reach_the_image_host_and_the_page() {
 #[test]
 fn the_rolodex_survives_a_reload() {
     let (mut q, first) = listener();
-    let program = include_str!("../../../../tests/tutorials/rolodex.lisp");
-    let forms: Vec<&str> = program
-        .split("\n\n")
-        .map(str::trim)
-        .filter(|f| !f.is_empty() && !f.starts_with(';'))
-        .collect();
+    let program = tutorial_program(ROLODEX, 1..=8);
+    let forms: Vec<&str> = program.iter().map(String::as_str).collect();
     let shown = type_forms(&mut q, &first, &forms);
     let shown = type_forms(
         &mut q,

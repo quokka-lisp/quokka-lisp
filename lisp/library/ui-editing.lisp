@@ -1153,8 +1153,10 @@
 ;;;
 ;;; The tutorial's `(solve 3)` prints a list, and the list is a
 ;;; presentation: dragged into an editor, it is written into the text where
-;;; it is dropped, as `prin1` writes it in the editor's package, so that it
-;;; reads back as the same list. The page sends `(:drop :target editor
+;;; it is dropped, as `prin1` writes it in the editor's package. In an editor
+;;; of Lisp the text is code, and a list or a symbol dropped there is quoted
+;;; (#274): `(length )` becomes `(length '((0 . 2) ...))`, which is about the
+;;; list, and not a call of `(0 . 2)`. The page sends `(:drop :target editor
 ;;; :source record :start place)`, the place in characters. An object that
 ;;; has no readable printing comes out as `#<...>`, which the person sees
 ;;; and the reader would refuse; refusing the drop would hide why. CLIM
@@ -1169,12 +1171,27 @@
         (let* ((text (editor-text editor))
                (at (min (or (event-start event) (editor-start editor) (length text))
                         (length text)))
+               (object (presentation-object presentation))
                (printed (let ((*package* (or (editor-package editor) *package*)))
-                          (prin1-to-string (presentation-object presentation)))))
+                          (prin1-to-string object))))
+          ;; A field, or the command line, has no package: it holds no Lisp.
+          (when (and (editor-package editor)
+                     (%evaluates-to-another-p object)
+                     (not (and (> at 0)
+                               ;; After `(` a symbol is the name of what is called.
+                               (find (char text (- at 1)) (if (symbolp object) "'`(" "'`")))))
+            (setq printed (concatenate 'string "'" printed)))
           (replace-editor-text editor at at (%spaced printed text at))
           (focus-record editor)
           t)
         nil)))
+
+;;; Would OBJECT, written as code, be evaluated to something else? A list is
+;;; a call and a symbol a variable; a number, a string and a keyword are
+;;; themselves.
+(defun %evaluates-to-another-p (object)
+  (or (consp object)
+      (and object (symbolp object) (not (eq object t)) (not (keywordp object)))))
 
 ;;; PRINTED, to go into TEXT at AT, with a space on either side where it
 ;;; would otherwise run into a token: `(length` and `)` around a dropped
