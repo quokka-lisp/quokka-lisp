@@ -8,8 +8,8 @@
 > does to the world exactly what was done to the text. It is also the text
 > a system's export writes, one file per package (chapter 139).
 
-*Status: done, step B2 of phase 7 (#334). Writing this text to a home
-directory on each commit is step G (#330) and is not built yet.*
+*Status: done, step B2 of phase 7 (#334). Chapter 143 writes a package to a
+file on each commit, and reads the file back.*
 
 ## Why one text
 

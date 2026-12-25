@@ -1077,6 +1077,8 @@ impl<'a, 'h> Vm<'a, 'h> {
             Some("%JOURNAL")
         } else if index == primitives::index(primitives::Prim::JournalEntries) {
             Some("%JOURNAL-ENTRIES")
+        } else if index == primitives::index(primitives::Prim::WriteSource) {
+            Some("%WRITE-SOURCE")
         } else {
             None
         };

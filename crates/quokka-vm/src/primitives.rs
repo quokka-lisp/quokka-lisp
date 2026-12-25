@@ -246,6 +246,7 @@ pub enum Prim {
     ProcessAllowanceSpentP = 184,
     StringFindChars = 185,
     StringCopyChars = 186,
+    WriteSource = 187,
 }
 
 impl Prim {
@@ -903,6 +904,14 @@ const TABLE: &[(Prim, &str, Arity)] = &[
         "%STRING-COPY-CHARS",
         Arity::Exactly(5),
     ),
+    // ---- writing a file (phase 7 step G, #330) -----------------------------
+    //
+    // The other half of `%read-source`: a system whose home is a directory is
+    // written there when it is committed (`file-sync.lisp`). A request, since
+    // the files are the host's, and one it may refuse: a world writes only
+    // where whoever started it said it may. The argument is the file's name
+    // and its whole text, a line apart.
+    (Prim::WriteSource, "%WRITE-SOURCE", Arity::Exactly(1)),
 ];
 
 /// The event that wakes the command loop to run what was posted to it.
@@ -1795,7 +1804,8 @@ pub fn call_slice<'h>(
         | Prim::Display
         | Prim::AwaitEvent
         | Prim::Journal
-        | Prim::JournalEntries => Err(EvalError::Fault {
+        | Prim::JournalEntries
+        | Prim::WriteSource => Err(EvalError::Fault {
             operator: name,
             detail: "asks the host for something, which only compiled code can do: \
                      the interpreter is the bootstrap evaluator and has no I/O",

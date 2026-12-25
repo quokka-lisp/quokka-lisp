@@ -9,7 +9,7 @@
 > careful copy does not.
 
 *Status: done, step I of phase 7 (#332, #274). Phase 7's gate is met. File
-sync (#330) follows as a step of its own.*
+sync (#330), which no tutorial uses, followed it (chapter 143).*
 
 ## The copy
 

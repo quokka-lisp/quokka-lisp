@@ -115,8 +115,9 @@
 ;;; starts. The forms are read as the listener reads an entry, from a
 ;;; string stream that notes where each began, with `*read-eval*` false:
 ;;; this is a second reading of text the listener will read again, and a
-;;; `#.` must not run twice. What reading signals is signalled.
-(defun %cut-package-text (text package)
+;;; `#.` must not run twice. What reading signals is signalled. With LAST,
+;;; a function of a form, nothing after the first form it is true of is read.
+(defun %cut-package-text (text package &optional last)
   (let ((in (make-string-input-stream text))
         (limit (length text))
         (end (list :end))
@@ -129,7 +130,8 @@
         (when (eq form end) (return (nreverse stretches)))
         (multiple-value-bind (cut cut-start)
             (%place-text-cut (list text start (%stream-position in) limit))
-          (push (list form cut cut-start) stretches))))))
+          (push (list form cut cut-start) stretches))
+        (when (and last (funcall last form)) (return (nreverse stretches)))))))
 
 ;;; The margin for STRETCHES, read in PACKAGE: each one labelled with the
 ;;; definition the world has under its kind and name, or as new, or with

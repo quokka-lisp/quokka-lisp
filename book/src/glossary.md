@@ -62,6 +62,9 @@ called *quasiquotation*, after Quine's corner quotes. ([15](part-2-reading-and-r
 <a id="backtrace"></a>
 **Backtrace.** The calls in progress at some moment, innermost first, each with its function and the arguments it was called with: how a program got to where it failed. In Quokka every [call frame](#call-frame) keeps its call so that a backtrace can be read, and `quokka-debug:print-backtrace` prints one a line, `0: (FOO 1 2)`, as SBCL's does. ([86](part-10-frames/86-frames-keep-their-calls.md))
 
+<a id="base"></a>
+**Base.** In a [three-way merge](#three-way-merge), the text both sides started from. Quokka keeps one for each file of a system's [home](#home): what the file held when the world last wrote or read it. ([143](part-15-environment/143-a-home-on-the-disk.md))
+
 <a id="baseline"></a>
 **Baseline.** A file of what a test should print, kept beside it and compared with what it does print. Each of Quokka's differential test files has one, written by SBCL, and every way of running the file must print it. ([12](part-2-reading-and-running/12-agreeing-with-something-else.md), [33](part-5-the-image/33-two-evaluators-one-answer.md))
 
@@ -558,6 +561,9 @@ slots follow. Cons cells have none.
 **Heap.** The region of memory where values too big for a single word live. In
 Quokka it is an array of 64-bit words the VM owns.
 ([3](part-1-substrate/03-what-is-alive.md))
+
+<a id="home"></a>
+**Home.** The directory a [system](#system-asdf)'s packages are kept in as files, one for each. A commit writes the files that changed, and `read-system-home` installs what was changed in them. It belongs to a world, not to the program. ([143](part-15-environment/143-a-home-on-the-disk.md))
 
 <a id="homoiconicity"></a>
 **Homoiconicity.** A language whose programs are written in its own data
@@ -1390,6 +1396,9 @@ uses the low three bits, which are free because heap objects are aligned to
 
 <a id="thread-local-storage"></a>
 **Thread-local storage.** A block of memory each thread has for itself. SBCL keeps there a thread's own value of each special variable it binds, at an index the variable has in every thread; Quokka does the same with a *bindings vector* per process, so a switch between processes changes one register and touches no binding. ([105](part-13-presentations/105-a-value-cell-for-each-process.md))
+
+<a id="three-way-merge"></a>
+**Three-way merge.** Bringing together two changed copies of a text with the help of a third, the [base](#base) both came from: what only one side changed is taken, and what both changed differently is a conflict for a person to settle. `diff3` and Git do it by lines, and Quokka by definitions. ([143](part-15-environment/143-a-home-on-the-disk.md))
 
 <a id="tier"></a>
 **Tier.** One of the three stages in which Quokka's Common Lisp subset grows, each the minimum needed to unlock a phase. Tier 0 is enough to run the compiler; tier 1 is the self-hosting core, with packages, the reader and printer in Lisp, bignums, floats and arrays; tier 2 is what the environment needs. Most of tier 2 is built: CLOS, conditions and restarts, the debugger, streams a program defines and `loop`. The rest of `format`, the pretty printer and pathnames are still to come. ([34](part-6-self-hosting/34-standing-on-its-own.md), [73](part-7-objects/73-classes.md), [107](part-13-presentations/107-loop.md))

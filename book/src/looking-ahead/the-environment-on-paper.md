@@ -472,6 +472,7 @@ the first steps of phase 7, have built much of it since, as designed:
 | a system exported as files, saved values, and private data that stays | chapter 139 |
 | an application as a web page, locked or open, that stops with a message and a report | chapter 140 |
 | the debugger on the screen, and the restart that suggests a nearby name | chapter 141 |
+| a system's home, written by a commit and read back by definitions, in the terminal | chapter 143 |
 | the six functions of the viewer protocol, under the names proposed above | `ui-viewers.lisp`; chapters 111, 112 and 121 tell the ones they use |
 
 Some of it was built differently from the design. Who-calls is not a
@@ -489,8 +490,8 @@ text as it was typed (chapter 141). A world keeps two journals, one for listener
 for the data of journalled stores, after phase 5 had built three
 (chapter 117).
 
-Still ahead, for phases 7 and 8 (the environment, then games): a system's
-home and a commit that writes to it, change sets, pruning history, an
+Still ahead: a home for a system in a browser's world, change sets, pruning
+history, an
 exported page that keeps what its user does, the copy of a
 world for changing the compiler, sound, and replaying a world from the
 host's recorded answers.

@@ -114,10 +114,16 @@ form and comparing every answer with the one the tutorial prints, through
 that is opened and used. On the way eight mistakes in the tutorials were
 corrected; a list or a symbol dragged into a Lisp editor is written there
 with a quote; and the inspector shows a number as itself and its class
-([#274](https://github.com/quokka-lisp/quokka-lisp/issues/274)). File sync
-([#330](https://github.com/quokka-lisp/quokka-lisp/issues/330)) is still to
-come.
+([#274](https://github.com/quokka-lisp/quokka-lisp/issues/274)).
 
+- **A system's home on the disk**
+  ([#330](https://github.com/quokka-lisp/quokka-lisp/issues/330)). In the
+  terminal, `set-system-home` names a directory, a commit writes the packages
+  that changed there, and `read-system-home` installs what was changed in the
+  files, definition by definition, with a definition changed on both sides
+  shown as a conflict. What stands between definitions stays byte for byte.
+  A world writes only where `--allow-write DIR` lets it, and there only
+  visible `.lisp` files.
 - **An editor of one definition**
   ([#324](https://github.com/quokka-lisp/quokka-lisp/issues/324)). *Edit* in
   the inspector, *Edit Definition* on a definition, `(ed 'name)` and *New

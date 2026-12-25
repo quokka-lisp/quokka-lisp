@@ -220,7 +220,8 @@ fn the_table_order_is_pinned() {
             "%PROCESS-ALLOW-STEPS",
             "%PROCESS-ALLOWANCE-SPENT-P",
             "%STRING-FIND-CHARS",
-            "%STRING-COPY-CHARS"
+            "%STRING-COPY-CHARS",
+            "%WRITE-SOURCE"
         ]
     );
 }

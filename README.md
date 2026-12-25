@@ -133,8 +133,8 @@ mdbook serve book --open     # needs `cargo install mdbook`; optional
 Seven of the nine phases on the roadmap are finished, the last on 3 Dec
 2026, when the Rolodex tutorial first ran as written. Phase 7, the
 environment you would do daily work in, has met its gate, the Tower of
-Hanoi and the Rolodex followed to the end, and has one step left, keeping a
-system as files in a folder: a definition has an editor of
+Hanoi and the Rolodex followed to the end, and a system can be kept as files
+in a folder, such as a Git checkout: a definition has an editor of
 its own, which installs it on Cmd-Enter, a browser lists every package's
 definitions, a package opens as one text whose install changes only
 what was changed in it, the screen has desktops, one per task, and F1

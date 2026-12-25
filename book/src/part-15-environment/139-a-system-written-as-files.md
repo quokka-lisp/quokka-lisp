@@ -377,8 +377,9 @@ that is the printer. An export of a thousand objects takes some ten seconds
 (#343).
 
 A system does not say which other systems it needs, so an export of one that
-uses another's packages loads only where those exist. Files that have come
-from someone else can be loaded, and nothing yet compares them with what a
-world has, definition by definition; that comes with a system's home (#330).
+uses another's packages loads only where those exist. An export goes one
+way: loading files that have come from someone else defines everything in
+them. Comparing them with what a world has, definition by definition, is
+what a system's home does (chapter 143).
 And your friend needs Quokka. A program for someone who does not have it is a
 web page, which chapter 140 makes.

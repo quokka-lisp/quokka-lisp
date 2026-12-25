@@ -190,6 +190,7 @@
 - [An application as a web page](part-15-environment/140-an-application-as-a-web-page.md)
 - [The debugger in a tile](part-15-environment/141-the-debugger-in-a-tile.md)
 - [Two tutorials, followed to the end](part-15-environment/142-two-tutorials-to-the-end.md)
+- [A home on the disk](part-15-environment/143-a-home-on-the-disk.md)
 
 # Looking ahead
 

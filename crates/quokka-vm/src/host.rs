@@ -109,6 +109,19 @@ pub trait Host {
     /// Natively this is `std::fs`; under WASI it is the WASI filesystem.
     fn read_source(&mut self, name: &str) -> Result<String, HostError>;
 
+    /// Answer a [`Request::WriteSource`]: make TEXT the whole of the Lisp
+    /// source file NAME, or say why not (#330).
+    ///
+    /// By default it is refused. Reading is asked of every host, since a
+    /// world is built from files; writing is for a host that was told where
+    /// a world may, and one that was not told must not guess.
+    fn write_source(&mut self, name: &str, text: &str) -> Result<(), HostError> {
+        let _ = text;
+        Err(HostError::Denied(format!(
+            "{name}: this world may write no files"
+        )))
+    }
+
     /// Answer a [`Request::ReadConsole`]: the next line from whoever is at
     /// the console, with its newline, after showing PROMPT; `None` at the
     /// end of the input (#131).
@@ -247,6 +260,7 @@ pub mod request {
         "%DISPLAY",
         "%JOURNAL",
         "%JOURNAL-ENTRIES",
+        "%WRITE-SOURCE",
     ];
 }
 
@@ -295,6 +309,10 @@ pub enum Request {
     /// length in characters, a colon and itself, one after another
     /// ([`encode_entries`]).
     JournalEntries(String),
+    /// A Lisp source file to write: its name, and all of its text. Made by
+    /// `%write-source` (#330). Answered with an empty string once the file
+    /// is written.
+    WriteSource(String, String),
 }
 
 /// ENTRIES as `%journal-entries` answers them: each its length in
@@ -386,6 +404,10 @@ fn decode<'h>(mc: &Mutation<'h>, record: Value<'h>) -> Option<Request> {
     }
     if mc.symbol_is(kind, "%JOURNAL-ENTRIES") {
         return Some(Request::JournalEntries(text));
+    }
+    if mc.symbol_is(kind, "%WRITE-SOURCE") {
+        let (name, source) = text.split_once('\n').unwrap_or((text.as_str(), ""));
+        return Some(Request::WriteSource(name.to_string(), source.to_string()));
     }
     None
 }
@@ -653,6 +675,7 @@ pub fn serve_request(heap: &mut Heap, host: &mut dyn Host, at: usize, request: R
             Ok(String::new())
         }
         Request::JournalEntries(kind) => Ok(encode_entries(&host.journal_entries(&kind))),
+        Request::WriteSource(name, text) => host.write_source(&name, &text).map(|()| String::new()),
     };
     reply_in_order(heap, at, reply.map(Some))
 }

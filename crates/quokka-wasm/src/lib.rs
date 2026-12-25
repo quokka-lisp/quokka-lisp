@@ -558,6 +558,10 @@ impl Quokka {
                 Ok(Some(String::new()))
             }
             Request::ReadSource(name) => Err(HostError::NotFound(name)),
+            // A page has no disk to write to; a file leaves by a download.
+            Request::WriteSource(name, _) => Err(HostError::Denied(format!(
+                "{name}: a world in a browser writes no files"
+            ))),
             // The page has no console: the end of the input, as for any
             // host with nobody at one (#131). The environment's listener
             // is the console in the page, through its own stream (#141).

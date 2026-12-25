@@ -175,6 +175,10 @@ quokka> (hello)
   adds a file or a directory; both go before the world's name:
   `quokka --allow-read ~/lisp world.qi`. A file must also be a regular file
   of at most 16 MB.
+- **A world writes no files unless you say where** (#330).
+  `quokka --allow-write DIR world.qi` lets it write in DIR, and read there:
+  only files named `.lisp`, and none in a directory whose name begins with a
+  dot, such as `.git`. This is for a system's home, below.
 - **A form is given up after 5,000,000 steps**, about a third of a second,
   because nothing can interrupt a form yet and a REPL that hangs is worse.
   `--budget N` gives a form N steps and `--budget 0` as many as it takes:
@@ -378,6 +382,25 @@ value that cannot be written, or a private object outside its private
 store, stops the export and shows the way to it. A method on
 `quokka-stores:object-for-export` says what is written in an object's
 place.
+In the terminal a system can have a **home**, a directory such as a Git
+checkout (#330). Start the world with `--allow-write` naming it, and
+`(quokka-ui:set-system-home "shop" "src/shop")` once; from then on
+`commit-system` writes the packages that changed, leaving what stands
+between the definitions as it is. After a `git pull`, or a change made in
+another editor, `(quokka-ui:read-system-home "shop")` installs what changed
+in the files and removes what was taken out. A definition changed on both
+sides is a conflict: it lists them and installs none, and
+`:conflicts :file` or `:conflicts :world` says whose to take. A commit
+refuses to write over a file it has not read. To take up a checkout in a
+new world, `(load "src/shop/system.lisp")`, set the home, and read it once.
+A new package that came with a pull is loaded by hand first,
+`(load "src/shop/extra.lisp")`, and added to the `define-system` if that
+did not come with the pull. Save the world afterwards (`:save`): it
+holds the text the files are compared with. Reading and writing a system of
+more than a few dozen functions takes more steps than a form is allowed, so
+start the world with `--budget 0`. In a browser, which has no disk, a system
+with a home cannot be committed: `(quokka-ui:set-system-home "shop" nil)`
+takes the home away.
 *Export As Web Page shop*, or `(quokka-ui:export-as-web-page "shop")`,
 makes one HTML file, `shop.html`, that runs the system's main view in any
 browser from a double click (#329). It has the same files loaded into a new
@@ -537,7 +560,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3891 :REPLACED 2745)`, and the numbers
+- Every rebuild reports `(:FORMS 3936 :REPLACED 2785)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with four hundred times an ordinary form's step budget (two billion steps;
   sixty times until #125, a hundred until #206, 150 until phase 5's step H,

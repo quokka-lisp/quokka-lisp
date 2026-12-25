@@ -139,8 +139,8 @@ The rebuild answers with a report of how many forms it compiled and how many
 names it replaced. The first rebuild reported `(:FORMS 373 :REPLACED 316)`,
 and chapter 43 made it 421 and 348. The number is asserted by `rebuild` in
 `differential.rs`, which makes every rebuilt world the tests use, so every
-library form added since has had to change it on purpose. On 25 Dec 2026 it
-was `(:FORMS 3891 :REPLACED 2745)`.
+library form added since has had to change it on purpose. On 26 Dec 2026 it
+was `(:FORMS 3936 :REPLACED 2785)`.
 
 ## What the first rebuild found
 

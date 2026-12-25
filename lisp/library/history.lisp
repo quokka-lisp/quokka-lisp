@@ -104,6 +104,8 @@
 ;;; next number. An error if nothing changed since the last commit, as Git
 ;;; refuses an empty commit: a commit that marks nothing new only makes the
 ;;; history longer to read.
+(defvar %commit-function nil)
+
 (defun commit-system (system message)
   (let ((system (find-system system)))
     (unless (and (stringp message) (string/= (string-trim '(#\Space #\Tab #\Newline) message) ""))
@@ -114,6 +116,9 @@
             (error "Nothing in ~A has changed since commit ~D, so there is nothing to commit."
                    (system-name system) (commit-number last))
             (error "~A has no definitions to commit." (system-name system))))
+      ;; Its files first, if it has a home (`file-sync.lisp`, #330): a
+      ;; commit that could not be written is not made.
+      (when %commit-function (funcall %commit-function system))
       (let ((commit (make-instance 'commit
                                    :system (system-name system)
                                    :number (if last (+ (commit-number last) 1) 1)

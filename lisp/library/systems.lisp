@@ -30,7 +30,11 @@
    ;; Its commits, the newest first (`history.lisp`, #328). Kept when
    ;; the system is defined again, as every other slot is not: a commit
    ;; is history, not an option of the `define-system`.
-   (commits :initform nil :accessor %system-commits)))
+   (commits :initform nil :accessor %system-commits)
+   ;; The directory it is kept in, and its files there (`file-sync.lisp`,
+   ;; #330). Kept as its commits are, and for the same reason.
+   (home :initform nil :accessor %system-home)
+   (home-files :initform nil :accessor %system-home-files)))
 
 (defmethod print-object ((system system) stream)
   (print-unreadable-object (system stream :type t)

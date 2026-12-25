@@ -108,6 +108,23 @@ impl Host for NativeHost {
             _ => HostError::Other(e.to_string()),
         })
     }
+
+    /// A source file, written for a world whose system has a home on this
+    /// disk (#330): only where `--allow-write` said ([`writable`]), and
+    /// whole or not at all.
+    ///
+    /// The text goes into a new file beside the old one, which then takes
+    /// its name. A rename is one act of the file system, so a crash or a
+    /// full disk leaves the old file or the new one, never half of one.
+    fn write_source(&mut self, name: &str, text: &str) -> Result<(), HostError> {
+        let grants = WRITE_GRANTS.get().map(Vec::as_slice).unwrap_or(&[]);
+        let base = GRANTS.get().and_then(|g| g.first().cloned());
+        let file = writable(grants, &base.unwrap_or_default(), name)?;
+        write_whole(&file, text).map_err(|e| match e.kind() {
+            io::ErrorKind::PermissionDenied => HostError::Denied(name.to_string()),
+            _ => HostError::Other(format!("{name}: {e}")),
+        })
+    }
 }
 
 /// The directories this process's worlds may read from: the current one
@@ -172,8 +189,94 @@ pub(crate) fn permitted(grants: &[PathBuf], base: &Path, name: &str) -> Result<P
     }
 }
 
-/// Take `--root DIR` and `--allow-read PATH` out of the arguments and make
-/// them the process's grants; what is left is the command.
+/// The directories this process's worlds may write in: what `--allow-write`
+/// named, and without it none (#330).
+pub(crate) static WRITE_GRANTS: OnceLock<Vec<PathBuf>> = OnceLock::new();
+
+/// Where to write the source file NAME, if a world granted GRANTS may.
+///
+/// Judged as [`permitted`] judges reading, by where the name leads; but the
+/// file, and directories on the way to it, may not be there yet. So the
+/// nearest part of the name that exists is resolved, links and all, and
+/// has to lie under a grant, and what comes after it must be plain names,
+/// which can lead nowhere else.
+///
+/// Two more rules, because a directory one may write in is more than it
+/// looks. A checkout holds `.git/hooks`, whose files Git runs, so no name
+/// below a grant may begin with a dot; and it holds scripts and makefiles,
+/// so only a `.lisp` file is written, which is all a system's home needs.
+pub(crate) fn writable(grants: &[PathBuf], base: &Path, name: &str) -> Result<PathBuf, HostError> {
+    let refused = |why: &str| HostError::Denied(format!("{name}, {why}"));
+    let outside = "which is outside what this world may write (--allow-write DIR grants more)";
+    let asked = base.join(name);
+    let mut rest = Vec::new();
+    let mut at = asked.as_path();
+    let real = loop {
+        if let Ok(real) = at.canonicalize() {
+            break real;
+        }
+        match (at.components().next_back(), at.parent()) {
+            (Some(Component::Normal(part)), Some(parent)) => {
+                rest.push(part.to_os_string());
+                at = parent;
+            }
+            _ => return Err(refused(outside)),
+        }
+    };
+    let file = rest.iter().rev().fold(real, |path, part| path.join(part));
+    let Some(below) = grants.iter().find_map(|g| file.strip_prefix(g).ok()) else {
+        return Err(refused(outside));
+    };
+    let hidden = |part: Component<'_>| part.as_os_str().to_string_lossy().starts_with('.');
+    if below.components().any(hidden) {
+        return Err(refused("which is hidden, and a world writes no such file"));
+    }
+    if !file.extension().is_some_and(|e| e == "lisp") {
+        return Err(refused(
+            "which is not a .lisp file, the only kind a world writes",
+        ));
+    }
+    if file.exists() && !file.is_file() {
+        return Err(refused("which is not a file"));
+    }
+    Ok(file)
+}
+
+/// Make TEXT the whole of FILE, by way of a file beside it.
+fn write_whole(file: &Path, text: &str) -> io::Result<()> {
+    let folder = file.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(folder)?;
+    let old = std::fs::metadata(file).ok();
+    // A rename asks the directory and not the file, so it would replace
+    // one marked not to be written.
+    if old.as_ref().is_some_and(|m| m.permissions().readonly()) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let new = folder.join(format!(".{name}.{}.new", std::process::id()));
+    let written = (|| {
+        // `create_new` follows no link and takes no file that is there.
+        let mut out = std::fs::File::create_new(&new)?;
+        out.write_all(text.as_bytes())?;
+        if let Some(old) = &old {
+            out.set_permissions(old.permissions())?;
+        }
+        out.sync_all()?;
+        std::fs::rename(&new, file)
+    })();
+    if written
+        .as_ref()
+        .is_err_and(|e| e.kind() != io::ErrorKind::AlreadyExists)
+    {
+        let _ = std::fs::remove_file(&new);
+    }
+    written
+}
+
+/// Take `--root DIR`, `--allow-read PATH` and `--allow-write DIR` out of the
+/// arguments and make them the process's grants; what is left is the
+/// command. What a world may write it may read, or it could not see what it
+/// is about to replace.
 pub(crate) fn grant(arguments: Vec<String>) -> Vec<String> {
     let resolve = |flag: &str, path: Option<String>| -> PathBuf {
         let Some(path) = path else {
@@ -184,18 +287,31 @@ pub(crate) fn grant(arguments: Vec<String>) -> Vec<String> {
         std::fs::canonicalize(&path).unwrap_or_else(|e| usage_error(&format!("{flag} {path}: {e}")))
     };
     let (mut root, mut more, mut rest) = (None, Vec::new(), Vec::new());
+    let mut writes = Vec::new();
     let mut arguments = arguments.into_iter();
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--budget" => crate::world::set_budget(arguments.next()),
             "--root" => root = Some(resolve("--root", arguments.next())),
             "--allow-read" => more.push(resolve("--allow-read", arguments.next())),
+            "--allow-write" => {
+                let place = resolve("--allow-write", arguments.next());
+                if !place.is_dir() {
+                    usage_error(&format!(
+                        "--allow-write {}: not a directory",
+                        place.display()
+                    ));
+                }
+                more.push(place.clone());
+                writes.push(place);
+            }
             _ => rest.push(argument),
         }
     }
     let root = root.unwrap_or_else(|| resolve("the current directory", Some(".".to_string())));
     more.insert(0, root);
     GRANTS.set(more).expect("the grants are set once");
+    WRITE_GRANTS.set(writes).expect("the grants are set once");
     rest
 }
 
