@@ -138,6 +138,9 @@
   ((text :initform "" :initarg :text :accessor editor-text)
    (start :initform 0 :accessor editor-start)
    (end :initform 0 :accessor editor-end)
+   ;; What the page last reported, `(number . text)`, which its next report
+   ;; says the change from (`%reported-text`); nil before the first.
+   (reported :initform nil :accessor %editor-reported)
    ;; The package its names are read in, for an editor that holds Lisp; nil
    ;; for one that holds anything else. A Lisp editor completes names, opens
    ;; them, and has its delimiters marked (`ui-editing.lisp`, step H).
@@ -548,6 +551,17 @@
   (when notify (%note-change editor (list :set :text text :start start :end end)))
   text)
 
+;;; TEXT, a string, with STRING in place of the characters from START to END.
+;;; `concatenate` is for any sequence and goes by elements: on a text of a
+;;; hundred thousand characters it took half a second for each key (#309).
+(defun %spliced-text (text start end string)
+  (let* ((count (length text))
+         (after (+ start (length string)))
+         (new (%make-string (+ after (- count end)) #\Space)))
+    (%copy-chars text 0 start new 0)
+    (%copy-chars string 0 (length string) new start)
+    (%copy-chars text end count new after)))
+
 ;;; Replace the characters from START to END of an editor's text with
 ;;; STRING, the caret after it, and tell the page as a change to that range
 ;;; rather than a whole new text. The page may have taken more typing since
@@ -558,7 +572,7 @@
 ;;; which brings the world's copy up to date (step H).
 (defun replace-editor-text (editor start end string)
   (let ((text (editor-text editor)))
-    (set-editor-text editor (concatenate 'string (subseq text 0 start) string (subseq text end))
+    (set-editor-text editor (%spliced-text text start end string)
                      :start (+ start (length string)) :notify nil)
     (%note-change editor (list :set :edit (list start end string (subseq text start end))))
     string))
@@ -668,6 +682,8 @@
 
 (defmethod record-node ((record editor-record))
   (%now-shown record)
+  ;; The page starts a new editor from this, and its first report is whole.
+  (setf (%editor-reported record) nil)
   (list :editor (record-id record)
         (list* :text (editor-text record) :start (editor-start record)
                :end (editor-end record) (%public-properties record))))

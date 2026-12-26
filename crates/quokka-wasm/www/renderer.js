@@ -26,7 +26,7 @@ import { staysInside, zip } from "./zip.js";
 // { weight, node }. Each viewer is in a tile, whose frame (title and
 // command bar) the world draws like anything else (#206).
 // The display protocol this page knows (`%display-protocol` in the world).
-const PROTOCOL = 2;
+const PROTOCOL = 3;
 
 // A name from the world as part of a class name: an ink's, a family's, a
 // role's. Lower case, and anything but a letter, a digit, `-` or `_`
@@ -46,6 +46,8 @@ export class Model {
     this.root = null;
     this.focus = null;
     this.observer = observer;
+    // The protocol the world speaks, which each `:reset` says.
+    this.protocol = 1;
     // The world's theme (#150): each ink's colours, light and dark, and the
     // looks of its roles, such as the listener's `:note`.
     this.theme = { inks: new Map(), roles: new Map(), scheme: "auto" };
@@ -99,6 +101,7 @@ export class Model {
         if (typeof protocol === "number" && protocol > PROTOCOL) {
           console.warn(`the world speaks display protocol ${protocol}; this page knows ${PROTOCOL}`);
         }
+        this.protocol = typeof protocol === "number" ? protocol : 1;
         this.nodes.clear();
         this.root = this.build(args[0], null);
         this.focus = null;
@@ -177,6 +180,14 @@ export class Model {
           else node.props[name] = value;
           this.notify("set", node, name);
         }
+        break;
+      }
+      case "report": {
+        // The world missed a report of an editor's text: the whole of it.
+        const node = this.nodes.get(args[0]);
+        if (!node || node.kind !== "editor") return;
+        node.sent = undefined;
+        this.notify("set", node, "report");
         break;
       }
       case "focus": {
@@ -304,6 +315,9 @@ export class Model {
     if (Array.isArray(form) && isSym(form[0], "tile") && this.nodes.has(form[1])) {
       const node = this.nodes.get(form[1]);
       Object.assign(node.props, plist(form[2]));
+      // Sent whole all the same, it was off the page for a moment, and the
+      // world has forgotten what its editors reported (#309).
+      if (form.length > 3) this.forgetReports(node);
       return node;
     }
     if (Array.isArray(form) && isSym(form[0], "split")) {
@@ -317,6 +331,12 @@ export class Model {
       };
     }
     return this.build(form, null);
+  }
+
+  // The next report of every editor in NODE is of its whole text.
+  forgetReports(node) {
+    node.sent = undefined;
+    for (const child of node.children) this.forgetReports(child);
   }
 
   // The shapes of a drawing, for the text dump: `ellipse rectangle`.
@@ -440,12 +460,24 @@ function plist(list) {
 // newline the world inserted landed a place to the right for each such
 // character before it (#193). The page converts, both ways, since it is
 // the side that has the text in both forms.
-export const toCharacters = (text, units) =>
-  typeof units === "number" ? Array.from(text.slice(0, units)).length : units;
-export const toUnits = (text, characters) =>
-  typeof characters === "number"
-    ? Array.from(text).slice(0, characters).join("").length
-    : characters;
+//
+// A pair is counted where it stands: an array of every character, made for
+// each key, is a lot of garbage in a long text (#309).
+const pairAt = (text, at) => (text.charCodeAt(at) & 0xfc00) === 0xd800
+  && (text.charCodeAt(at + 1) & 0xfc00) === 0xdc00;
+export const toCharacters = (text, units) => {
+  if (typeof units !== "number") return units;
+  const end = Math.max(0, Math.min(units, text.length));
+  let count = end;
+  for (let i = 0; i + 1 < end; i += 1) if (pairAt(text, i)) count -= 1;
+  return count;
+};
+export const toUnits = (text, characters) => {
+  if (typeof characters !== "number") return characters;
+  let at = 0;
+  for (let i = 0; i < characters && at < text.length; i += 1) at += pairAt(text, at) ? 2 : 1;
+  return at;
+};
 
 // ---------------------------------------------------------------------------
 // The margin beside an editor (#334)
@@ -515,9 +547,48 @@ export function marginStates(margin, text) {
   });
 }
 
-export const editEvent = (id, text, start, end) =>
+// An editor's text, whole; NUMBER counts the reports of one editor.
+export const editEvent = (id, text, start, end, number = 0) =>
   print([kw("edit"), kw("target"), id, kw("text"), text,
-         kw("start"), toCharacters(text, start), kw("end"), toCharacters(text, end)]);
+         kw("start"), toCharacters(text, start), kw("end"), toCharacters(text, end),
+         kw("number"), number]);
+
+// What changed from BEFORE to AFTER, as [from, to, inserted]: AFTER is
+// BEFORE with INSERTED in place of its units FROM to TO. The two halves of
+// a pair are never parted, since the world has one character for them.
+export function changedRange(before, after) {
+  const most = Math.min(before.length, after.length);
+  let from = 0;
+  while (from < most && before.charCodeAt(from) === after.charCodeAt(from)) from += 1;
+  if (from > 0 && (pairAt(before, from - 1) || pairAt(after, from - 1))) from -= 1;
+  let same = 0;
+  while (same < most - from
+    && before.charCodeAt(before.length - 1 - same) === after.charCodeAt(after.length - 1 - same)) same += 1;
+  if (same > 0 && (pairAt(before, before.length - same - 1) || pairAt(after, after.length - same - 1))) same -= 1;
+  return [from, before.length - same, after.slice(from, after.length - same)];
+}
+
+// The report of editor NODE's text, TEXT, selected from START to END. The
+// first is of the whole text and each after it of the change since the one
+// before (#309), which NODE keeps as `sent`. Without it, the whole text is
+// sent again: after a Stop, which throws away reports the world has not
+// read, and when the world asks.
+//
+// PROTOCOL is what the world speaks: one older than 3, a world saved before
+// it learnt this, is sent the whole text every time.
+export function reportEdit(node, text, start, end, protocol) {
+  const before = protocol >= 3 ? node.sent : undefined;
+  const since = node.reports ?? 0;
+  node.sent = text;
+  node.reports = since + 1;
+  if (before === undefined) return editEvent(node.id, text, start, end, node.reports);
+  const [from, to, inserted] = changedRange(before, text);
+  const first = toCharacters(before, from);
+  const last = first + toCharacters(before.slice(from, to), to - from);
+  return print([kw("edit"), kw("target"), node.id,
+                kw("change"), [since, node.reports, first, last, inserted],
+                kw("start"), toCharacters(text, start), kw("end"), toCharacters(text, end)]);
+}
 
 function modifiersOf(event) {
   const modifiers = [];
@@ -1169,7 +1240,7 @@ export class View {
       node.props.text = area.value;
       this.fit(area);
       this.drawMarks(area);
-      this.post(editEvent(node.id, area.value, area.selectionStart, area.selectionEnd));
+      this.report(node, area);
     });
     // Where the selection was before an edit, which tells the margin where
     // the edit was (`shiftMargin`).
@@ -1435,6 +1506,17 @@ export class View {
     element.style.top = `${bottom + height > window.innerHeight && top > height ? top - height : bottom}px`;
   }
 
+  // Tell the world what editor NODE's text is now, and where its caret is.
+  report(node, area) {
+    this.post(reportEdit(node, area.value, area.selectionStart, area.selectionEnd, this.model.protocol));
+  }
+
+  // A Stop throws away the reports the world has not read, so the next one
+  // from each editor is of its whole text (#309).
+  forgetReports() {
+    for (const node of this.model.nodes.values()) node.sent = undefined;
+  }
+
   // An editor is as tall as its text.
   fit(area) {
     area.style.height = "auto";
@@ -1462,7 +1544,9 @@ export class View {
         }
         this.drawMarks(element);
       }
-      this.post(editEvent(node.id, element.value, element.selectionStart, element.selectionEnd));
+      this.report(node, element);
+    } else if (node.kind === "editor" && name === "report") {
+      this.report(node, element);
     } else if (node.kind === "editor" && (name === "text" || name === "start" || name === "end")) {
       const text = node.props.text ?? "";
       if (element.value !== text) {

@@ -120,9 +120,12 @@ editor. Chapter 98 is the story of that screen.
 
 An editor is a `<textarea>` that grows with its text. The browser does the
 editing: the caret, selection, copy and paste, an input method for Japanese,
-a screen reader. Every change is sent to the world as an event with the
-whole text and the selection, `(:edit :target 17 :text "(+ 1 2" :start 6
-:end 6)`, so the world always knows what the editor holds. We chose a
+a screen reader. Every change is sent to the world as an event, so the world
+always knows what the editor holds. The first says the whole text and the
+selection, `(:edit :target 17 :text "(+ 1 2" :start 6 :end 6 :number 1)`,
+and each after it only what changed since the one before. When this chapter
+was written every event said the whole text, and chapter 114 tells why that
+had to end. We chose a
 `<textarea>` over `contenteditable`, the browser's other way of editing
 text, because its caret and selection are the same in every engine. The
 price is that a text area cannot colour single characters. When this

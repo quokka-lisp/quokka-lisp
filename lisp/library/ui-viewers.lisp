@@ -308,12 +308,20 @@
 ;;; A button record pressed.
 (defclass click (event) ())
 
-;;; The text of an editor changed: the page says what it is now, and where
-;;; the caret is.
+;;; The text of an editor changed: TEXT is what it is now, and START and END
+;;; are where the caret is. The page says the whole text or, from its second
+;;; report on, a change to a text it reported before: CHANGE is `(since number
+;;; from to inserted)`, the text of report SINCE with INSERTED in place of its
+;;; characters FROM to TO. NUMBER counts an editor's reports, and a whole text
+;;; says its own. SINCE is the one before it, or an earlier one when the host
+;;; made one change of several that waited. One list, since reading a keyword
+;;; costs more than reading a number (#309).
 (defclass edit (event)
-  ((text :initarg :text :initform nil :reader event-text)
+  ((text :initarg :text :initform nil :reader event-text :writer %set-event-text)
    (start :initarg :start :initform nil :reader event-start)
-   (end :initarg :end :initform nil :reader event-end)))
+   (end :initarg :end :initform nil :reader event-end)
+   (number :initarg :number :initform nil :reader %edit-number)
+   (change :initarg :change :initform nil :reader %edit-change)))
 
 ;;; A Cmd-click (Ctrl-click off a Mac) on a place in an editor's text.
 (defclass editor-point (event)
@@ -445,7 +453,9 @@
                               :x (of-type :x #'realp) :y (of-type :y #'realp)
                               :button (of-type :button #'integerp)))
         (edit (make-instance 'edit :target target :text (of-type :text #'stringp)
-                                   :start (of-type :start place) :end (of-type :end place)))
+                                   :start (of-type :start place) :end (of-type :end place)
+                                   :number (of-type :number place)
+                                   :change (of-type :change #'%edit-change-p)))
         (editor-point (make-instance 'editor-point :target target :modifiers modifiers
                                                    :start (of-type :start place)
                                                    :end (of-type :end place)))
@@ -470,6 +480,19 @@
          (make-instance '%page-exported-event :file (of-type :file #'stringp)
                                               :problem (of-type :problem #'stringp)))
         (t (make-instance class :target target :modifiers modifiers))))))
+
+;;; Is this what an edit's `:change` may be, `(since number from to inserted)`?
+;;; Asked for every key, so written out: `every` parses its arguments.
+(defun %edit-change-p (value)
+  (and (%short-proper-list-p value)
+       (eq (list-length value) 5)
+       (%edit-place-p (first value))
+       (%edit-place-p (second value))
+       (%edit-place-p (third value))
+       (%edit-place-p (fourth value))
+       (stringp (fifth value))))
+
+(defun %edit-place-p (value) (and (integerp value) (>= value 0)))
 
 ;;; ------------------------------------------------------------------------
 ;;; Reading an event
@@ -526,8 +549,8 @@
 
 ;;; The string is the runs of TEXT between its escapes, each escaped
 ;;; character a run of one, found and copied by the string primitives a
-;;; chunk at a time (#236). An editor's whole text comes in every `:edit`,
-;;; and read a character at a time it cost 120 steps a character, 260 with
+;;; chunk at a time (#236). An editor's whole text came in every `:edit`
+;;; until #309, and still comes in the first; read a character at a time it cost 120 steps a character, 260 with
 ;;; a documentation string in it. RUNS are the ranges found so far, newest
 ;;; first, and LENGTH their total; QUOTE is the next `"` from AT, kept while
 ;;; it is still ahead, so a run of escapes does not search for it again.
@@ -804,7 +827,11 @@
 ;;; Raised when a message changes its meaning; a new kind of message or of
 ;;; node does not need it, since a page draws what it does not know plainly.
 ;;; 2: a viewer is shown in a tile whose frame the world draws (#206).
-(defvar %display-protocol 2)
+;;; 3: an edit may say what changed since the last one (#309). A page sends
+;;; the whole text to a world that speaks an older one.
+;;; A `defparameter`, so that an older world rebuilt from newer sources says
+;;; what it speaks now.
+(defparameter %display-protocol 3)
 
 ;;; Show LAYOUT, from nothing: what the page is told when the environment
 ;;; starts and after an interrupt, since a page that was reloaded or a
@@ -1095,6 +1122,8 @@
          (progn (setf (%text-sent fresh) nil)
                 (%note-change fresh '(:text)))))
     (:editor
+     ;; The page goes on reporting changes to what it reported last.
+     (setf (%editor-reported fresh) (%editor-reported old))
      (if (string= (editor-text old) (editor-text fresh))
          ;; The caret stays where the person left it.
          (setf (editor-start fresh) (editor-start old)
@@ -1413,6 +1442,29 @@
 ;;; ------------------------------------------------------------------------
 ;;; The command loop (decision 6)
 
+;;; The whole text of EDITOR after EVENT, an edit, or nil if the event does
+;;; not say. A change is to the text the page reported last, and not to the
+;;; editor's: the world may have changed that since, by a Tab, and the page
+;;; had not heard of it when the person typed on. The page's reports come in
+;;; order, so the two agree on what the last one was, unless one was lost: a
+;;; Stop throws away what was typed before it. The numbers show that, and the
+;;; page is asked for the whole text.
+(defun %reported-text (editor event)
+  (let* ((last (%editor-reported editor))
+         (change (%edit-change event))
+         (number (if change (second change) (or (%edit-number event) 0)))
+         (text (or (event-text event)
+                   (and last change
+                        (eql (first change) (car last))
+                        (<= (third change) (fourth change) (length (cdr last)))
+                        (%spliced-text (cdr last) (third change) (fourth change)
+                                       (fifth change))))))
+    (cond (text (setf (%editor-reported editor) (cons number text)))
+          (change (setf (%editor-reported editor) nil)
+                  (let ((id (record-id editor)))
+                    (%queue-message (lambda () (list :report id))))))
+    text))
+
 ;;; Handle one event: an edit updates its editor first, as the page already
 ;;; shows it; then the viewer it is for is given it. An event for no record
 ;;; goes to the focused viewer. What the platform itself does with an event
@@ -1438,6 +1490,12 @@
     ;; editor's text and caret, a tile's size.
     (typecase event
       (edit
+       (when editor (%set-event-text (%reported-text editor event) event))
+       ;; Nobody is told of a change that could not be placed: the page sends
+       ;; the whole text next, and that is an edit like any other. One to an
+       ;; editor that is gone has no text to be a change to.
+       (when (and (%edit-change event) (null (event-text event)))
+         (return-from %dispatch-event nil))
        (when (and editor (event-text event))
          (set-editor-text editor (event-text event)
                           :start (or (event-start event) (length (event-text event)))

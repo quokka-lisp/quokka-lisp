@@ -2222,9 +2222,9 @@ mod tests;
 /// stops after this many and answers where it stopped, and the library
 /// calls it again from there: a call is a few microseconds however long the
 /// string, and a slice can end between two (rule 9). A person's text in an
-/// editor is the long string they were written for, sent whole with every
-/// keystroke; read a character at a time in Lisp, a thousand characters
-/// cost 120,000 steps.
+/// editor is the long string they were written for: it was sent whole with
+/// every keystroke until #309, and read a character at a time in Lisp, a
+/// thousand characters cost 120,000 steps.
 const STRING_CHUNK: usize = 4096;
 
 /// At most this many characters to look for at once, so that a call's cost

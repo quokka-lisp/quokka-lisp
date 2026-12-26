@@ -57,10 +57,12 @@ floor 93
 random 277
 get-internal-real-time 88
 get-universal-time 94
-parse-edit-1000 14963
-parse-edit-escaped-1000 39283
+parse-edit-1000 16672
+parse-edit-escaped-1000 40992
+parse-edit-change 21068
+splice-1000 1415
 token-at-end-1000 65971
-complete-mapc 553401
+complete-mapc 553947
 complete-2300-names 4992578
 indent-after-five-lines 23933
 indent-at-1000 63958

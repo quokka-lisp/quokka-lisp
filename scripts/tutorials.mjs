@@ -10,7 +10,7 @@
 // model, with no browser. `smoke-wasm.mjs` follows the tutorials with them;
 // `export-page-test.mjs` takes the programs only.
 import { readFileSync } from "node:fs";
-import { Model, editEvent } from "../crates/quokka-wasm/www/renderer.js";
+import { Model, reportEdit } from "../crates/quokka-wasm/www/renderer.js";
 import { print, kw } from "../crates/quokka-wasm/www/sexp.js";
 
 // A tutorial's sections by number, each with its blocks in order. A block is
@@ -97,6 +97,9 @@ export class Person {
     // What the world asked of the page: `[what, ...arguments]`.
     this.asked = [];
     this.screen = new Model((kind, ...rest) => {
+      // Every report of an edit is a change to the last (#309): a world that
+      // asks for the whole text has lost its place, and nothing here loses one.
+      if (kind === "set" && rest[1] === "report") this.fail("the world asked for an editor's whole text");
       if (kind === "host" || kind === "download") this.asked.push(kind === "host" ? [rest[0], ...rest[1]] : [kind, ...rest]);
     });
     vm.start("%RUN-ENVIRONMENT");
@@ -215,7 +218,7 @@ export class Person {
   // TEXT in place of what EDITOR holds, and then KEY.
   type(editor, text, key = null, modifiers = []) {
     editor.props.text = text;
-    this.vm.post_event(editEvent(editor.id, text, text.length, text.length));
+    this.vm.post_event(reportEdit(editor, text, text.length, text.length, this.screen.protocol));
     this.settle();
     if (key) this.key(editor, key, modifiers, text.length);
   }

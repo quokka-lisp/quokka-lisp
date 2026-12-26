@@ -422,7 +422,7 @@ fn frames_raw_keys_and_pointers_reach_a_viewer() {
     let first = q_ids(&mut seen, &settle(&mut q));
     assert_eq!(
         first,
-        "((:RESET (:TILE R1 (:EVENTS (:KEY-DOWN :KEY-UP) :KEYS (\"F6\" \"Shift+F6\" \"F8\" \"Shift+F8\" \"F1\") :EVERY-FRAME T) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Ticker\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"0.00 NIL\"))) :PROTOCOL 2) (:FOCUS R1) (:UNCOMMITTED 0))"
+        "((:RESET (:TILE R1 (:EVENTS (:KEY-DOWN :KEY-UP) :KEYS (\"F6\" \"Shift+F6\" \"F8\" \"Shift+F8\" \"F1\") :EVERY-FRAME T) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Ticker\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"0.00 NIL\"))) :PROTOCOL 3) (:FOCUS R1) (:UNCOMMITTED 0))"
     );
     q.post_event("(:frame :seconds 0.25)");
     q.post_event("(:frame :seconds 0.25)");
@@ -586,7 +586,7 @@ fn the_environment_shows_its_surface_and_redraws_what_changed() {
     let (mut q, first) = counter();
     assert_eq!(
         q_ids(&mut seen, &first),
-        "((:RESET (:TILE R1 (:KEYS (\"F6\" \"Shift+F6\" \"F8\" \"Shift+F8\" \"F1\")) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Counter\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"count 0\"))) :PROTOCOL 2) (:FOCUS R1) (:UNCOMMITTED 0))"
+        "((:RESET (:TILE R1 (:KEYS (\"F6\" \"Shift+F6\" \"F8\" \"Shift+F8\" \"F1\")) (:FRAME R2 NIL (:TEXT R3 (:TITLE T) \"Counter\") (:BUTTON R4 (:LABEL \"Zoom\" :ENABLED NIL :WHY \"Zoom Tile does not apply now: (OR (EQ QUOKKA::%ZOOMED QUOKKA::V) (CONSP *SURFACE*)) is false.\")) (:BUTTON R5 (:LABEL \"Split\" :ENABLED T)) (:BUTTON R6 (:LABEL \"Close\" :ENABLED NIL :WHY \"Close Tile does not apply now: the last tile stays.\"))) (:VIEWER R7 NIL (:TEXT R8 NIL \"count 0\"))) :PROTOCOL 3) (:FOCUS R1) (:UNCOMMITTED 0))"
     );
     assert!(q.busy(), "waiting for the person");
     q.post_event("(:key :key \"ArrowUp\" :code \"ArrowUp\")");
@@ -851,6 +851,148 @@ fn a_form_entered_in_the_listener_is_evaluated() {
     assert!(printed.contains(":BAR T"), "{printed}");
     assert!(printed.contains("\"hi\n\""), "{printed}");
     assert!(printed.contains("NIL \":DONE\")"), "{printed}");
+}
+
+/// After its first report of an editor's text the page says what changed
+/// since the last one (#309): the characters FROM to TO are now INSERTED.
+#[test]
+fn an_edit_may_say_only_what_changed() {
+    let (mut q, first) = listener();
+    let editor = focused(&first);
+    // The last character is one character here and two units in the page.
+    q.post_event(&format!(
+        "(:edit :target {editor} :text \"(length \\\"a😀\\\")\" :start 12 :end 12 :number 1)"
+    ));
+    q.post_event(&format!(
+        "(:edit :target {editor} :change (1 2 11 11 \"bc\") :start 13 :end 13)"
+    ));
+    q.post_event(&format!(
+        "(:edit :target {editor} :change (2 3 9 10 \"\") :start 9 :end 9)"
+    ));
+    assert_eq!(q.events.len(), 3, "the two changes do not touch");
+    let after = settle(&mut q);
+    assert!(!after.contains(":REPORT"), "{after}");
+    let after = press(&mut q, editor, "Enter", "Enter", "", 14);
+    assert!(after.contains("NIL \"3\")"), "{after}");
+}
+
+/// The world changes a text by a Tab or an Enter while the person types on,
+/// and the page's next report is a change to what it reported last, which is
+/// not what the world has by then (#309).
+#[test]
+fn a_change_is_to_the_text_last_reported() {
+    let (mut q, first) = listener();
+    let editor = focused(&first);
+    q.post_event(&format!(
+        "(:edit :target {editor} :text \"(list 1\" :start 7 :end 7 :number 1)"
+    ));
+    let after = press(&mut q, editor, "Enter", "Enter", "", 7);
+    assert!(after.contains(":EDIT (7 7 \"\n      \" \"\")"), "{after}");
+    // Typed before the page heard of the new line, and then the text with it.
+    q.post_event(&format!(
+        "(:edit :target {editor} :change (1 2 7 7 \"0\") :start 8 :end 8)"
+    ));
+    q.post_event(&format!(
+        "(:edit :target {editor} :change (2 3 7 7 \"\n      \") :start 15 :end 15)"
+    ));
+    q.post_event(&format!(
+        "(:edit :target {editor} :change (3 4 15 15 \")\") :start 16 :end 16)"
+    ));
+    let after = settle(&mut q);
+    assert!(!after.contains(":REPORT"), "{after}");
+    let after = press(&mut q, editor, "Enter", "Enter", "", 16);
+    assert!(after.contains("NIL \"(1 0)\")"), "{after}");
+}
+
+/// A change the world cannot place, since a report before it was lost, is
+/// not guessed at: the page is asked for the whole text (#309).
+#[test]
+fn a_change_after_a_lost_report_asks_for_the_whole_text() {
+    let (mut q, first) = listener();
+    let editor = focused(&first);
+    let change = |number: u32, from: u32| {
+        let since = number - 1;
+        format!(
+            "(:edit :target {editor} :change ({since} {number} {from} {from} \"2\") \
+             :start 1 :end 1)"
+        )
+    };
+    let asked = format!("(:REPORT {editor})");
+    // Nothing was reported yet.
+    q.post_event(&change(1, 0));
+    assert!(settle(&mut q).contains(&asked));
+    // Number 2 is missing.
+    q.post_event(&format!(
+        "(:edit :target {editor} :text \"(+ 1)\" :start 4 :end 4 :number 1)"
+    ));
+    q.post_event(&change(3, 4));
+    assert!(settle(&mut q).contains(&asked));
+    // The one after it has nothing to be a change to either.
+    q.post_event(&change(4, 4));
+    assert!(settle(&mut q).contains(&asked));
+    // A place the text does not have.
+    q.post_event(&format!(
+        "(:edit :target {editor} :text \"(+ 1)\" :start 4 :end 4 :number 5)"
+    ));
+    q.post_event(&change(6, 99));
+    assert!(settle(&mut q).contains(&asked));
+    // The whole text puts it right, and changes go on from there.
+    q.post_event(&format!(
+        "(:edit :target {editor} :text \"(+ 1 )\" :start 5 :end 5 :number 7)"
+    ));
+    q.post_event(&change(8, 5));
+    assert!(!settle(&mut q).contains(":REPORT"));
+    let after = press(&mut q, editor, "Enter", "Enter", "", 7);
+    assert!(after.contains("NIL \"3\")"), "{after}");
+}
+
+/// A viewer is never given a change without its text: one to an editor that
+/// is gone goes nowhere, where a whole text goes to the viewer with the
+/// focus, as any event for a record that is gone does (#309).
+#[test]
+fn a_change_to_an_editor_that_is_gone_reaches_no_viewer() {
+    let mut q = world();
+    let (made, _) = pump(
+        &mut q,
+        "(in-package :quokka-ui) \
+           (define-viewer reading () ()) \
+           (defmethod viewer-input ((v reading) (event edit)) (length (event-text event))) \
+           (setq quokka::%focused-viewer (make-instance 'reading)) :made",
+        100_000,
+    );
+    assert!(made.contains(":MADE"), "{made}");
+    let (whole, _) = pump(
+        &mut q,
+        "(quokka::%dispatch-event (quokka::%parse-event \
+           \"(:edit :target 999999 :text \\\"abc\\\" :start 1 :end 1)\"))",
+        100_000,
+    );
+    assert!(whole.contains('3'), "{whole}");
+    let (change, _) = pump(
+        &mut q,
+        "(quokka::%dispatch-event (quokka::%parse-event \
+           \"(:edit :target 999999 :change (1 2 0 0 \\\"abc\\\") :start 1 :end 1)\"))",
+        100_000,
+    );
+    assert!(change.contains("NIL"), "{change}");
+}
+
+/// A screen sent afresh starts every editor anew, so a change to a report
+/// from before it has nothing to be a change to (#309).
+#[test]
+fn a_reset_forgets_what_the_page_reported() {
+    let (mut q, first) = listener();
+    let editor = focused(&first);
+    q.post_event(&format!(
+        "(:edit :target {editor} :text \"(+ 1)\" :start 4 :end 4 :number 1)"
+    ));
+    settle(&mut q);
+    q.post_event("(:resend)");
+    assert!(settle(&mut q).contains("(:RESET "));
+    q.post_event(&format!(
+        "(:edit :target {editor} :change (1 2 4 4 \"2\") :start 5 :end 5)"
+    ));
+    assert!(settle(&mut q).contains(&format!("(:REPORT {editor})")));
 }
 
 /// Enter in a form that is not finished makes a new line instead,
@@ -2385,7 +2527,8 @@ fn output_after_a_stop_stays_with_its_form() {
         "(:key :target {} :key \"Enter\" :code \"Enter\" :modifiers ())",
         focused(&first)
     ));
-    for _ in 0..300 {
+    // Long enough for the first numbers to be printed.
+    for _ in 0..600 {
         assert!(q.run(1_000), "spinning");
     }
     q.interrupt();
@@ -2618,6 +2761,87 @@ fn a_waiting_edit_is_replaced_by_the_next_for_its_editor() {
     q.post_event("(:edit :target 5 :text \"abc\" :start 3 :end 3)");
     q.post_event("(:edit :target 6 :text \"x\" :start 1 :end 1)");
     assert_eq!(q.events.len(), 4, "a key and another editor are kept apart");
+    // A change to a waiting text is kept beside it, whatever it inserts, and
+    // a whole text replaces it.
+    q.post_event("(:edit :target 6 :change (1 2 1 1 \"(foo :text \") :start 2 :end 2)");
+    assert_eq!(q.events.len(), 5);
+    q.post_event("(:edit :target 6 :text \"xy\" :start 2 :end 2 :number 3)");
+    assert_eq!(q.events.len(), 5);
+    assert!(q.events[4].contains("\"xy\""));
+}
+
+/// Changes that touch become one while they wait (#309), and the one says
+/// what the two said. Every pair of small changes to a short text is tried.
+#[test]
+fn waiting_changes_that_touch_become_one() {
+    fn apply(text: &[char], change: &Change<'_>) -> Vec<char> {
+        let mut new = text[..change.from].to_vec();
+        new.extend(&change.inserted);
+        new.extend(&text[change.to..]);
+        new
+    }
+    let event = |since: usize, from: usize, to: usize, inserted: &str| {
+        let number = since + 1;
+        let inserted = lisp_string(inserted);
+        format!(
+            "(:edit :target 5 :change ({since} {number} {from} {to} {inserted}) :start 0 :end 0)"
+        )
+    };
+    let text: Vec<char> = "a\"😀d".chars().collect();
+    let (mut merged, mut kept) = (0, 0);
+    for from in 0..=text.len() {
+        for to in from..=text.len() {
+            for inserted in ["", "x", "\\\"", "é:change (\n"] {
+                let first = event(1, from, to, inserted);
+                let first = Change::read(&first).expect("reads");
+                let between = apply(&text, &first);
+                for from in 0..=between.len() {
+                    for to in from..=between.len() {
+                        let second = event(2, from, to, "yz");
+                        let second = Change::read(&second).expect("reads");
+                        let Some(both) = first.followed_by(&second) else {
+                            kept += 1;
+                            continue;
+                        };
+                        merged += 1;
+                        let both = Change::read(&both).expect("reads");
+                        assert_eq!((both.since, both.number), (1, 3));
+                        assert_eq!(apply(&text, &both), apply(&between, &second));
+                    }
+                }
+            }
+        }
+    }
+    assert!(merged > 0 && kept > 0, "{merged} merged, {kept} kept apart");
+}
+
+/// Letters typed while the world is busy reach it as one change, and a key
+/// between them keeps them apart (#309).
+#[test]
+fn typing_ahead_of_the_world_waits_as_one_change() {
+    let (mut q, first) = listener();
+    let editor = focused(&first);
+    q.post_event(&format!(
+        "(:edit :target {editor} :text \"(\" :start 1 :end 1 :number 1)"
+    ));
+    for (i, c) in "+ 40 3".chars().enumerate() {
+        let (since, number, at) = (i + 1, i + 2, i + 1);
+        q.post_event(&format!(
+            "(:edit :target {editor} :change ({since} {number} {at} {at} \"{c}\") :start {number} :end {number})"
+        ));
+    }
+    assert_eq!(q.events.len(), 2, "the whole text, and one change to it");
+    // Backspace, and the right letter: still the same change.
+    q.post_event(&format!(
+        "(:edit :target {editor} :change (7 8 6 7 \"\") :start 6 :end 6)"
+    ));
+    q.post_event(&format!(
+        "(:edit :target {editor} :change (8 9 6 6 \"2)\") :start 8 :end 8)"
+    ));
+    assert_eq!(q.events.len(), 2);
+    let after = press(&mut q, editor, "Enter", "Enter", "", 8);
+    assert!(!after.contains(":REPORT"), "{after}");
+    assert!(after.contains("NIL \"42\")"), "{after}");
 }
 
 /// Stop ends a thread that would run for ever (#195). In the environment

@@ -57,7 +57,7 @@ console.log("a saved world came back with what was defined in it");
 // in the world's and the model's halves: a form typed into the listener is
 // evaluated, and an earlier form edited and run again appears below, the
 // old result struck through. The model prints the screen as text.
-const { Model, editEvent } = await import("../crates/quokka-wasm/www/renderer.js");
+const { Model, reportEdit } = await import("../crates/quokka-wasm/www/renderer.js");
 const { print, kw, readAll } = await import("../crates/quokka-wasm/www/sexp.js");
 const { prepare, scan, marks } = await import("../crates/quokka-wasm/www/delimiters.js");
 
@@ -98,6 +98,69 @@ for (const [got, wanted] of checks) {
   }
 }
 console.log(`the page's delimiter scanner agrees with the reader on ${samples.length} texts`);
+
+// An editor's text is reported whole once, and then by what changed (#309).
+// Each report, applied as the world applies it, by characters, to the text
+// before it must give the text the page has.
+{
+  const { reportEdit, changedRange, toCharacters, toUnits } =
+    await import("../crates/quokka-wasm/www/renderer.js");
+  const fail = (what, detail) => {
+    console.error(`reporting an edit: ${what}`, detail);
+    process.exit(1);
+  };
+  // The first two emoji share their first unit, and the third its second
+  // with the first.
+  const pieces = ["a", "b", "aa", "😀", "😁", "\u{1FA00}", "é", "\n", "(", ""];
+  // A small generator, so that a failure is the same failure every time.
+  let seed = 309;
+  const random = (n) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return Math.floor(seed / 65536) % n;
+  };
+  const node = { id: 7 };
+  let world = null;
+  let text = "(defun a (😀) 😁)";
+  for (let i = 0; i < 5000; i += 1) {
+    const event = readAll(reportEdit(node, text, text.length, text.length, 3))[0];
+    const said = {};
+    for (let k = 1; k < event.length; k += 2) said[event[k].name] = event[k + 1];
+    if ((i === 0) !== (said.text !== undefined)) fail("whole once only", event);
+    if ((said.number ?? said.change[1]) !== i + 1) fail("numbered in order", event);
+    if (said.text !== undefined) world = said.text;
+    else {
+      const chars = Array.from(world);
+      const [since, , from, to, inserted] = said.change;
+      if (since !== i) fail("a change to the one before", event);
+      world = [...chars.slice(0, from), inserted, ...chars.slice(to)].join("");
+    }
+    if (world !== text) fail("the world has another text", { event, world, text });
+    if (said.start !== Array.from(text).length) fail("the caret", event);
+    const chars = Array.from(text);
+    const from = random(chars.length + 1);
+    const to = Math.min(chars.length, from + random(3));
+    text = [...chars.slice(0, from), pieces[random(pieces.length)], ...chars.slice(to)].join("");
+  }
+  for (const at of [0, 1, 3, 4]) {
+    if (toUnits("a😀b", toCharacters("a😀b", at)) !== at) fail("places there and back", at);
+  }
+  const long = "x".repeat(100000);
+  if (!same(changedRange(long, `${long}y`), [100000, 100000, "y"])) fail("a key at the end", null);
+  // A world saved before it knew of changes is sent the whole text.
+  if (!reportEdit(node, "abc", 3, 3, 2).includes(':text "abc"')) fail("an older world", null);
+  // A tile that comes back whole starts its editors' reports anew, and one
+  // that only moves goes on with them.
+  const tiles = new Model();
+  const tile = '(:tile 1 nil (:viewer 2 nil (:editor 3 (:text "a"))))';
+  tiles.applyText(`((:reset ${tile} :protocol 3))`);
+  const editor = tiles.nodes.get(3);
+  reportEdit(editor, "ab", 2, 2, 3);
+  tiles.applyText("((:layout (:tile 1 nil)))");
+  if (editor.sent !== "ab") fail("a tile that moved", editor);
+  tiles.applyText(`((:layout ${tile}))`);
+  if (tiles.nodes.get(3).sent !== undefined) fail("a tile sent whole", editor);
+  console.log("an editor's reports of what changed give the text the page has");
+}
 
 // A package's text has a margin (#334), which the page moves with the text
 // as it is typed and marks where a stretch was changed or taken out, without
@@ -180,7 +243,7 @@ console.log("the page takes a colour only as #rrggbb, and a name in a class only
   // clutter this log.
   const report = console.error;
   console.error = () => {};
-  const good = '((:reset (:tile 1 nil (:viewer 2 nil (:text 3 nil "kept"))) :protocol 2))';
+  const good = '((:reset (:tile 1 nil (:viewer 2 nil (:text 3 nil "kept"))) :protocol 3))';
   const cut = new Model();
   const cutRead = cut.applyText(`${good} ((:append-text 3 "and cut off`);
   const deep = new Model();
@@ -208,7 +271,7 @@ const settle = () => {
 const enter = (id, text, modifiers = []) => {
   // What the view does as the person types: the page has the text first.
   model.nodes.get(id).props.text = text;
-  env.post_event(editEvent(id, text, text.length, text.length));
+  env.post_event(reportEdit(model.nodes.get(id), text, text.length, text.length, model.protocol));
   env.post_event(print([kw("key"), kw("target"), id, kw("key"), "Enter", kw("code"), "Enter",
                         kw("modifiers"), modifiers.map(kw), kw("start"), text.length,
                         kw("end"), text.length]));
@@ -250,7 +313,7 @@ console.log("the listener evaluated a form, and an edited one again below");
 // Tab with several candidates opens a list under the name (#201).
 const input = model.focus.id;
 model.nodes.get(input).props.text = "(mapc";
-env.post_event(editEvent(input, "(mapc", 5, 5));
+env.post_event(reportEdit(model.nodes.get(input), "(mapc", 5, 5, model.protocol));
 env.post_event(print([kw("key"), kw("target"), input, kw("key"), "Tab", kw("code"), "Tab",
                       kw("modifiers"), [], kw("start"), 5, kw("end"), 5]));
 settle();

@@ -328,7 +328,7 @@ what it expects to find there:
 ```lisp
 (defun replace-editor-text (editor start end string)
   (let ((text (editor-text editor)))
-    (set-editor-text editor (concatenate 'string (subseq text 0 start) string (subseq text end))
+    (set-editor-text editor (%spliced-text text start end string)
                      :start (+ start (length string)) :notify nil)
     (%note-change editor (list :set :edit (list start end string (subseq text start end))))
     string))
@@ -337,6 +337,9 @@ what it expects to find there:
 The page applies the change to the text it has now, if the range still
 holds what the world expected, moves the caret with it, and sends the
 result back as an ordinary edit, which brings the world's copy up to date.
+(`%spliced-text` is the text with STRING in place of the range. The page now
+reports a person's typing as a change to a range as well, and numbers its
+reports, for reasons of speed that chapter 114 tells.)
 Typing after the caret leaves the range alone, so the change applies on top
 of it. If the person has meanwhile changed the range itself, their typing
 wins, and the world is told the page's text. This works because a person

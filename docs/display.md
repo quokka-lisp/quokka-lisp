@@ -227,9 +227,11 @@ messages.
 An `:editor` is drawn as a text area the browser edits itself, so typing,
 selection, input methods, spelling and accessibility are the browser's, as
 the design wants (*Graphics where needed*). Every change is sent to the world
-as an event, `(:edit :target 17 :text "(+ 1 2" :start 6 :end 6)`, and the
-world keeps the text in the record, so the world always knows what is on the
-screen. The record and the browser then agree, and redisplay sends nothing
+as an event, and the world keeps the text in the record, so the world always
+knows what is on the screen. The page's first report of an editor says the
+whole text, `(:edit :target 17 :text "(+ 1 2" :start 6 :end 6 :number 1)`,
+and each after it what changed since the last, `(:edit :target 17 :change (1 2
+6 6 ")") :start 7 :end 7)` (#309, below). The record and the browser then agree, and redisplay sends nothing
 for the change the browser already made.
 
 Keys the world wants are announced in advance. A page cannot ask the world
@@ -275,6 +277,20 @@ built 1 Dec 2026) adds four things to this decision and keeps it otherwise.
    holds EXPECTED, and answers with an `:edit` event (`replace-editor-text`).
    A whole new text, as `:set :text` sends, wiped out typing the page took
    between the key and the answer.
+   *Since 26 Dec 2026 the page reports a change the same way* (#309), so a
+   key costs the same in a text of any length. What it changes is the text
+   the page reported *last*, which the world keeps with the editor
+   (`%editor-reported`), not the editor's text, which the world may have
+   changed since. Reports are numbered; when one is missing or its range does
+   not fit, the world changes nothing and asks for the whole text, `(:report
+   id)`. The page sends the whole text unasked after a Stop, which throws
+   away reports the world has not read, for an editor it was sent afresh, and
+   always to a world that speaks a protocol older than 3. The other choice, a
+   hash of the whole text with each report, would have read all of it on
+   every key. A record that takes another's place in a redisplay takes its
+   last report too. Changes the world has not read yet become one when they
+   touch (`Change::followed_by` in the host), as whole texts replaced each
+   other (#194), so typing ahead of a slow world queues one edit.
 4. A record may be placed under a place in an editor's text,
    `:anchor (editor place)`: the list Tab opens (`:completions`, #201), and
    the menu that offers a name's definitions (#203).
@@ -596,7 +612,7 @@ them, applied in order.
 
 | Message | Meaning |
 | --- | --- |
-| `(:reset layout :protocol n)` | forget everything and show LAYOUT, whose tiles carry their contents; N is the protocol the world speaks, 2 since tiles (#206), and a page that knows an older one says so |
+| `(:reset layout :protocol n)` | forget everything and show LAYOUT, whose tiles carry their contents; N is the protocol the world speaks, 2 since tiles (#206) and 3 since an edit may say what changed (#309), and a page that knows an older one says so |
 | `(:layout layout)` | arrange the tiles again; the contents of those the page has stay |
 | `(:append parent node)` | add NODE at the end of PARENT's children |
 | `(:insert parent before node)` | add NODE in front of PARENT's child BEFORE |
@@ -605,6 +621,7 @@ them, applied in order.
 | `(:set id property value...)` | change properties; nil removes one |
 | `(:set id :edit (start end string expected))` | replace characters START to END of editor ID's text with STRING, if they are still EXPECTED; the page answers with an `:edit` |
 | `(:append-text id string)` | add STRING to the end of text record ID's text |
+| `(:report id)` | a report of editor ID's text was lost: send the whole text (#309) |
 | `(:focus id)` | put the caret in editor ID, or give tile ID the focus |
 | `(:theme (:name n :inks (...) :roles (...)))` | the theme: every ink's colours, light and dark, and each role's look |
 | `(:theme-inks ((ink light dark)...))` | inks added to the theme, or given new colours |
@@ -658,7 +675,8 @@ Events go from the page to the world, one per `%await-event`.
 
 | Event | Meaning |
 | --- | --- |
-| `(:edit :target id :text string :start n :end n)` | editor ID now holds STRING, selected from START to END |
+| `(:edit :target id :text string :start n :end n :number k)` | editor ID now holds STRING, selected from START to END; K counts the page's reports of this editor |
+| `(:edit :target id :change (j k from to string) :start n :end n)` | report K of editor ID: the text of report J with STRING in place of its characters FROM to TO (#309); J is K − 1, or less when the host made one change of several that waited |
 | `(:key :target id :key name :code code :modifiers (...) :start n :end n)` | a key in ID's key table was pressed, with the caret where it was; or a key tile ID's commands want |
 | `(:key-down ...)`, `(:key-up ...)` | every key, for a tile whose `:events` name them |
 | `(:pointer :target id :action :down\|:up :x x :y y :button b :modifiers (...))` | a press or release over record ID |

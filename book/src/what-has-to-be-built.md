@@ -328,8 +328,7 @@ chapter 128 files kept in the world. Chapter 129 meets the gate, with the
 Rolodex tutorial run as a test, and chapter 130 lets a viewer draw again
 only the rows whose inputs changed.
 
-Part XV is **phase 7**, the environment, and is being written as it is
-built. Chapter 131 gives a definition an editor of its own, whose text is
+Part XV is **phase 7**, the environment. Chapter 131 gives a definition an editor of its own, whose text is
 installed by running it in the listener, chapter 132 the browser that
 lists every package's definitions, chapter 133 opens a package as one
 text, whose install changes only what was changed in it, chapter 134
@@ -511,9 +510,8 @@ The language, the compiler that compiles itself, objects, conditions,
 processes, the display and the environment of phase 7 are built. Four things
 are still to come:
 
-1. What the environment was designed with and does not have yet: change sets,
-   pruning history, and an exported page that keeps what its user does.
-   *The environment, on paper* describes them.
+1. What the environment was designed with and does not have yet: change sets
+   and pruning history. *The environment, on paper* describes them.
 2. The rest of phase 8, whose gate is the Quokka Hop tutorial. Viewers drawn
    every frame, keys as events and the drawing functions exist; the name of
    a key, a key-up when a tile loses the focus, sound, images, and telling a

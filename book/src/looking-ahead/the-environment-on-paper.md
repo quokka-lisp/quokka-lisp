@@ -491,8 +491,7 @@ for the data of journalled stores, after phase 5 had built three
 (chapter 117).
 
 Still ahead: a home for a system in a browser's world, change sets, pruning
-history, an
-exported page that keeps what its user does, the copy of a
+history, the copy of a
 world for changing the compiler, sound, and replaying a world from the
 host's recorded answers.
 

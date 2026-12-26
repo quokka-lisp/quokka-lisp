@@ -62,6 +62,7 @@ export class Runner {
   interrupt() {
     if (this.stopped) return;
     this.vm.interrupt();
+    this.view.forgetReports();
     this.pump();
   }
 

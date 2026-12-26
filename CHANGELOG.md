@@ -90,16 +90,13 @@ No single-floats or complex numbers, no pretty printer and no pathnames:
 files are on the image host only, named by strings, and only of
 characters.
 
-File sync, the rest of the environment you would do daily work in, is phase
-7, whose editor of one definition, browser of packages, package text,
-desktops, systems, commits, export and debugger's tile are built, and
-images, sound and a frame clock for games are phase 8, the two swapped on
-4 Dec 2026 ([#323](https://github.com/quokka-lisp/quokka-lisp/issues/323);
+Images, sound and a frame clock for games are phase 8, which was phase 7
+until 4 Dec 2026 ([#323](https://github.com/quokka-lisp/quokka-lisp/issues/323);
 [`docs/design.md`](docs/design.md), *Roadmap*). Speed is measured but not yet where we want it: a key at the
 Tower of Hanoi puzzle takes about 14 ms in the browser against a target of 4
 ([#169](https://github.com/quokka-lisp/quokka-lisp/issues/169)).
 
-## Phase 7, under way: the environment
+## Phase 7: the environment, 26 Dec 2026
 
 Phase 7, *the environment*
 ([#333](https://github.com/quokka-lisp/quokka-lisp/issues/333)), builds what
@@ -116,6 +113,11 @@ corrected; a list or a symbol dragged into a Lisp editor is written there
 with a quote; and the inspector shows a number as itself and its class
 ([#274](https://github.com/quokka-lisp/quokka-lisp/issues/274)).
 
+- **A key costs the same in a long text**
+  ([#309](https://github.com/quokka-lisp/quokka-lisp/issues/309)). The page
+  sends what changed in an editor, not its whole text: a key in a text of
+  100,000 characters takes 4.7 ms in the browser where it took 81. A world
+  saved before this still gets whole texts.
 - **An exported page keeps its user's data**
   ([#344](https://github.com/quokka-lisp/quokka-lisp/issues/344)). The
   objects in the program's journalled stores stay in the browser, and a newer

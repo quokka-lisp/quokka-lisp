@@ -81,9 +81,10 @@ command is defined.
 
 ## Typing in a long text
 
-The page sends an editor's whole text with every key pressed, in an
-`:edit` event, and the small event reader read a string in it a character
-at a time. `%position-of-char` looked for the closing quote with one call
+When we wrote this chapter the page sent an editor's whole text with every
+key pressed, in an `:edit` event (it sends less now, as the next section
+tells), and the small event reader read a string in it a character at a
+time. `%position-of-char` looked for the closing quote with one call
 of a Lisp function a character, the copy wrote one character a call, and a
 string with a backslash in it, which every documentation string has, went
 to a slower loop that wrote each character to a string stream. The review
@@ -142,12 +143,88 @@ walk from the beginning. Emacs settles for a convention, that an opening
 parenthesis in the first column starts a definition, which is wrong inside
 a documentation string that has one. We kept the walk and made it cheap.
 
-An `:edit` still carries the whole text, so a key still costs something in
-proportion to it, now about fifteen steps a character, and Enter in an
-unfinished form still reads all of it to see whether the form is complete.
-Sending what changed as a range, from the page to the world as the world
-already does to the page with `replace-editor-text`, is what makes a key
-cost the same in any text.
+## Sending only what changed
+
+After that an `:edit` still carried the whole text, and a key still cost
+about fifteen steps for each character of it. For a form at the listener
+that is nothing. By the end of phase 7 an editor could hold a whole package
+(chapter 133), and in a text of a hundred thousand characters a key took
+81 ms in the browser, so we came back to it (#309).
+
+The page now sends the whole text once, in its first report of an editor,
+and after that what changed: `(:edit :target 17 :change (2 3 6 6 ")")
+:start 7 :end 7)` turns the text of the editor's second report into that of
+its third: the characters from 6 to 6, none, are now a closing parenthesis. Editors that talk to a language
+server do the same (the Language Server Protocol calls it incremental
+synchronisation). The page finds the change by comparing the text with the
+one it reported last, from both ends.
+
+A change means nothing without the text it is a change to, and the obvious
+choice, the text the world holds, is wrong. When you press Enter in an
+unfinished form the world puts a new line into its copy and tells the page,
+and you may have typed two more letters before the page hears of it. Those
+letters are a change to a text without the new line. What both sides do
+agree on is the last report, since reports arrive in the order they were
+sent. So the world keeps the text of the page's last report beside the
+editor's own, and applies the change to that.
+
+They can only disagree if a report is lost, and a Stop does lose them: it
+throws away whatever was typed before it and not yet read. The page sends
+the whole text again after a Stop, and the numbers at the front of a change
+are there for the case we did not think of. If the world does not have the
+report a change starts from, or the range is not in the text, it changes
+nothing and answers
+`(:report 17)`, and the page sends the whole text. Our first run of the
+Rolodex tutorial found such a case. A field is drawn again as you type in it
+(chapter 124), the new record took over the old one's identity but not its
+last report, and Return saved the card with the old telephone number. The
+report is now handed on with the identity, and the test that follows the
+tutorials fails if the world ever asks.
+
+Whole texts had one advantage we nearly lost. A text that still waited for
+the world when the next arrived was simply replaced by it (#194), so a world
+slower than the typing had one edit to catch up with, however much was typed.
+Changes cannot replace each other, but two that touch can be made one, and
+the letters of a word all touch. The host does that in `post_event`, and the
+two numbers are what makes it safe: the change from report 2 to 3 and the
+one from 3 to 4 become one from 2 to 4.
+
+Measuring first also saved us from a mistake. The issue counted what it cost
+to read the event, 49 ms natively for a hundred thousand characters. Putting
+one letter into a text of that length with `concatenate` and `subseq`, as
+`replace-editor-text` did, took 575 ms, because `concatenate` is written for
+any kind of sequence and goes element by element. Had we sent ranges and
+applied them that way, a key would have become twelve times slower. The
+copying primitive from the last section does it in about 1 ms:
+
+```lisp
+(defun %spliced-text (text start end string)
+  (let* ((count (length text))
+         (after (+ start (length string)))
+         (new (%make-string (+ after (- count end)) #\Space)))
+    (%copy-chars text 0 start new 0)
+    (%copy-chars string 0 (length string) new start)
+    (%copy-chars text end count new after)))
+```
+
+A key in the listener's editor, there and back in the browser's wasm (run in
+Node, the median of thirty):
+
+| Characters in the text | Whole text | What changed |
+| --- | --- | --- |
+| 100 | 2.5 ms | 2.5 ms |
+| 1,000 | 3.2 ms | 2.6 ms |
+| 10,000 | 10.3 ms | 2.8 ms |
+| 100,000 | 81.3 ms | 4.7 ms |
+
+What is left in the last row is copying, in the world and in the page. Enter
+in an unfinished form still reads all of the text, to see whether the form is
+complete.
+
+A world saved before this holds Lisp that does not know the new report. Each
+world says which version of the protocol it speaks when it shows its screen,
+2 until now and 3 from here on, and the page sends whole texts to a world
+that says less than 3.
 
 ## A step that cost too much
 

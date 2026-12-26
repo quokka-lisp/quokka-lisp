@@ -130,16 +130,16 @@ mdbook serve book --open     # needs `cargo install mdbook`; optional
 
 ## Where it stands
 
-Seven of the nine phases on the roadmap are finished, the last on 3 Dec
-2026, when the Rolodex tutorial first ran as written. Phase 7, the
-environment you would do daily work in, has met its gate, the Tower of
-Hanoi and the Rolodex followed to the end, and a system can be kept as files
-in a folder, such as a Git checkout: a definition has an editor of
+Eight of the nine phases on the roadmap are finished. The last, on 26 Dec
+2026, was phase 7, the environment you would do daily work in, whose gate
+was the Tower of Hanoi and the Rolodex tutorials followed to the end. A
+system can be kept as files in a folder, such as a Git checkout; a
+definition has an editor of
 its own, which installs it on Cmd-Enter, a browser lists every package's
 definitions, a package opens as one text whose install changes only
 what was changed in it, the screen has desktops, one per task, and F1
-lists every command and every key. Then comes phase 8, images, sound and a frame
-clock for games. There is no pretty printer and no
+lists every command and every key. Phase 8 is next: images, sound and a
+frame clock for games. There is no pretty printer and no
 pathnames yet, and Quokka is not yet as fast as we want it.
 
 [`CHANGELOG.md`](CHANGELOG.md) lists what exists, what does not, and how each

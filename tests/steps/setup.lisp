@@ -119,6 +119,10 @@
 (defvar *edit-1000* (bench-edit *edit-text*))
 (defvar *edit-escaped-1000*
   (bench-edit (bench-text "(defun next-state (state) \"Answer the \\\"next\\\" state.\" state)" 1000)))
+;;; What it sends for each key after the first (#309), and putting that into
+;;; the thousand characters.
+(defvar *edit-change*
+  "(:edit :target 1 :change (1 2 500 500 \"x\") :start 501 :end 501)")
 (defvar *edit-package* (find-package "COMMON-LISP-USER"))
 ;;; Enter or Tab asks where a line goes (#322), reading the text from its
 ;;; start: after five lines of a definition, and on the last line of the

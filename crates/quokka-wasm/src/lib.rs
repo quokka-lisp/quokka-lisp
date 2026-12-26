@@ -209,17 +209,28 @@ impl Quokka {
     /// Queue an event for the world: the text of an S-expression
     /// (`docs/display.md`), which it reads when it next asks.
     ///
-    /// An edit says the whole of an editor's text, so one that is still
-    /// waiting when the next for the same editor arrives says nothing the
-    /// new one does not: it is replaced. Typing faster than the world
-    /// reads no longer queues a copy of the text for every character
-    /// (#194). Only the last event queued is looked at, so an edit never
-    /// moves past a key.
+    /// An edit that says the whole of an editor's text leaves nothing to
+    /// say to one for the same editor that is still waiting: that is
+    /// replaced (#194). One that says what changed since the last (#309) is
+    /// made one with a waiting change it touches, as each letter of a word
+    /// touches the one before, so that a world slower than the typing has
+    /// one edit to handle and not a queue of them. Only the last event
+    /// queued is looked at, so an edit never moves past a key.
     pub fn post_event(&mut self, event: &str) {
         let same_editor = match (self.events.back(), edit_target(event)) {
             (Some(waiting), Some(target)) => edit_target(waiting) == Some(target),
             _ => false,
         };
+        let waiting_change = self.events.back().and_then(|e| Change::read(e));
+        let merged = match (waiting_change, Change::read(event)) {
+            (Some(before), Some(now)) => before.followed_by(&now),
+            _ => None,
+        };
+        if let Some(merged) = merged {
+            self.events.pop_back();
+            self.events.push_back(merged);
+            return;
+        }
         // A frame the world has not yet taken is replaced by the next: a
         // world slower than the page sees one frame with the time since the
         // one it last handled, not a queue that grows for ever (#148). The
@@ -231,7 +242,7 @@ impl Quokka {
                 .push_back(format!("(:frame :seconds {})", before + now));
             return;
         }
-        if same_editor {
+        if same_editor && says_whole_text(event) {
             self.events.pop_back();
         }
         self.events.push_back(event.to_string());
@@ -676,6 +687,91 @@ fn is_input(event: &str) -> bool {
 fn edit_target(event: &str) -> Option<&str> {
     let rest = event.strip_prefix("(:edit :target ")?;
     rest.split(' ').next()
+}
+
+/// Does EVENT, an edit, say the whole of the editor's text? The page writes
+/// `:text` or `:change` right after the target; further on, `:text` may be
+/// something the person typed.
+fn says_whole_text(event: &str) -> bool {
+    event
+        .strip_prefix("(:edit :target ")
+        .and_then(|rest| rest.split_once(' '))
+        .is_some_and(|(_, rest)| rest.starts_with(":text "))
+}
+
+/// An edit that says what changed, as the page writes it:
+/// `(:edit :target t :change (since number from to "inserted") rest`. The
+/// text of report NUMBER is that of report SINCE with INSERTED in place of
+/// its characters FROM to TO.
+struct Change<'a> {
+    target: &'a str,
+    since: u64,
+    number: u64,
+    from: usize,
+    to: usize,
+    inserted: Vec<char>,
+    /// The selection, and the closing parenthesis.
+    rest: &'a str,
+}
+
+impl<'a> Change<'a> {
+    fn read(event: &'a str) -> Option<Self> {
+        let rest = event.strip_prefix("(:edit :target ")?;
+        let (target, rest) = rest.split_once(" :change (")?;
+        let (since, rest) = rest.split_once(' ')?;
+        let (number, rest) = rest.split_once(' ')?;
+        let (from, rest) = rest.split_once(' ')?;
+        let (to, rest) = rest.split_once(' ')?;
+        let string = rest.strip_prefix('"')?;
+        let mut inserted = Vec::new();
+        let mut chars = string.char_indices();
+        let end = loop {
+            match chars.next()? {
+                (at, '"') => break at,
+                (_, '\\') => inserted.push(chars.next()?.1),
+                (_, c) => inserted.push(c),
+            }
+        };
+        let change = Change {
+            target,
+            since: since.parse().ok()?,
+            number: number.parse().ok()?,
+            from: from.parse().ok()?,
+            to: to.parse().ok()?,
+            inserted,
+            rest: string[end + 1..].strip_prefix(')')?,
+        };
+        (change.from <= change.to).then_some(change)
+    }
+
+    /// This change and then NEXT as one event, or `None` if NEXT is not the
+    /// report after this one or the two do not touch.
+    fn followed_by(&self, next: &Change<'_>) -> Option<String> {
+        // Where what this one inserted ends, in the text NEXT changes.
+        let end = self.from.checked_add(self.inserted.len())?;
+        if next.target != self.target
+            || next.since != self.number
+            || next.from > end
+            || next.to < self.from
+        {
+            return None;
+        }
+        let from = self.from.min(next.from);
+        let to = self.to.checked_add(next.to.saturating_sub(end))?;
+        let before = &self.inserted[..next.from.saturating_sub(self.from)];
+        let after = &self.inserted[(next.to - self.from).min(self.inserted.len())..];
+        let mut inserted = String::new();
+        for &c in before.iter().chain(&next.inserted).chain(after) {
+            if c == '"' || c == '\\' {
+                inserted.push('\\');
+            }
+            inserted.push(c);
+        }
+        Some(format!(
+            "(:edit :target {} :change ({} {} {from} {to} \"{inserted}\"){}",
+            self.target, self.since, next.number, next.rest
+        ))
+    }
 }
 
 #[cfg(test)]
