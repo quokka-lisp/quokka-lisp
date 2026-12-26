@@ -106,18 +106,20 @@ text that are definitions, and replaces the ones that changed:
 ```lisp
 (defun %patched-text (file definitions careful)
   ...
-    (dolist (definition definitions)
-      (let* ((key (definition-key definition))
-             (text (%home-text definition package careful))
-             (slot (cond ((not (gethash key held)) nil)
-                         ((%own-package-key-p key package) own)
-                         (t (pop free)))))
-        (cond ((null slot)
-               (let ((at (or after (length base))))
-                 (push (list at at (format nil "~%~%~A" text)) edits)))
-              (t (unless (equal text (second slot))
+      (dolist (definition definitions)
+        (let* ((key (definition-key definition))
+               (text (%home-text definition package careful))
+               (fixed (or (%own-package-key-p key package) (made-p key)))
+               (slot (cond ((not (gethash key held)) nil)
+                           (fixed (gethash key held))
+                           (t (pop free)))))
+          (cond (slot
+                 (unless (equal text (second slot))
                    (push (list (third slot) (fourth slot) text) edits))
-                 (unless (eq slot own) (setq after (fourth slot)))))))
+                 (unless fixed (setq after (fourth slot))))
+                (t (let ((at (or (if (made-p key) (fourth (car (last stretches))) after)
+                                 (length base))))
+                     (push (list at at (format nil "~%~%~A" text)) edits)))))))
     (%apply-edits base (nreverse edits))))
 ```
 
@@ -152,7 +154,7 @@ the mistakes that came back were this one rule, broken by a person's file:
    `defpackage` for it, which the world has no definition of. The second
    commit found something in the file that the world did not have, took it
    for removed, and deleted it.
-2. A method for another library's generic function belongs, by its name, to
+2. A method for another library's generic function belonged, by its name, to
    that library. Written by hand in `shop.lisp`, it was read, and then cut
    from `shop.lisp` by the next commit as somebody else's.
 3. A `progn` of two functions in the file defines both, and they are not to be
@@ -175,6 +177,62 @@ then read a colleague's change to `price`. The new base still contains
 was noted as one the world never had. The removal was forgotten, and the
 next commit left `total` in the file. The note now remembers what the base
 before it said: what the world had then, and has not now, was removed.
+
+Letting the file decide was not enough for the second mistake. The method
+stayed in the file now, but a commit still asked which definitions belong to
+the system, and was told that this one does not. If the method was all you had
+changed, there was "nothing to commit". Typed at the prompt, where no file
+holds it, it reached neither the commit nor a file. The answer itself had to
+change, so a method written in one of a system's packages belongs to that
+package now, whoever's function it is for (chapter 132).
+
+## Moving and wrapping
+
+A person who edits a file also moves things, and here the reviewers found
+three more ways to lose a definition. Cut a `progn` of two functions out of
+`shop.lisp` and paste it into `base.lisp`, and both functions were removed
+from the world. We had asked whether any other file makes them, and looked at
+the other files' bases, which say what was there before. The move was only to
+be seen by comparing new with new, so every file on the disk is looked
+through before anything is removed.
+
+The second is the removal that was forgotten, once more. You remove `total`
+here, and a colleague moves it to another file. That is a conflict, and you
+keep your side. But the note about what the world once had was made for
+each file from that file's last base, and in the other file `total` was new.
+What was removed here is now worked out for all files together.
+
+The third needs one line in an editor:
+
+```text
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun price (x) (* 2 x)))
+```
+
+This makes a function available to macros while the file is compiled, and
+it is a common thing to put around a function you already have. To us the
+definition had gone from the file, and a form had appeared that defines
+nothing by name. So `price` was removed, the form was reported as not run, and
+the program was without a function that both sides agreed on.
+
+Our first repair compared the form in the file with the one in the world, and
+kept the function if they were equal. That is not a question Lisp answers
+well. Two vectors with the same numbers in them are not `equal`, so a table
+of sizes was still removed, and with it the data in the variable. The world
+has a better question to ask, the one this whole chapter is built on: who
+changed it? If you have not changed `price` since the last base, it is in that
+form now, whatever the form says. It stays in the world and is not written a
+second time. If the form does not look the same, the world says that it was
+not run, and you load the file.
+
+If you have changed `price`, both sides did something to it, and that is a
+conflict. With `:conflicts :file` nothing is taken yet, since the form is not
+run, and yours stays in the world until you load the file. Keep yours, and it
+is written at the end of the file.
+Our first repair put it where new functions go, after the one it follows in
+the world, and that was above the form. When the file was loaded, the form
+came later and brought the old `price` back. The test had looked for our
+version in the file, and found it.
 
 There is a test for each of these in `crates/quokka/tests/home.rs`, and each
 fails on the version it was found in. All our first tests began with files
@@ -293,7 +351,16 @@ file, and not run, because we cannot know whether it was run before. That
 goes for an `(export ...)` too, so a symbol exported that way, and not in the
 `defpackage`, is one you export by hand before the other files read. A
 constant or a structure taken out of the file stays in the world, since Common
-Lisp has no way to undefine one, and the next commit writes it again. Changes
+Lisp has no way to undefine one, and the next commit writes it again. If two
+files hold two different versions of one function, the world has the one that
+was read last, and the next commit puts it in both. If you change a function that
+a `progn` in the file makes, and do it with another `progn` at the prompt, the
+world has no text for either, takes them for the same, and does not write
+yours. If somebody changes the inside of a form the world has already read, and
+you change the same function here, there is no conflict either: the form is
+reported as new and not run, and your version goes after it. And a function whose name belongs to
+another library, `(defun lib:render ...)`, is still the library's: it is written
+to the file that holds it, but a commit does not have it. Changes
 someone makes to `system.lisp` or `values.lisp` are not read back, which is
 said too; the world writes both from the rest.
 

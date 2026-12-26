@@ -83,11 +83,11 @@ symbol was first interned in and that a printed prefix names
     (case (definition-kind definition)
       (:package (find-package name))
       ((:method :presentation-method)
-       (let ((home (%name-home (car name))))
-         (if (and home (plusp (definition-number definition))
-                  (or (%system-package-p home)
-                      (%same-system-p home (definition-package definition))))
-             (or (definition-package definition) home)
+       (let ((home (%name-home (car name)))
+             (written (%written-package definition)))
+         (if (and home written (plusp (definition-number definition))
+                  (or (%system-package-p home) (package-system written)))
+             written
              home)))
       (t (or (%name-home name) (definition-package definition))))))
 ```
@@ -99,12 +99,27 @@ person's `print-object` method for `item` under `COMMON-LISP`, where
 one text, found it missing from the person's package. A person's method on
 one of the system's generic functions is now listed in the package its
 text was read in, and the system's own methods stay with their generic
-functions. So is a method on a generic function of another package in the
-same system, which has to be written beside the class it is for when the
-system is exported (chapter 139). A package's own definition, its `defpackage`, is listed in the
-package it defines, as the first row, since it is the first thing you edit
-in a new package (`docs/design.md`, *Systems and packages*). For a
-person's definitions the two answers nearly always agree, since you read
+functions.
+
+The same goes for a method written in a package that is part of a system,
+whoever's its generic function is. It took us two more mistakes to say it so
+simply. When we came to export a system (chapter 139), a method for a function
+in another of the system's packages has to be written beside the class it is
+for, so we made an exception for two packages of one system. That left a
+method in `shop` for a function of another program's library. It was listed with the
+library, which is in no system of yours, so a commit of `shop` did not have it
+and no file did, and nothing said so (chapter 143).
+
+`%written-package` is nearly always the package the text was read in. But you
+may try a new version of the method at the prompt while you are in `CL-USER`,
+and that should not take it out of `shop`. The world keeps the earlier versions
+of a definition, so the function looks through them, and a method that has a
+version written in a package of a system stays with that system.
+
+A package's own definition, its `defpackage`, is listed in the package it
+defines, as the first row, since it is the first thing you edit in a new
+package (`docs/design.md`, *Systems and packages*). For a person's other
+definitions the two answers nearly always agree, since you read
 `(defun price ...)` in the package `price` is meant to belong to.
 
 ## A list of nine hundred rows

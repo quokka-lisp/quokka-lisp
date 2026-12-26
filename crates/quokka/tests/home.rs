@@ -894,3 +894,344 @@ fn a_package_taken_out_here_is_not_asked_for() {
     assert!(said.contains("the next commit replaces them"), "{said}");
     assert!(!place.read("src/system.lisp").contains("extra.lisp"));
 }
+
+/// Two packages of one system, `base.lisp` and `shop.lisp`.
+fn two_files(name: &str) -> Place {
+    started(
+        name,
+        "(defpackage :base (:use :common-lisp))
+(defpackage :shop (:use :common-lisp :quokka-ui))
+(in-package :base)
+(defun unit () 1)
+(in-package :shop)
+(defun price (x) (* 2 x))
+(defun total (l) (reduce #'+ (mapcar #'price l)))
+(define-system :shop (:packages :base :shop))
+(set-system-home \"shop\" \"src\")
+(commit-system \"shop\" \"First\")",
+    )
+}
+
+/// A `progn` cut from one file and pasted into another is not run again,
+/// and what it made stays.
+#[test]
+fn a_progn_can_move_to_another_file() {
+    let place = two_files("progn-moved");
+    let both = "(progn (defun one () 1) (defun two () 2))\n\n";
+    place.edit(
+        "src/shop.lisp",
+        &[("(defun total", &format!("{both}(defun total"))],
+    );
+    place.shop("(load \"src/shop.lisp\")\n(read-system-home \"shop\")");
+    let shop = place.edit("src/shop.lisp", &[(both, "")]);
+    let base = place.edit(
+        "src/base.lisp",
+        &[(
+            "(defun unit",
+            "(progn (defun shop::one () 1) (defun shop::two () 2))\n\n(defun unit",
+        )],
+    );
+    let said = place.shop(
+        "(read-system-home \"shop\")
+(list (one) (two))
+(write-system-home \"shop\")",
+    );
+    assert!(said.contains("0 removed"), "{said}");
+    assert!(said.contains("(1 2)"), "{said}");
+    assert_eq!(place.read("src/shop.lisp"), shop);
+    assert_eq!(place.read("src/base.lisp"), base);
+}
+
+/// Removed here and moved to another file there: a conflict, and keeping
+/// this world's side cuts it from the file it is in now.
+#[test]
+fn a_removal_here_follows_a_move_there() {
+    let place = two_files("removed-moved");
+    let total = "(defun total (l) (reduce #'+ (mapcar #'price l)))";
+    place.edit("src/shop.lisp", &[(total, "")]);
+    place.edit(
+        "src/base.lisp",
+        &[(
+            "(defun unit",
+            "(defun shop::total (l) (reduce #'+ (mapcar #'shop::price l)))\n\n(defun unit",
+        )],
+    );
+    let said = place.shop(
+        "(quokka-debug:remove-definition 'total)
+(read-system-home \"shop\")
+(read-system-home \"shop\" :conflicts :world)
+(write-system-home \"shop\")",
+    );
+    assert!(said.contains("Changed both here and on the disk"), "{said}");
+    assert!(!place.read("src/base.lisp").contains("total"), "{said}");
+    assert!(!place.read("src/shop.lisp").contains("(defun total"));
+}
+
+/// A method written in the system's package for another library's generic
+/// function is the system's: a commit has it, changed or new.
+#[test]
+fn a_commit_has_a_method_for_another_library() {
+    let place = started(
+        "foreign-commit",
+        &format!(
+            "(defpackage :lib (:use :common-lisp) (:export #:render))
+(defgeneric lib:render (x))
+{SHOP}
+(commit-system \"shop\" \"First\")"
+        ),
+    );
+    let said = place.shop(
+        "(defmethod lib:render ((x integer)) :drawn)
+(commit-system \"shop\" \"Second\")
+(defmethod lib:render ((x integer)) :painted)
+(commit-system \"shop\" \"Third\")",
+    );
+    assert!(said.contains("COMMIT shop 3"), "{said}");
+    let text = place.read("src/shop/shop.lisp");
+    assert_eq!(text.matches("(defmethod lib:render").count(), 1, "{text}");
+    assert!(text.contains(":painted"), "{text}");
+}
+
+/// A file made again does not repeat what another file holds.
+#[test]
+fn a_file_filled_again_leaves_out_what_another_holds() {
+    let place = two_files("refilled");
+    place.edit("src/shop.lisp", &[("(defun price (x) (* 2 x))", "")]);
+    place.edit(
+        "src/base.lisp",
+        &[(
+            "(defun unit",
+            "(defun shop::price (x) (* 3 x))\n\n(defun unit",
+        )],
+    );
+    place.shop("(read-system-home \"shop\")");
+    std::fs::write(place.0.join("src/shop.lisp"), ";;;; The shop.\n").unwrap();
+    place.shop(
+        "(read-system-home \"shop\" :conflicts :world)
+(defun total (l) (length l))
+(write-system-home \"shop\")",
+    );
+    let text = place.read("src/shop.lisp");
+    assert!(
+        text.contains(";;;; The shop.") && text.contains("(length l)"),
+        "{text}"
+    );
+    assert!(!text.contains("(defun price"), "{text}");
+}
+
+/// A definition put inside another form, as it was, is still there, and is
+/// not written beside that form.
+#[test]
+fn a_definition_can_be_wrapped_in_the_file() {
+    let place = committed("wrapped");
+    let price = "(defun price (x) (* 2 x))";
+    let text = place.edit(
+        "src/shop/shop.lisp",
+        &[(
+            price,
+            &format!("(eval-when (:compile-toplevel :load-toplevel :execute)\n  {price})"),
+        )],
+    );
+    let said = place.shop(
+        "(read-system-home \"shop\")
+(price 4)
+(write-system-home \"shop\")
+(defun total (l) (length l))
+(commit-system \"shop\" \"Second\")",
+    );
+    assert!(said.contains("0 removed"), "{said}");
+    assert!(
+        said.contains("SHOP> 8\n") || said.contains("quokka> 8\n"),
+        "{said}"
+    );
+    let after = place.read("src/shop/shop.lisp");
+    assert_eq!(after.matches("(defun price").count(), 1, "{after}");
+    assert!(
+        after.contains("(eval-when") && after.contains("(length l)"),
+        "{after}"
+    );
+    assert_ne!(after, text);
+    // Changed here, it is the world's, and is written after everything, since
+    // the form would undo it; and stays there when the order changes.
+    place.shop(
+        "(defun price (x) (* 9 x))
+(commit-system \"shop\" \"Third\")
+(quokka-debug:order-definitions '((:function total) (:function price)))
+(defun total (l) (list l))
+(commit-system \"shop\" \"Fourth\")",
+    );
+    let after = place.read("src/shop/shop.lisp");
+    let ours = after.find("(* 9 x)").expect("our version is written");
+    assert!(ours > after.find("(eval-when").unwrap(), "{after}");
+    assert!(ours > after.find("(list l)").unwrap(), "{after}");
+    std::fs::copy(world(), place.0.join("other.qi")).unwrap();
+    let said = place.session(
+        &[],
+        "other.qi",
+        "(load \"src/shop/system.lisp\")\n(shop::price 4)",
+    );
+    assert!(said.contains("quokka> 36\n"), "{said}");
+}
+
+/// What a form around a definition says is not compared with the world's
+/// text: a vector in it is never the same one. What was changed in it is
+/// said, and not written over.
+#[test]
+fn a_wrapped_definition_is_known_by_who_changed_it() {
+    let place = started(
+        "wrapped-vector",
+        &format!("{SHOP}\n(defparameter *sizes* #(1 2 3))\n(commit-system \"shop\" \"First\")"),
+    );
+    place.edit(
+        "src/shop/shop.lisp",
+        &[
+            (
+                "(defparameter *sizes* #(1 2 3))",
+                "(progn (defparameter *sizes* #(1 2 3)))",
+            ),
+            (
+                "(defun price (x) (* 2 x))",
+                "(eval-when (:execute :load-toplevel) (defun price (x) (* 3 x)))",
+            ),
+        ],
+    );
+    let text = place.read("src/shop/shop.lisp");
+    let said = place.shop(
+        "(setq *sizes* 12)
+(read-system-home \"shop\")
+(list *sizes* (price 1))
+(write-system-home \"shop\")",
+    );
+    assert!(
+        said.contains("0 removed") && said.contains("(12 2)"),
+        "{said}"
+    );
+    assert!(
+        said.contains("Load the file if the form changed it"),
+        "{said}"
+    );
+    assert_eq!(place.read("src/shop/shop.lisp"), text);
+    // Loaded, the form's version is the world's.
+    let said = place.shop(
+        "(load \"src/shop/shop.lisp\")
+(price 1)
+(write-system-home \"shop\")
+(quokka-debug:remove-definition 'price)
+(write-system-home \"shop\")",
+    );
+    assert!(said.contains("quokka> 3\n"), "{said}");
+    assert!(
+        said.contains("Removed here, but a form in shop.lisp"),
+        "{said}"
+    );
+    assert_eq!(place.read("src/shop/shop.lisp"), text);
+}
+
+/// Wrapped there and changed here is a conflict, and neither side loses the
+/// function.
+#[test]
+fn a_definition_wrapped_there_and_changed_here_is_a_conflict() {
+    for (side, written) in [(":world", true), (":file", false)] {
+        let place = committed(&format!("wrapped-both{}", &side[1..]));
+        place.edit(
+            "src/shop/shop.lisp",
+            &[(
+                "(defun price (x) (* 2 x))",
+                "(progn (defun price (x) (* 2 x)))",
+            )],
+        );
+        let said = place.shop(&format!(
+            "(defun price (x) (* 7 x))
+(read-system-home \"shop\")
+(read-system-home \"shop\" :conflicts {side})
+(price 1)
+(write-system-home \"shop\")"
+        ));
+        assert!(said.contains("Changed both here and on the disk"), "{said}");
+        assert!(said.contains("quokka> 7\n"), "{said}");
+        let text = place.read("src/shop/shop.lisp");
+        assert_eq!(text.contains("(* 7 x)"), written, "{text}");
+    }
+}
+
+/// A macro that signals hides what its form makes, and no other form's.
+#[test]
+fn a_form_that_does_not_expand_removes_nothing_else() {
+    let place = started(
+        "unexpanded",
+        &format!("{SHOP}\n(defmacro picky (a) a)\n(commit-system \"shop\" \"First\")"),
+    );
+    place.edit(
+        "src/shop/shop.lisp",
+        &[
+            (
+                "(defun price (x) (* 2 x))",
+                "(progn (defun price (x) (* 2 x)))",
+            ),
+            ("(defun total", "(picky 1 2 3)\n\n(defun total"),
+        ],
+    );
+    let said = place.shop("(read-system-home \"shop\")\n(price 4)");
+    assert!(
+        said.contains("0 removed") && said.contains("quokka> 8\n"),
+        "{said}"
+    );
+}
+
+/// A method stays with the system it was written in when it is redefined
+/// from another package, one of another system's too.
+#[test]
+fn a_method_redefined_from_elsewhere_stays() {
+    let place = started(
+        "redefined",
+        &format!(
+            "(defpackage :lib (:use :common-lisp) (:export #:render))
+(defgeneric lib:render (x))
+(defpackage :other (:use :common-lisp))
+(quokka-ui:define-system :other (:packages :other))
+{SHOP}
+(defmethod lib:render ((x integer)) :drawn)
+(commit-system \"shop\" \"First\")"
+        ),
+    );
+    let said = place.shop(
+        "(in-package :other)
+(defun more () 1)
+(defmethod lib:render ((x integer)) :from-other)
+(quokka-ui:commit-system \"shop\" \"Second\")
+(in-package :cl-user)
+(defmethod lib:render ((x integer)) :from-user)
+(quokka-ui:commit-system \"shop\" \"Third\")
+(quokka-ui:commit-system \"other\" \"First\")
+(defmethod lib:render ((x integer)) :later)
+(quokka-ui:roll-back-system \"other\" 1)
+(lib:render 1)",
+    );
+    assert!(said.contains("COMMIT shop 3"), "{said}");
+    assert!(said.contains("quokka> :LATER\n"), "{said}");
+    let text = place.read("src/shop/shop.lisp");
+    assert_eq!(text.matches("lib:render").count(), 1, "{text}");
+    assert!(text.contains(":from-user"), "{text}");
+}
+
+/// A constant changed here, which a method in the file is named by.
+#[test]
+fn a_constant_a_method_is_named_by_can_change() {
+    let place = started(
+        "constant",
+        &format!(
+            "{SHOP}
+(defconstant +six+ 6)
+(defgeneric show (x))
+(defmethod show ((x (eql #.+six+))) :six)
+(commit-system \"shop\" \"First\")"
+        ),
+    );
+    let said = place.shop(
+        "(handler-bind ((error #'continue)) (eval (read-from-string \"(defconstant +six+ 7)\")))
+(defmethod show ((x (eql #.+six+))) :seven)
+(commit-system \"shop\" \"Second\")",
+    );
+    println!("{said}\n{}", place.read("src/shop/shop.lisp"));
+    assert!(said.contains("COMMIT shop 2"), "{said}");
+}

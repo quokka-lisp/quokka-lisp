@@ -391,7 +391,9 @@ another editor, `(quokka-ui:read-system-home "shop")` installs what changed
 in the files and removes what was taken out. A definition changed on both
 sides is a conflict: it lists them and installs none, and
 `:conflicts :file` or `:conflicts :world` says whose to take. A commit
-refuses to write over a file it has not read. To take up a checkout in a
+refuses to write over a file it has not read. A form that defines nothing by
+name, a `progn` or an `eval-when`, is reported when it is new and not run:
+load the file if it should be. To take up a checkout in a
 new world, `(load "src/shop/system.lisp")`, set the home, and read it once.
 A new package that came with a pull is loaded by hand first,
 `(load "src/shop/extra.lisp")`, and added to the `define-system` if that
@@ -577,7 +579,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3979 :REPLACED 2813)`, and the numbers
+- Every rebuild reports `(:FORMS 3985 :REPLACED 2819)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with four hundred times an ordinary form's step budget (two billion steps;
   sixty times until #125, a hundred until #206, 150 until phase 5's step H,

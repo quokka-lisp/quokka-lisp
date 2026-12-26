@@ -128,7 +128,10 @@ with a quote; and the inspector shows a number as itself and its class
   files, definition by definition, with a definition changed on both sides
   shown as a conflict. What stands between definitions stays byte for byte.
   A world writes only where `--allow-write DIR` lets it, and there only
-  visible `.lisp` files.
+  visible `.lisp` files. A definition moved to another file inside a `progn`,
+  or wrapped in an `eval-when`, stays in the world, and a method written in a
+  system's package belongs to that system, whoever's function it is for, so a
+  commit has it ([#345](https://github.com/quokka-lisp/quokka-lisp/issues/345)).
 - **An editor of one definition**
   ([#324](https://github.com/quokka-lisp/quokka-lisp/issues/324)). *Edit* in
   the inspector, *Edit Definition* on a definition, `(ed 'name)` and *New

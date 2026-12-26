@@ -32,8 +32,10 @@
 ;;; read. The rest is worked out as the base is noted (`%note-base`), since
 ;;; read again later `base:unit` may not read, once BASE exports no UNIT:
 ;;; STRETCHES is the base cut into its forms (`%file-stretches`); ABSENT the
-;;; keys of those the world had no definition for; and MADE the keys of what
-;;; its other forms define, a `progn` or a macro of the person's.
+;;; keys of those the world had no definition for; and MADE what its other
+;;; forms define, a `progn` or a macro of the person's, each `(key . said)`:
+;;; SAID is the text the world's definition had when the two last agreed, T if
+;;; it had none, and nil if the world had no such definition or had changed it.
 (defstruct (%home-file (:constructor %make-home-file (name package called))
                        (:copier nil) (:predicate nil))
   name package called (base nil) (stretches nil) (absent nil) (made nil))
@@ -178,17 +180,18 @@
 (defun %package-form-p (form)
   (eq (%definition-key form) :package))
 
-;;; The keys of what FORM defines when it is run, as far as its text shows
-;;; it: a `progn` is looked into and a macro expanded.
-(defun %made-keys (form)
+;;; What FORM defines when it is run, as far as its text shows it, each
+;;; `(key . form)`: a `progn` is looked into and a macro expanded.
+(defun %made-definitions (form)
   (cond ((or (atom form) (eq (car form) 'quote)) nil)
         ((%definition-key form)
-         (multiple-value-bind (kind name) (%definition-key form) (list (cons kind name))))
+         (multiple-value-bind (kind name) (%definition-key form)
+           (list (cons (cons kind name) form))))
         ((and (symbolp (car form)) (macro-function (car form)))
-         (%made-keys (macroexpand-1 form)))
-        (t (let ((keys nil))
-             (do ((rest form (cdr rest))) ((atom rest) keys)
-               (setq keys (append (%made-keys (car rest)) keys)))))))
+         (%made-definitions (macroexpand-1 form)))
+        (t (let ((made nil))
+             (do ((rest form (cdr rest))) ((atom rest) made)
+               (setq made (append (%made-definitions (car rest)) made)))))))
 
 ;;; The texts of those of STRETCHES that define nothing by name and that
 ;;; OLD, the stretches before, did not have.
@@ -222,25 +225,74 @@
         (%check-form-data (definition-form definition))))
     text))
 
-;;; The keys of what those of STRETCHES, of PACKAGE's file, define that
-;;; define nothing by name; and as a second value, whether one could not be
-;;; looked into, its macro having signalled.
-(defun %all-made-keys (stretches package)
-  (let ((*package* (or package *package*)) (keys nil) (failed nil))
-    (dolist (stretch stretches (values keys failed))
+;;; What those of STRETCHES, of PACKAGE's file, define that define nothing
+;;; by name; and as a second value, whether one could not be looked into, its
+;;; macro having signalled.
+(defun %all-made-definitions (stretches package)
+  (let ((*package* (or package *package*)) (made nil) (failed nil))
+    (dolist (stretch stretches (values made failed))
       (unless (first stretch)
-        (handler-case (setq keys (append (%made-keys (fifth stretch)) keys))
+        (handler-case (setq made (append (%made-definitions (fifth stretch)) made))
           (error () (setq failed t)))))))
+
+;;; What the other forms of all FILES made as their bases were noted, as a
+;;; table from a key to a list of what the world said (`%home-file`).
+(defun %made-table (files)
+  (let ((table (make-hash-table :test 'equal)))
+    (dolist (file files table)
+      (dolist (one (%home-file-made file)) (push (cdr one) (gethash (car one) table))))))
+
+;;; Is DEFINITION the one a form of the files makes, by the table MADE? It is
+;;; if it has no text of its own, or has the text it had when somebody put
+;;; `(eval-when ...)` around it in the file. One given another text since is
+;;; the world's. The form itself is not compared with: a vector in it is
+;;; never `equal` to another, nor `#.` to what it stands for.
+(defun %in-form-p (definition made)
+  (let ((said (gethash (definition-key definition) made)))
+    (and said
+         (or (null (definition-text definition))
+             (and (member (definition-text definition) said :test #'equal) t)))))
+
+;;; The keys of those of THEIRS, the (key . form)s the files on the disk make
+;;; now, that the world has not changed since it last agreed with FILES, as a
+;;; table; with CONFLICTS `:file`, also of those it has. BEFORE is from
+;;; `%made-table`. Asked before any base is noted.
+(defun %agreed-forms (theirs files before conflicts)
+  (let ((table (make-hash-table :test 'equal)))
+    (dolist (one theirs table)
+      (let* ((key (car one)) (definition (gethash key %definitions)))
+        (when (and definition
+                   (or (%in-form-p definition before)
+                       (some (lambda (file)
+                               (let ((held (find key (%home-file-stretches file)
+                                                 :key #'first :test #'equal)))
+                                 (and held (or (eq conflicts :file)
+                                               (not (%changed-here-p key (second held) file))))))
+                             files)))
+          (setf (gethash key table) t))))))
+
+;;; The keys of what FILES had when their bases were noted, and the world
+;;; too, and the world has no more, as a table: they were removed here.
+(defun %removed-here (files)
+  (let ((table (make-hash-table :test 'equal)))
+    (dolist (file files table)
+      (dolist (stretch (%home-file-stretches file))
+        (let ((key (first stretch)))
+          (unless (or (atom key) (gethash key %definitions)
+                      (member key (%home-file-absent file) :test #'equal))
+            (setf (gethash key table) t)))))))
 
 ;;; FILE's text on the disk is TEXT, and STRETCHES are its forms.
 ;;;
-;;; A definition of the last base that the world has no more was removed
-;;; here, and is not ABSENT: noting it so would forget the removal, and the
-;;; next write would leave it in the file.
-(defun %note-base (file text stretches)
+;;; A definition the world does not have is ABSENT, but not if it is one of
+;;; REMOVED, a table from `%removed-here`: noting it so would forget the
+;;; removal, and the next write would leave it in the file, this one or the
+;;; one it was moved to on the disk. AGREED is from `%agreed-forms`; as the
+;;; file is written, what agreed before still does.
+(defun %note-base (file text stretches &optional removed agreed)
   (let* ((package (%home-file-package file))
-         (before (%stretch-table (%home-file-stretches file)))
-         (absent (%home-file-absent file))
+         (before (%made-table (list file)))
+         (undone nil)
          (stretches (mapcar (lambda (stretch)
                               (list (%stretch-key (fifth stretch) package)
                                     (%constant-string (second stretch))
@@ -250,10 +302,32 @@
           (%home-file-absent file)
           (remove-if (lambda (key)
                        (or (atom key) (gethash key %definitions)
-                           (and (gethash key before) (not (member key absent :test #'equal)))))
+                           (and removed (gethash key removed))))
                      (mapcar #'first stretches))
-          (%home-file-made file) (%all-made-keys stretches package)
-          (%home-file-stretches file) (mapcar #'butlast stretches))))
+          (%home-file-made file)
+          (mapcar (lambda (key)
+                    (let ((definition (gethash key %definitions)))
+                      (cons key
+                            (cond ((null definition)
+                                   (when (some #'identity (gethash key before))
+                                     (push (%key-label key) undone))
+                                   nil)
+                                  ((null (definition-text definition)) t)
+                                  ((if agreed
+                                       (gethash key agreed)
+                                       (%in-form-p definition before))
+                                   (definition-text definition))
+                                  (t nil)))))
+                  (remove-duplicates
+                   (mapcar #'car (values (%all-made-definitions stretches package)))
+                   :test #'equal))
+          (%home-file-stretches file) (mapcar #'butlast stretches))
+    (when undone
+      (format t "~&Removed here, but a form in ~A, which is not changed, still makes: ~{~A~^, ~}.~%"
+              (%home-file-name file) undone))))
+
+(defun %key-label (key)
+  (string-downcase (princ-to-string (cdr key))))
 
 ;;; ------------------------------------------------------------------------
 ;;; Whose is a definition?
@@ -261,22 +335,25 @@
 ;;; Which of FILES each of the world's definitions is written in, as a table
 ;;; from a file to its definitions, in the world's order. It is the file that
 ;;; holds it, or each that does, and for one that no file does, its home
-;;; package's. These may differ: a method for another library's generic function belongs by its
-;;; name to that library, and is in the file somebody wrote it in. One
-;;; without a text that a form of a file makes, a `progn` or a macro of the
-;;; person's, is in that form and is left out.
+;;; package's. These may differ: a function named by another library's symbol
+;;; belongs to that library, and is in the file somebody wrote it in. One that
+;;; a form of a file makes, a `progn` or a macro of the person's, is in that
+;;; form and is left out; changed here since, it goes to the file with the
+;;; form, the last of them.
 (defun %definitions-by-file (files)
   (let ((by-file (make-hash-table :test 'eq))
         (holders (make-hash-table :test 'equal))
-        (made (make-hash-table :test 'equal)))
+        (makers (make-hash-table :test 'equal))
+        (made (%made-table files)))
     (dolist (file files)
-      (dolist (key (%home-file-made file)) (setf (gethash key made) t))
+      (dolist (one (%home-file-made file)) (setf (gethash (car one) makers) file))
       (dolist (stretch (%home-file-stretches file))
         (when (consp (first stretch)) (push file (gethash (first stretch) holders)))))
     (maphash (lambda (key definition)
-               (unless (and (null (definition-text definition)) (gethash key made))
+               (unless (and (not (gethash key holders)) (%in-form-p definition made))
                  (let* ((package (%definition-home definition))
-                        (home (and package (find package files :key #'%home-file-package))))
+                        (home (or (gethash key makers)
+                                  (and package (find package files :key #'%home-file-package)))))
                    (dolist (file (or (gethash key holders) (and home (list home))))
                      (push definition (gethash file by-file))))))
              %definitions)
@@ -311,7 +388,9 @@
 ;;; slots of definitions the world still has are filled in the world's
 ;;; order, so one that has not changed fills its own again; the slot of one
 ;;; it no longer has is cut out; and a new one goes after the definition it
-;;; follows in the world.
+;;; follows in the world. Two kinds keep to their place whatever the order:
+;;; the package's own definition, and one that another form of the file makes
+;;; too, which goes to the end, since what is loaded last is what counts.
 (defun %patched-text (file definitions careful)
   (let* ((package (%home-file-package file))
          (base (%home-file-base file))
@@ -319,34 +398,36 @@
          (held (%stretch-table stretches))
          (here (make-hash-table :test 'equal))
          (own nil) (free nil) (after nil) (edits nil))
-    (dolist (definition definitions)
-      (setf (gethash (definition-key definition) here) definition))
-    (dolist (stretch stretches)
-      (let ((key (first stretch)))
-        (cond ((atom key))
-              ((gethash key here)
-               ;; The package's own definition keeps its slot whatever its
-               ;; place.
-               (if (%own-package-key-p key package) (setq own stretch) (push stretch free)))
-              ((%changed-here-p key (second stretch) file)
-               (multiple-value-bind (start end) (%cut-out base (third stretch) (fourth stretch))
-                 (push (list start end "") edits))))))
-    (setq free (nreverse free))
-    ;; Until a definition of the file is met, new ones go after its
-    ;; `in-package`.
-    (setq after (fourth (or (find :in-package stretches :key #'first) own)))
-    (dolist (definition definitions)
-      (let* ((key (definition-key definition))
-             (text (%home-text definition package careful))
-             (slot (cond ((not (gethash key held)) nil)
-                         ((%own-package-key-p key package) own)
-                         (t (pop free)))))
-        (cond ((null slot)
-               (let ((at (or after (length base))))
-                 (push (list at at (format nil "~%~%~A" text)) edits)))
-              (t (unless (equal text (second slot))
+    (flet ((made-p (key) (assoc key (%home-file-made file) :test #'equal)))
+      (dolist (definition definitions)
+        (setf (gethash (definition-key definition) here) definition))
+      (dolist (stretch stretches)
+        (let ((key (first stretch)))
+          (cond ((atom key))
+                ((gethash key here)
+                 (cond ((%own-package-key-p key package) (setq own stretch))
+                       ((not (made-p key)) (push stretch free))))
+                ((%changed-here-p key (second stretch) file)
+                 (multiple-value-bind (start end) (%cut-out base (third stretch) (fourth stretch))
+                   (push (list start end "") edits))))))
+      (setq free (nreverse free))
+      ;; Until a definition of the file is met, new ones go after its
+      ;; `in-package`.
+      (setq after (fourth (or (find :in-package stretches :key #'first) own)))
+      (dolist (definition definitions)
+        (let* ((key (definition-key definition))
+               (text (%home-text definition package careful))
+               (fixed (or (%own-package-key-p key package) (made-p key)))
+               (slot (cond ((not (gethash key held)) nil)
+                           (fixed (gethash key held))
+                           (t (pop free)))))
+          (cond (slot
+                 (unless (equal text (second slot))
                    (push (list (third slot) (fourth slot) text) edits))
-                 (unless (eq slot own) (setq after (fourth slot)))))))
+                 (unless fixed (setq after (fourth slot))))
+                (t (let ((at (or (if (made-p key) (fourth (car (last stretches))) after)
+                                 (length base))))
+                     (push (list at at (format nil "~%~%~A" text)) edits)))))))
     (%apply-edits base (nreverse edits))))
 
 ;;; Where to cut so that TEXT loses what lies from START to END and the
@@ -397,7 +478,8 @@
                          (let ((base (string-trim '(#\Newline #\Space #\Tab)
                                                   (or (%home-file-base file) ""))))
                            (format nil "~:[~A~%~%~;~*~]~A" (string= base "") base
-                                   (%package-file-text (%home-file-package file)))))
+                                   (%package-file-text (%home-file-package file)
+                                                       (gethash file by-file)))))
                         ((string= (%home-file-name file) "values.lisp") values-text)
                         (t (%loader-text system packages
                                          (append (mapcar #'%home-file-name
@@ -462,8 +544,10 @@
 ;;; (label text-to-run definition-to-remove), one of the two nil; and the
 ;;; labels of definitions taken out of the file that Common Lisp cannot
 ;;; undefine. FILES are all of the system's, and NOW is a table of the keys
-;;; each holds on the disk: what moved from one to another is not removed.
-(defun %file-in-plan (file theirs files now)
+;;; each holds on the disk: what moved from one to another is not removed. So
+;;; with what their other forms make, in the tables BEFORE, by the bases, and
+;;; MADE, on the disk. FAILED is true if a form there could not be looked into.
+(defun %file-in-plan (file theirs files now before made failed)
   (let ((package (%home-file-package file))
         (base (%stretch-table (%home-file-stretches file)))
         (there (%stretch-table theirs))
@@ -480,18 +564,15 @@
                                       (find key (%home-file-stretches other)
                                             :key #'first :test #'equal))
                                     files)))
-                 (before (or old (and from (find key (%home-file-stretches from)
-                                                 :key #'first :test #'equal)))))
+                 (had (or old (and from (find key (%home-file-stretches from)
+                                              :key #'first :test #'equal)))))
             (cond ((and old (equal their (second old))))
                   ((and definition (%says-p definition package their)))
-                  ((cond (before (not (%changed-here-p key (second before) from)))
+                  ((cond (had (not (%changed-here-p key (second had) from)))
                          ((null definition) t)
                          ;; Made by a form of a file until now, and written
                          ;; out there instead.
-                         (t (and (null (definition-text definition))
-                                 (some (lambda (other)
-                                         (member key (%home-file-made other) :test #'equal))
-                                       files))))
+                         (t (%in-form-p definition before)))
                    (push their run))
                   (t (push (list (%first-line their) their nil) conflicts)))))))
     (dolist (stretch (%home-file-stretches file))
@@ -499,25 +580,25 @@
              (definition (and (consp key) (not (gethash key there)) (not (gethash key now))
                               (gethash key %definitions))))
         (when definition
-          (cond ((not (%removable-kind-p (car key))) (push (%first-line (second stretch)) stay))
+          (cond ((gethash key made)
+                 ;; It is in a form now. If both changed it, taking the
+                 ;; file's side removes nothing: the form is not run.
+                 (when (%changed-here-p key (second stretch) file)
+                   (push (list (%first-line (second stretch)) nil nil) conflicts)))
+                ((not (%removable-kind-p (car key))) (push (%first-line (second stretch)) stay))
                 ((%changed-here-p key (second stretch) file)
                  (push (list (%first-line (second stretch)) nil definition) conflicts))
                 (t (push definition remove))))))
     ;; What a `progn` or a macro here made, and nothing in the files makes
-    ;; any more. One given a text of its own since is the world's.
-    (multiple-value-bind (made failed) (%all-made-keys theirs package)
-      (unless failed
-        (dolist (key (%home-file-made file))
-          (let ((definition (gethash key %definitions)))
-            (unless (or (null definition) (definition-text definition)
-                        (gethash key now) (member key made :test #'equal)
-                        (some (lambda (other)
-                                (and (not (eq other file))
-                                     (member key (%home-file-made other) :test #'equal)))
-                              files))
-              (if (%removable-kind-p (car key))
-                  (pushnew definition remove)
-                  (push (string-downcase (princ-to-string (cdr key))) stay)))))))
+    ;; any more.
+    (unless failed
+      (dolist (key (mapcar #'car (%home-file-made file)))
+        (let ((definition (gethash key %definitions)))
+          (when (and definition (%in-form-p definition before)
+                     (not (gethash key now)) (not (gethash key made)))
+            (if (%removable-kind-p (car key))
+                (pushnew definition remove)
+                (pushnew (%key-label key) stay :test #'equal))))))
     (list (nreverse run) (nreverse remove) (nreverse conflicts) (nreverse stay))))
 
 ;;; DEFINITIONS as they are to be removed: the methods first, since one is
@@ -556,7 +637,8 @@
                                                 (%home-path system file) #'%package-form-p))))
         (when stretch
           (destructuring-bind (run remove met stay)
-              (%file-in-plan file (list stretch) (list file) (make-hash-table :test 'equal))
+              (%file-in-plan file (list stretch) (list file) (make-hash-table :test 'equal)
+                             (make-hash-table :test 'equal) (make-hash-table :test 'equal) t)
             (declare (ignore remove stay))
             ;; Without a text to run, a conflict is over a definition not
             ;; among the stretches given, as all but one are not.
@@ -651,6 +733,23 @@
                        path written))
              (setf (%home-file-base file) (%constant-string text))))))
 
+;;; Say which definitions FILES had are now, on the disk, in a form that is
+;;; not run and that is not known to say the same: THEIRS are what the forms
+;;; make, and NOW a table of the keys that are still written by themselves.
+(defun %say-put-in-forms (theirs files now)
+  (let ((labels nil))
+    (dolist (one theirs)
+      (let ((definition (gethash (car one) %definitions)))
+        (when (and definition (not (gethash (car one) now))
+                   (some (lambda (file)
+                           (find (car one) (%home-file-stretches file) :key #'first :test #'equal))
+                         files)
+                   (not (equal (cdr one) (definition-form definition))))
+          (pushnew (%key-label (car one)) labels :test #'equal))))
+    (when labels
+      (format t "~&Put into another form in the files, and left here as it was, since the form is not run: ~{~A~^, ~}. Load the file if the form changed it.~%"
+              labels))))
+
 ;;; Read what was changed in SYSTEM's files since the world last wrote or
 ;;; read them, and only that. CONFLICTS says what to do with a definition
 ;;; changed on both sides: `:file` takes the file's, `:world` keeps this
@@ -668,6 +767,9 @@
   (let* ((system (find-system system))
          (files (progn (%home-of system) (%home-files system)))
          (now (make-hash-table :test 'equal))
+         (before (%made-table files))
+         (made (make-hash-table :test 'equal))
+         (theirs nil) (failed nil) (agreed nil)
          (changed nil) (plans nil) (unread nil) (gone nil) (remove nil)
          (installed 0) (removed 0))
     (dolist (file files)
@@ -690,10 +792,21 @@
     (dolist (file files)
       (let ((entry (assoc file changed)))
         (dolist (stretch (if entry (third entry) (%home-file-stretches file)))
-          (when (consp (first stretch)) (setf (gethash (first stretch) now) t)))))
-    (setq plans (mapcar (lambda (entry) (%file-in-plan (first entry) (third entry) files now))
+          (when (consp (first stretch)) (setf (gethash (first stretch) now) t)))
+        (dolist (one (if entry
+                         (multiple-value-bind (forms unknown)
+                             (%all-made-definitions (third entry) (%home-file-package file))
+                           (setq theirs (append forms theirs)
+                                 failed (or failed unknown))
+                           forms)
+                         (%home-file-made file)))
+          (setf (gethash (car one) made) t))))
+    (setq plans (mapcar (lambda (entry)
+                          (%file-in-plan (first entry) (third entry) files now before made failed))
                         changed))
     (%check-conflicts system plans conflicts)
+    (setq agreed (%agreed-forms theirs files before conflicts))
+    (%say-put-in-forms theirs files now)
     (dolist (plan plans)
       (dolist (definition (append (second plan)
                                   (and (eq conflicts :file)
@@ -725,9 +838,10 @@
           changed plans)
     ;; Noted only when all have run, or after an error in one file the next
     ;; reading would not know what had moved there from another.
-    (dolist (entry changed)
-      (%order-as-file (first entry) (third entry))
-      (apply #'%note-base entry))
+    (let ((gone-here (%removed-here files)))
+      (dolist (entry changed)
+        (%order-as-file (first entry) (third entry))
+        (%note-base (first entry) (second entry) (third entry) gone-here agreed)))
     (dolist (entry (nreverse unread))
       (%read-made-file system (first entry) (second entry) conflicts))
     (when gone

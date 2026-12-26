@@ -429,7 +429,7 @@ fn rebuild(image: &[u8]) -> Vec<u8> {
     .expect("the rebuild runs");
     assert_eq!(
         said,
-        [Outcome::Values(vec!["(:FORMS 3979 :REPLACED 2813)".into()])],
+        [Outcome::Values(vec!["(:FORMS 3985 :REPLACED 2819)".into()])],
         "the rebuild did not finish as expected"
     );
     quokka_vm::image::save(&mut heap)

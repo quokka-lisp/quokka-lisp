@@ -30,31 +30,40 @@
 ;;; own definition is in the package it defines. Not the package its text
 ;;; was read in, since the system's whole library is read in `QUOKKA`,
 ;;; which would list `car` there and not in `COMMON-LISP`. A person's
-;;; method on one of the system's generic functions, `print-object` or
-;;; `viewer-input`, is the exception (#334): it belongs with the program
-;;; it was written for, in the package its text was read in, and would
-;;; otherwise be missing from that package's text. Nil for a package's
-;;; definition whose package is gone.
+;;; method for a function that is not theirs, `print-object` or another
+;;; library's, is the exception (#334, #345): it belongs with the program it
+;;; was written for, whose classes it names, in the package its text was read
+;;; in, and would otherwise be missing from that program's text. So does
+;;; every method written in a package of a system, since the function's
+;;; package may be loaded before those classes are there (#329); one
+;;; redefined from elsewhere stays where it was (`%written-package`). Nil for
+;;; a package's definition whose package is gone.
 (defun %definition-home (definition)
   (let ((name (definition-name definition)))
     (case (definition-kind definition)
       (:package (find-package name))
       ((:method :presentation-method)
-       (let ((home (%name-home (car name))))
-         (if (and home (plusp (definition-number definition))
-                  (or (%system-package-p home)
-                      (%same-system-p home (definition-package definition))))
-             (or (definition-package definition) home)
+       (let ((home (%name-home (car name)))
+             (written (%written-package definition)))
+         (if (and home written (plusp (definition-number definition))
+                  (or (%system-package-p home) (package-system written)))
+             written
              home)))
       (t (or (%name-home name) (definition-package definition))))))
 
-;;; Are PACKAGE and OTHER in one system? A method one of its packages has
-;;; for a generic function of another belongs with the code it was written
-;;; with, whose classes it names, and not with the function's package, which
-;;; may be loaded before those classes are there (#329).
-(defun %same-system-p (package other)
-  (let ((system (package-system package)))
-    (and system other (eq system (package-system other)))))
+;;; The package DEFINITION was written in: its text's, but once it was
+;;; written in a package of a system it is that system's, and a version typed
+;;; in `CL-USER`, or in another system's package, does not take it away.
+(defun %written-package (definition)
+  (let ((versions (cons definition (definition-versions definition)))
+        (system nil))
+    (flet ((system-of (version)
+             (and (plusp (definition-number version)) (definition-package version)
+                  (package-system (definition-package version)))))
+      ;; The newest is first, so this ends with the oldest that has one.
+      (dolist (version versions) (setq system (or (system-of version) system)))
+      (definition-package (or (and system (find system versions :key #'system-of))
+                              definition)))))
 
 (defun %name-home (name)
   (cond ((symbolp name) (symbol-package name))

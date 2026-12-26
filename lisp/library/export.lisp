@@ -866,9 +866,8 @@
 ;;; PACKAGE's text, with every definition of it: one that has no text of
 ;;; its own, made by a macro or inside another form, is written from its
 ;;; form. A package made without a `defpackage` gets one.
-(defun %package-file-text (package)
-  (let* ((definitions (%package-text-definitions package t))
-         (text (progn (dolist (definition definitions)
+(defun %package-file-text (package &optional (definitions (%package-text-definitions package t)))
+  (let* ((text (progn (dolist (definition definitions)
                         (unless (%own-text-in-package definition package)
                           (let ((%export-path (list (definition-name definition))))
                             (%check-form-data (definition-form definition)))))
