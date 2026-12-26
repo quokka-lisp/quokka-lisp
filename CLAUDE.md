@@ -4,12 +4,18 @@ Quokka is a modern Lisp-machine-style environment: a small Rust VM running a Com
 
 ## Where we are
 
-Phases 0 to 6 are complete; each gate is a standing test. Phase 6's gate
-was met on 3 Dec 2026: the Rolodex tutorial runs as written and survives a
-reload (`scripts/smoke-wasm.mjs`, `the_rolodex_survives_a_reload`). **Phase
-7 · Frames, keys, images and sound is next** (no tracking issue yet). Its
-gate: *Quokka Hop (`docs/tutorials/quokka-hop.md`) at 60 frames a second*;
-the tutorial's header says what of it is built.
+Phases 0 to 7 are complete; each gate is a standing test. Phase 7, the
+environment, met its gate on 26 Dec 2026: the Tower of Hanoi and the Rolodex
+tutorials are followed in full, from their own text
+(`scripts/smoke-wasm.mjs`, `scripts/tutorials.mjs`). **Phase 8 · Frames,
+keys, images and sound is next** (#346, planned and not begun). Its gate:
+*Quokka Hop (`docs/tutorials/quokka-hop.md`) at 60 frames a second*; the
+tutorial's header says what of it is built. The two phases changed places on
+4 Dec 2026 (#323), so text from before then has their numbers the other way
+round.
+
+**Work is paused** (Carsten, 26 Dec 2026). Do not start phase 8 until told
+that work resumes; then begin at step A of #346.
 
 | Phase | Gate | Tracking |
 | --- | --- | --- |
@@ -20,8 +26,8 @@ the tutorial's header says what of it is built.
 | 4 · Renderer and live text | edit and evaluate a form in the browser | #134 |
 | 5 · Presentations and commands | the Tower of Hanoi tutorial runs as written; a reload keeps the listener | #199 |
 | 6 · Tables, fields and stores | the Rolodex tutorial runs as written and survives a reload | #297 |
-| 7 · Frames, keys, images and sound | Quokka Hop at 60 frames a second | |
-| 8 · The environment | daily work on the system happens inside the system | |
+| 7 · The environment | the Tower of Hanoi and the Rolodex tutorials run as written, in full | #333 |
+| 8 · Frames, keys, images and sound | Quokka Hop at 60 frames a second | #346 |
 
 **The review after phase 5 is #211** (2 Dec 2026; 85 issues, #212 to #296).
 Its thirteen decisions were taken the same day and are recorded on their
@@ -40,7 +46,7 @@ winding down), #265 (a background debugger says one line before it waits),
   told inside it.
 
 Two numbers that are asserted in tests and change with the library: a warm
-rebuild reports `(:FORMS 3390 :REPLACED 2408)` (`differential.rs`), and the
+rebuild reports `(:FORMS 3989 :REPLACED 2823)` (`differential.rs`), and the
 image format is 14.
 
 **Where the history is.** This file holds what is standing. How each step
@@ -151,7 +157,7 @@ find out why** (dumps in `target/fixpoint/`).
   rebuild replaces the generic functions.
 - **A list of methods kept for a check must be found with `find-method`
   right after the `defmethod`s, never copied from the generic function.**
-- **A rebuild's step budget is 200 times a form's.** A `BudgetExhausted`
+- **A rebuild's step budget is 400 times a form's.** A `BudgetExhausted`
   rebuild that finishes in normal time with more budget is not a loop.
 - A new library form changes the rebuild's report; update the assertion.
 
@@ -249,7 +255,8 @@ find out why** (dumps in `target/fixpoint/`).
 - The console is the main process's; a background thread's read waits in
   `%await-console`.
 - A world reads only under the directory it was started in, `--root DIR` or
-  `--allow-read PATH` (`permitted` in `crates/quokka/src/host.rs`).
+  `--allow-read PATH` (`permitted` in `crates/quokka/src/host.rs`), and
+  writes only under `--allow-write DIR`, which also grants reading there.
 
 ### CLOS, and code that runs on every call
 
@@ -312,9 +319,10 @@ find out why** (dumps in `target/fixpoint/`).
   never by sending the whole text.
 - Help while you type finds a name with `find-symbol`, **never `intern`**.
 - **A new readtable mutator must set `%readtable-changes`.**
-- `scripts/smoke-wasm.mjs` types `tests/tutorials/tower-of-hanoi.lisp` and
-  `tests/tutorials/rolodex.lisp` split at blank lines: one blank line
-  between forms there, none inside one.
+- `scripts/smoke-wasm.mjs` follows `docs/tutorials/tower-of-hanoi.md` and
+  `docs/tutorials/rolodex.md` from their own text (`scripts/tutorials.mjs`),
+  so an answer printed there is asserted: change the system and the tutorial
+  together.
 - **A replayed listener form runs while the main process waits for it and
   runs only what the form posts** (`%replay-listener-form`): a form that
   waits for the command loop (`open-layout`, `call-in-command-loop`) was a
@@ -569,6 +577,7 @@ if ./scripts/check.sh > /tmp/check.log 2>&1; then echo ok; else tail -40 /tmp/ch
 | Test under WASI | `CARGO_TARGET_WASM32_WASIP1_RUNNER="wasmtime --dir=. --dir=$PWD" cargo test -p quokka-vm -p quokka-bootstrap --target wasm32-wasip1` |
 | Browser bundle | `wasm-pack build crates/quokka-wasm --target web --out-dir www/pkg` |
 | A world for the browser | `cargo run --release -p quokka -- build crates/quokka-wasm/www/world.qi` — the page fetches it; the browser carries no interpreter (#84) |
+| The world an exported page starts from | `cargo run --release -p quokka -- build --application crates/quokka-wasm/www/application.qi` — a world without the environment (#329) |
 | Serve the environment | `python3 -m http.server -d crates/quokka-wasm/www 8080` — `/` is the environment (phase 4), `/console.html` the dev console; the built-in browser's preview config in `.claude/launch.json` serves with caching off |
 | The environment, one command | `scripts/environment.sh [--no-build] [PORT]` — builds the world and the bundle, serves them uncached (port 8080), opens the page |
 | Format and lint | `cargo fmt --all` · `cargo clippy --workspace --all-targets -- -D warnings` |
