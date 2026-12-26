@@ -267,11 +267,11 @@ answer to it. The rest is `lisp/library/file-sync.lisp`.
 
 Reading is slow. The Lisp reader is written in Lisp and takes about
 20 microseconds for each character, and a commit reads every file of the
-system once, as it is about to be, to be sure that it reads. For a package of three hundred functions, 68
-kilobytes, that is a second and a half, many times what a form is allowed
-before the terminal gives it up. A plain commit of the same package runs into
-that limit too. A world with a system of any size is started with
-`quokka --budget 0`, which takes the limit away.
+system once, as it is about to be, to be sure that it reads. For a package of
+three hundred functions, 68 kilobytes, that is a second and a half, many
+times what a form is allowed before the terminal gives it up. A plain commit
+of the same package runs into that limit too. A world with a system of any
+size is started with `quokka --budget 0`, which takes the limit away.
 
 The world keeps the text of each file twice, once as its base and once in the
 definitions themselves. For a program of a few hundred kilobytes that is not

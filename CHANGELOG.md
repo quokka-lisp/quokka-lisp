@@ -116,6 +116,11 @@ corrected; a list or a symbol dragged into a Lisp editor is written there
 with a quote; and the inspector shows a number as itself and its class
 ([#274](https://github.com/quokka-lisp/quokka-lisp/issues/274)).
 
+- **An exported page keeps its user's data**
+  ([#344](https://github.com/quokka-lisp/quokka-lisp/issues/344)). The
+  objects in the program's journalled stores stay in the browser, and a newer
+  version of the page finds them. A second tab takes over from the first,
+  which says so, and what a version cannot read is left for one that can.
 - **A system's home on the disk**
   ([#330](https://github.com/quokka-lisp/quokka-lisp/issues/330)). In the
   terminal, `set-system-home` names a directory, a commit writes the packages

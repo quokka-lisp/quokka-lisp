@@ -304,7 +304,7 @@ const newWorld = () => new Quokka(new Uint8Array(readFileSync(new URL("world.qi"
 // The world a page exported as FILES of SYSTEM opens with, someone at it.
 async function exported([, , system, , ...files]) {
   const image = new Uint8Array(readFileSync(new URL("application.qi", www)));
-  return new Person(new Quokka(await installed(Quokka, image, system, files, async () => {})),
+  return new Person(new Quokka((await installed(Quokka, image, system, files, async () => {})).world),
                     `${system}.html`);
 }
 {

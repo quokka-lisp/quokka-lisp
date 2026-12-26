@@ -1546,6 +1546,9 @@
 ;;; as the loop starts (`history.lisp`); and showing an object in the
 ;;; inspector (`inspector.lisp`).
 (defvar %loop-start-function nil)
+;;; What to do before that, when there may be no surface yet: an exported
+;;; application takes up the data the page kept (`kept-data.lisp`, #344).
+(defvar %before-surface-function nil)
 (defvar %uncommitted-function nil)
 (defvar %inspect-function nil)
 
@@ -1669,6 +1672,7 @@
 
 (defun %run-environment (ignored)
   (declare (ignore ignored))
+  (when %before-surface-function (funcall %before-surface-function))
   (unless *surface*
     (setq *surface* (and *environment-surface* (funcall *environment-surface*))))
   ;; What the journals hold that the snapshot does not (#209).

@@ -342,8 +342,10 @@ system as files that another world can load, chapter 140 puts one into
 a web page that runs by itself, and chapter 141 gives the debugger a tile,
 in which a failed call is mended and made again. Chapter 142 meets the
 phase's gate: the Tower of Hanoi and the Rolodex tutorials, followed from
-their own text to the end, and chapter 143 keeps a system's packages as
-files on the disk, in step with the world in both directions.
+their own text to the end, chapter 143 keeps a system's packages as files on
+the disk, in step with the world in both directions, and chapter 144 has an
+exported page keep its user's data from one version of the program to the
+next.
 
 The last chapter, *The environment, on paper*, is the design of what a
 person sees and uses once the phases are done, written before phase 4
@@ -496,6 +498,7 @@ Each chapter answers one question.
 | 141 | [The debugger in a tile](part-15-environment/141-the-debugger-in-a-tile.md) | How do you mend a failed call with the mouse, and have a reload do it again, when the debugger runs in another thread than the screen? |
 | 142 | [Two tutorials, followed to the end](part-15-environment/142-two-tutorials-to-the-end.md) | How do you test a tutorial from its own text, and what does that find that a copy of its code does not? |
 | 143 | [A home on the disk](part-15-environment/143-a-home-on-the-disk.md) | A definition was changed in the world and in its file. Which of the two is the new one? |
+| 144 | [What a page remembers](part-15-environment/144-what-a-page-remembers.md) | A program was replaced by a newer version. How does the new one read the data the old one kept? |
 | — | [The environment, on paper](looking-ahead/the-environment-on-paper.md) | What did we decide a person would see and use once phases 4 to 8 are built, and what changes when a program is a live database of definitions instead of a pile of files? |
 
 Chapters 3 and 4 come before 5 and 6 because of the contracts-first rule: 3

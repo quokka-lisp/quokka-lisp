@@ -237,9 +237,11 @@ export class Model {
       case "uncommitted":
       case "export-page":
       case "application-stopped":
+      case "kept":
         // Save points, and how many definitions are not committed (#328):
         // the page that keeps the world keeps them. A system to make a web
-        // page of, and an exported application that an error ended (#329):
+        // page of, and an exported application that an error ended (#329)
+        // or that has something to say about the data the page keeps (#344):
         // the page around the world sees to both. The model hands them
         // to its view, which hands them to the page's `host`; a page with
         // none, a test's, skips them.

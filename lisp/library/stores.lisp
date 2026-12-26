@@ -70,7 +70,11 @@
 ;;; CONTENTS are the objects it starts with, oldest first. They are part of
 ;;; making the store, as a list's elements are of `list`: not a change, so
 ;;; neither journalled nor undone.
-(defun make-store (&key journalled private name (undo-limit 100) contents)
+;;; NUMBERS are their numbers in it, rising, when those are not 1, 2 and so
+;;; on: an export writes them, so that an object keeps its number when one
+;;; before it was removed, and what the user of an exported page changed is
+;;; still that object's in the next version (`kept-data.lisp`, #344).
+(defun make-store (&key journalled private name (undo-limit 100) contents numbers)
   (unless (and (integerp undo-limit) (>= undo-limit 0))
     (error "make-store's :undo-limit is a count of transactions, not ~S" undo-limit))
   (let ((store (%make-store :id (setq %store-count (+ %store-count 1))
@@ -78,7 +82,7 @@
                             :undo-limit undo-limit)))
     (dolist (object contents)
       (%check-storable store object)
-      (%remember-object store object (store-next-number store)))
+      (%remember-object store object (max (or (pop numbers) 0) (store-next-number store))))
     (setf (gethash (store-id store) %stores) store)
     store))
 
@@ -257,13 +261,15 @@
 ;;; The store says it is undoing until the end, so an undo cut short leaves
 ;;; it damaged, as a transaction's does (#217).
 (defun %undo-newest (store)
-  (let ((undoing (%make-transaction store)))
+  (let ((undoing (%make-transaction store))
+        (log (car (store-history store))))
     (setf (transaction-state undoing) :undoing
           (store-transaction store) undoing)
-    (%undo-log store (car (store-history store)))
+    (%undo-log store log)
     (setf (store-history store) (cdr (store-history store)))
     (when (and (store-journalled store) (not %replaying))
-      (funcall %journal-data (%journal-text (list :undo (store-id store)))))
+      (funcall %journal-data (%journal-text (list :undo (store-id store))))
+      (when %store-changed-function (funcall %store-changed-function store log)))
     (setf (store-transaction store) nil)))
 
 (defun %restore-slot (object name old)
@@ -539,7 +545,26 @@
                ,@(and (store-journalled store) '(:journalled t))
                ,@(and (store-private store) '(:private t))
                ,@(and (/= (store-undo-limit store) 100) `(:undo-limit ,(store-undo-limit store)))
-               ,@(and (store-contents store) `(:contents ',(store-items store)))))
+               ,@(and (store-contents store) `(:contents ',(store-items store)))
+               ,@(%store-numbers-option store)))
+
+;;; `(:numbers '(1 3))`, when they are not what `make-store` would give. The
+;;; objects a person made in an open page have numbers of another range, and
+;;; in a program made from that page they are the program's: they follow the
+;;; others. (Opened in the browser they were made in, that program has them
+;;; twice, once its own and once from what the browser kept.)
+(defun %store-numbers-option (store)
+  (let* ((last 0)
+         (numbers (mapcar (lambda (object)
+                            (let ((number (gethash object (store-numbers store))))
+                              (setq last (if (and (> number last) (< number %first-kept-number))
+                                             number
+                                             (+ last 1)))))
+                          (store-items store)))
+         (next 0))
+    (if (every (lambda (number) (= number (setq next (+ next 1)))) numbers)
+        nil
+        `(:numbers ',numbers))))
 
 ;;; ------------------------------------------------------------------------
 ;;; The data journal
@@ -568,13 +593,74 @@
 (defvar %data-journal nil)
 (defvar %journal-data #'(lambda (text) (push text %data-journal)))
 
+;;; Called with a journalled store and the log of a transaction on it that
+;;; ended, or was undone; or nil. An exported application keeps its data by
+;;; it (`kept-data.lisp`, #344).
+(defvar %store-changed-function nil)
+
+;;; How a stored object in a value names its store: by its number, which is
+;;; this world's, or, while `%naming-by-key` is true, by its key in
+;;; `%store-keys`, a string that another version of the program's world knows
+;;; it by as well.
+(defvar %store-keys nil)
+(defvar %naming-by-key nil)
+
+(defun %store-reference (store)
+  (if %naming-by-key
+      (or (car (rassoc store %store-keys :test #'eq))
+          (error "~S is not a store that is kept" store))
+      (store-id store)))
+
+(defun %referred-store (reference)
+  (if %naming-by-key
+      (cdr (assoc reference %store-keys :test #'equal))
+      (gethash reference %stores)))
+
+;;; Among kept data, a **place** is `(key . number)`. The places whose object
+;;; was removed, each with true, or with the reference to the place the
+;;; object was moved to; the places whose row could not be read; and the place
+;;; each object had in the store it left last. An object that is in no store is
+;;; written as a reference to that place, or as `(:stored nil 0)`. A reference
+;;; to a removed object is read as nil, and so is one to an object that the
+;;; program's files no longer make (`%journal-object`).
+(defvar %removed-objects (make-hash-table :test 'equal))
+(defvar %unread-places (make-hash-table :test 'equal))
+(defvar %left-places (make-hash-table :test 'eq))
+
+;;; REFERENCE, or the one to where its object was moved. The places a row
+;;; names come from the host's storage, so they may lead in a circle.
+(defun %followed-reference (reference)
+  (do ((at reference (gethash (cons (second at) (third at)) %removed-objects))
+       (last reference at)
+       (steps 0 (+ steps 1)))
+      ((or (not (consp at)) (> steps (hash-table-count %removed-objects))) last)))
+
+(defun %removed-reference-p (value)
+  (and %naming-by-key (consp value) (eq (car value) :stored)
+       (let* ((reference (%followed-reference value))
+              (key (second reference))
+              (number (third reference))
+              (store (%referred-store key)))
+         (or (null key)
+             (gethash (cons key number) %removed-objects)
+             (and store (< number %first-kept-number)
+                  (null (gethash number (store-objects store)))
+                  (null (gethash (cons key number) %unread-places)))))))
+
+;;; Is VALUE a list of stored objects and of nothing else?
+(defun %references-p (value)
+  (and (consp value) (%proper-list-p value)
+       (every (lambda (part) (and (consp part) (eq (car part) :stored))) value)))
+
 (defun %journal-transaction (transaction)
   (let ((store (transaction-store transaction)))
     (when (and (store-journalled store) (not %replaying))
       (let ((changes (%transaction-changes store (reverse (transaction-log transaction)))))
         (when changes
           (funcall %journal-data
-                   (%journal-text (list* :transaction (store-id store) changes))))))))
+                   (%journal-text (list* :transaction (store-id store) changes)))
+          (when %store-changed-function
+            (funcall %store-changed-function store (transaction-log transaction))))))))
 
 ;;; The journal's changes for LOG, oldest first. A slot's change is written
 ;;; where it was first written, with the value it has now, or, when the
@@ -668,8 +754,12 @@
              (simple-bit-vector-p value))
          value)
         ((object-store value)
-         (list :stored (store-id (object-store value))
+         (list :stored (%store-reference (object-store value))
                (gethash value (store-numbers (object-store value)))))
+        ;; Once in a store that is kept, and removed from it.
+        ((and %naming-by-key (typep (class-of value) 'stored-class))
+         (let ((place (gethash value %left-places)))
+           (if place (list :stored (car place) (cdr place)) (list :stored nil 0))))
         ((arrayp value)
          (error "~S cannot be written to the journal: of arrays, only a string, a simple bit vector and a simple vector can"
                 value))
@@ -788,14 +878,29 @@
 ;;; and a cons the journal tagged `:quote` with the tag taken off
 ;;; (`%journal-value`). `%check-entry` has made sure that every stored
 ;;; object is there. A journal written before #228 has no `:quote`.
+;;; Among kept data a reference may be to an object that was removed. It is
+;;; nil, except in a list of stored objects and nothing else, a hand of cards,
+;;; which has one fewer. In any other list the object's position may mean
+;;; something, `(:owner card :count 3)`, so it is kept.
 (defun %journal-object (value)
-  (cond ((and (consp value) (eq (car value) :stored))
-         (gethash (third value) (store-objects (gethash (second value) %stores))))
+  (cond ((%removed-reference-p value) nil)
+        ((and (consp value) (eq (car value) :stored))
+         (let ((reference (if %naming-by-key (%followed-reference value) value)))
+           (gethash (third reference) (store-objects (%referred-store (second reference))))))
         ((and (consp value) (eq (car value) :quote) (consp (cdr value)))
-         (cons (cadr value) (%journal-object (cddr value))))
-        ((consp value) (cons (%journal-object (car value)) (%journal-object (cdr value))))
+         (cons (cadr value) (%journal-rest (cddr value))))
+        ((and %naming-by-key (%references-p value))
+         (mapcar #'%journal-object (remove-if #'%removed-reference-p value)))
+        ((consp value) (cons (%journal-object (car value)) (%journal-rest (cdr value))))
         ((simple-vector-p value) (map 'vector #'%journal-object value))
         (t value)))
+
+;;; What follows an element of a list: more of the same list, or, after a
+;;; dot, a stored object, or the elements after a tag.
+(defun %journal-rest (rest)
+  (if (and (consp rest) (not (eq (car rest) :stored)) (not (eq (car rest) :quote)))
+      (cons (%journal-object (car rest)) (%journal-rest (cdr rest)))
+      (%journal-object rest)))
 
 ;;; Check ENTRY whole and answer its store, or signal an error before
 ;;; anything is changed: every change of a kind replay knows, every object
@@ -851,9 +956,11 @@
             (t (error "not a change: ~S" change))))))))
 
 (defun %check-journal-value (value store added)
-  (cond ((and (consp value) (eq (car value) :stored))
-         (let ((other (gethash (second value) %stores)))
-           (unless (or (and other (gethash (third value) (store-objects other)))
+  (cond ((%removed-reference-p value) nil)
+        ((and (consp value) (eq (car value) :stored))
+         (let* ((reference (if %naming-by-key (%followed-reference value) value))
+                (other (%referred-store (second reference))))
+           (unless (or (and other (gethash (third reference) (store-objects other)))
                        (and (eq other store) (assoc (third value) added)))
              (error "the journal refers to object ~S of store ~S, which this world does not have"
                     (third value) (second value)))))

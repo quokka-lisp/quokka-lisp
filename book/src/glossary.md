@@ -21,6 +21,9 @@ design and carries over exactly. ([26](part-3-compiling/26-where-is-the-variable
 <a id="adjustable-array"></a>
 **Adjustable array.** An array that `adjust-array` can resize while it stays the same object, so every reference to it sees the new size. In Quokka its header gets new data. ([55](part-6-self-hosting/55-arrays.md))
 
+<a id="after-image"></a>
+**After-image.** What a changed thing looks like after the change, written down in place of the change itself. A log of after-images can be applied by a program that does not know how the change was made. Quokka's exported pages keep one for each object in a store. ([144](part-15-environment/144-what-a-page-remembers.md))
+
 <a id="allocation"></a>
 **Allocation.** Setting aside space in the [heap](#heap) for a new value. In
 Quokka it is a *bump*: take the next free words and move the mark along. No
@@ -439,6 +442,9 @@ also counts down a step budget, so it can stop between instructions (rule 4).
 
 <a id="file-host"></a>
 **File host.** A kind of storage a file can be on, named by the host part of a pathname: Quokka's design has the image host, files in the world's heap; the browser host; the local host, the native machine's disk; and remote hosts. Only the image host is built. ([128](part-14-tables/128-files.md))
+
+<a id="fencing-token"></a>
+**Fencing token.** A value a writer leaves in the storage when it takes it over, and which every write checks. A writer that was replaced without knowing it finds another's token and is refused. ([144](part-15-environment/144-what-a-page-remembers.md))
 
 <a id="fill-pointer"></a>
 **Fill pointer.** An index into a vector saying how many of its elements are in use: `length` answers it, `vector-push` stores at it and moves it on, and the elements after it stay in the vector unseen. ([55](part-6-self-hosting/55-arrays.md))
@@ -1399,6 +1405,9 @@ uses the low three bits, which are free because heap objects are aligned to
 
 <a id="three-way-merge"></a>
 **Three-way merge.** Bringing together two changed copies of a text with the help of a third, the [base](#base) both came from: what only one side changed is taken, and what both changed differently is a conflict for a person to settle. `diff3` and Git do it by lines, and Quokka by definitions. ([143](part-15-environment/143-a-home-on-the-disk.md))
+
+<a id="tombstone"></a>
+**Tombstone.** A mark left where something was removed, so that a copy or a reference that has not heard of the removal is not mistaken for something new or broken. ([144](part-15-environment/144-what-a-page-remembers.md))
 
 <a id="tier"></a>
 **Tier.** One of the three stages in which Quokka's Common Lisp subset grows, each the minimum needed to unlock a phase. Tier 0 is enough to run the compiler; tier 1 is the self-hosting core, with packages, the reader and printer in Lisp, bignums, floats and arrays; tier 2 is what the environment needs. Most of tier 2 is built: CLOS, conditions and restarts, the debugger, streams a program defines and `loop`. The rest of `format`, the pretty printer and pathnames are still to come. ([34](part-6-self-hosting/34-standing-on-its-own.md), [73](part-7-objects/73-classes.md), [107](part-13-presentations/107-loop.md))

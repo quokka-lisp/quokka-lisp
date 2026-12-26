@@ -613,6 +613,7 @@ them, applied in order.
 | `(:download-files archive (name text)...)` | save the files on the person's computer as one zip archive called ARCHIVE: an exported system (#329) |
 | `(:export-page file system open (name text)...)` | make a web page called FILE of SYSTEM, whose exported files follow, with the environment in it if OPEN, and save it on the person's computer; the page answers with `:page-exported` (#329) |
 | `(:application-stopped message report)` | an exported application had an error nobody handled: show MESSAGE in its place, and offer to restart it or to save REPORT (#329) |
+| `(:kept what count)` | what an exported application has to say about the data its page keeps (#344): WHAT is `:nothing`, the page said it can keep nothing and the application has data to keep; `:not-all`, something entered is not kept; `:unread`, COUNT objects kept by another version cannot be read by this one; or `:interrupted`, they were not read to the end, and the page stops the application |
 | `(:save-point name)` | keep the world as it is now, data and all, as a save point called NAME; the page answers with `:save-points` (#328) |
 | `(:restore-save-point id)` | make save point ID the world and open it again: the page replaces the world, which ends (#328) |
 | `(:forget-save-point id)` | remove save point ID; the page answers with `:save-points` (#328) |

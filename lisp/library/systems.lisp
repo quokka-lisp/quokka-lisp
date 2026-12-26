@@ -11,7 +11,8 @@
 ;;;; what *Start Application* opens.
 ;;;;
 ;;;; `(define-system shop (:packages :shop) (:main-view shop-viewer)
-;;;; (:layout shop-layout) (:documentation "..."))`. Its name is a string
+;;;; (:layout shop-layout) (:documentation "..."))`, and an
+;;;; `(:application-id "...")` for a page's data. Its name is a string
 ;;;; in lower case, as ASDF's `coerce-name` makes one, so `shop`, `:shop`
 ;;;; and "SHOP" are one system. A `define-system` is a definition the world
 ;;;; records, of the kind `:system`, listed in the package it was read in.
@@ -27,6 +28,9 @@
    (main-view :initform nil :accessor system-main-view)
    (layout :initform nil :accessor system-layout)
    (documentation :initform nil :accessor %system-documentation)
+   ;; What a browser keeps an exported page's data under, or nil for the
+   ;; system's name (`kept-data.lisp`, #344).
+   (application-id :initform nil :accessor %system-application-id)
    ;; Its commits, the newest first (`history.lisp`, #328). Kept when
    ;; the system is defined again, as every other slot is not: a commit
    ;; is history, not an option of the `define-system`.
@@ -98,7 +102,7 @@
 
 (defun %define-system (name clauses)
   (let ((name (%coerce-system-name name))
-        (packages nil) (main-view nil) (layout nil) (documentation nil))
+        (packages nil) (main-view nil) (layout nil) (documentation nil) (application-id nil))
     (dolist (clause clauses)
       (unless (and (consp clause) (listp (cdr clause)))
         (error "~S is not a clause of define-system." clause))
@@ -109,7 +113,11 @@
         (:main-view (setq main-view (%system-clause-value clause #'symbolp "a viewer class's name")))
         (:layout (setq layout (%system-clause-value clause #'symbolp "a layout's name")))
         (:documentation (setq documentation (%system-clause-value clause #'stringp "a string")))
-        (t (error "~S is not a clause of define-system: the clauses are :packages, :main-view, :layout and :documentation."
+        (:application-id
+         (setq application-id
+               (%system-clause-value clause (lambda (id) (and (stringp id) (string/= id "")))
+                                     "a string that is not empty")))
+        (t (error "~S is not a clause of define-system: the clauses are :packages, :main-view, :layout, :application-id and :documentation."
                   (car clause)))))
     ;; A package belongs to one system. Naming one another system has is
     ;; an error, and continuing moves it: the other system's own
@@ -126,7 +134,8 @@
       (setf (%system-package-names system) packages
             (system-main-view system) main-view
             (system-layout system) layout
-            (%system-documentation system) documentation)
+            (%system-documentation system) documentation
+            (%system-application-id system) application-id)
       (unless (member system %systems)
         (setq %systems (append %systems (list system))))
       (setq %systems-epoch (list :systems))
@@ -235,8 +244,8 @@
 ;;; Whether the surface of `%application` was made to its end.
 (defvar %application-made nil)
 
-;;; How the last `%install-application` ended: `:installed`, or what went
-;;; wrong as a string.
+;;; How the last `%install-application` ended: `(:installed id)`, ID what
+;;; the page keeps its data under, or what went wrong as a string.
 (defvar %installation nil)
 
 ;;; Load FILES, a list of `(name text)` as an export writes them with
@@ -270,7 +279,7 @@
           (setq %application system
                 %application-ground *environment-surface*
                 *environment-surface* '%make-application-surface)
-          :installed))
+          (list :installed (or (%system-application-id system) (system-name system)))))
     (error (condition) (%condition-text condition))))
 
 ;;; The surface a page starts with: the application on a desktop of its own,

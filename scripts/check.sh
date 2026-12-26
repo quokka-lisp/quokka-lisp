@@ -92,6 +92,8 @@ code_checks() {
     node scripts/zip-test.mjs
     say "the tutorials' programs exported as web pages"
     node scripts/export-page-test.mjs
+    say "what an exported application keeps, from one version to the next"
+    node scripts/kept-test.mjs
     say "the page in a headless browser"
     ./scripts/smoke-browser.sh
   else

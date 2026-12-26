@@ -22,6 +22,10 @@
 ;;; left out of what its user is given.
 (setq %recording-definitions nil)
 
+;;; There is no journal here to write a transaction to. Without this it
+;;; would be put in a list, for ever.
+(setq %journal-data (lambda (text) text nil))
+
 ;;; An error nobody handles stops the application. In the environment it is
 ;;; written in the viewer, for the programmer who is sitting there; here it
 ;;; would be a red line in a program that goes on in a state its author never

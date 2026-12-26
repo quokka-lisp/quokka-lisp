@@ -199,5 +199,5 @@ is what a reader sees at that point.
 The pictures in the tutorials are drawn by hand and nothing checks them. *Try
 next* is not followed; we tried two of its exercises once, by hand. The test
 reads the third tutorial, Quokka Hop, not at all, and that is phase 8's gate.
-And an exported Rolodex forgets the cards its user types into it when the
-page is closed (#344).
+The test of the exported Rolodex does not close the page and open it again;
+chapter 144 does, with a program of its own.

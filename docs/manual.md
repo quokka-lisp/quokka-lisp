@@ -408,8 +408,24 @@ world, so nothing else of yours is in it, and none of the environment. It is
 not secret: whoever has the file can take the program apart. An error nobody
 handles stops the program and offers *Restart* and *Save a report*. *Export
 As Open Web Page shop* makes one with the environment in it, for someone who
-wants to change the program. What is done in an exported page is gone when
-it is closed (#344).
+wants to change the program. The page keeps the objects in the program's
+journalled stores in the browser that opens it, and a newer version of the
+page finds them there (#344): the application by the clause
+`(:application-id "org.example.shop")` of its `define-system`, or else the
+system's name, a store by its `:name` or the variable that holds it, so
+change none of these between versions, and make the objects your files put
+in a store in the same order, new ones last and none left out. Only stores
+that are there when the page starts are kept. An object that was removed is
+nil in the slots that still held it, and gone from a list that holds stored
+objects only. In some browsers all pages
+opened from a disk share one storage, so give a page you send to others an
+`:application-id` nobody else will choose, and do not take the storage for a
+secret place. Nothing else is kept, no variable and not the undo history. A
+slot a class has gained gets its initform, one it has lost is kept for a
+version that has it, and an object whose class is gone stays in the browser,
+unread, until a version has the class again. If the program fails on what was kept,
+its page offers *Open without the saved data*. A browser may clear what it
+stores for a page that has not been opened for some time.
 `(open-viewer 'some-viewer)` at the listener
 splits the tile with the focus and shows a new viewer in the other half;
 `docs/tutorials/tower-of-hanoi.md` builds one. A viewer lines up a list with
@@ -462,7 +478,8 @@ is typed and the lines under it are the answer it must give; a line such as
 is a change to its test, and what the prose claims is checked in
 `smoke-wasm.mjs`, between the blocks. `node scripts/export-page-test.mjs` makes
 web pages of both tutorials, plays them through the renderer's model and
-leaves them in `target/pages/` to be opened; and
+leaves them in `target/pages/` to be opened; `node scripts/kept-test.mjs`
+has several versions of a program read each other's data (#344); and
 `scripts/smoke-browser.sh` opens both pages in a headless Chrome and looks
 for the answer in each, and then runs `scripts/smoke-reload.mjs`, which
 opens the environment with storage in real time, types a form, waits for its
@@ -560,7 +577,7 @@ quokka rebuild c2.qi c3.qi
 What to expect today:
 - C1 is 2,410,904 bytes; C2 and C3 are 2,435,744 each. A rebuild takes
   about thirty seconds.
-- Every rebuild reports `(:FORMS 3936 :REPLACED 2785)`, and the numbers
+- Every rebuild reports `(:FORMS 3979 :REPLACED 2813)`, and the numbers
   change with every form added to the library. A rebuild runs as one form
   with four hundred times an ordinary form's step budget (two billion steps;
   sixty times until #125, a hundred until #206, 150 until phase 5's step H,

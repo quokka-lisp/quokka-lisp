@@ -8,7 +8,7 @@
 > a disk with no server behind it.
 
 *Status: done, the second half of step F of phase 7 (#329). What a person
-does in an exported page is not kept when they close it (#344).*
+enters in an exported page is kept by chapter 144.*
 
 ## One file
 
@@ -167,7 +167,7 @@ which browsers can do by themselves since 2023, and written in base 64,
 where three bytes become four letters. The world shrinks from 3.6 MB to
 0.8 and grows again to 1.1.
 
-The scripts gave us more to do. An exported page needs seven of them, and most
+The scripts gave us more to do. An exported page needs eight of them, and most
 begin by importing what it needs from the others. A script in a page opened
 from a disk may not import a file, for the same reason that it may not load
 the machine. They have to become one script. Putting one after the other
@@ -287,12 +287,10 @@ exports it, opens the saved file from the disk and presses a key.
 
 ## What is still missing?
 
-An exported page forgets. Your sister can fill the Rolodex with cards, and
-they are gone when she closes the tab. The environment keeps its worlds in
-storage the browser gives to a site, and a file opened from a disk is not
-quite a site: whether it has storage, and whether another file on the same
-disk can read it, differs between browsers. We have not decided what to do
-about it (#344).
+When this step was finished, an exported page forgot. Your sister could fill
+the Rolodex with cards, and they were gone when she closed the tab. What a
+page should keep, when the next version of the program will have to read it,
+turned out to be a question of its own, and chapter 144 answers it.
 
 An open page cannot make another web page, because it does not contain the
 second world. And a page is made for the version of Quokka it was exported

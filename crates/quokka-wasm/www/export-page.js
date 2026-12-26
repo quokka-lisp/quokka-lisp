@@ -8,11 +8,11 @@
 // HTML file then holds that world, the machine as WebAssembly and the page's
 // own scripts, and needs nothing else: not a server, not the network.
 
-import { print, readAll } from "./sexp.js";
+import { isSym, print, readAll } from "./sexp.js";
 
 // The scripts an exported page runs, each after those it imports.
 export const SCRIPTS = ["sexp.js", "delimiters.js", "zip.js", "renderer.js", "runner.js",
-                        "pkg/quokka_wasm.js", "application.js"];
+                        "kept.js", "pkg/quokka_wasm.js", "application.js"];
 const MACHINE = "pkg/quokka_wasm_bg.wasm";
 
 const nameOf = (path) => path.split("/").pop();
@@ -68,8 +68,8 @@ export async function packed(bytes) {
 }
 
 // The page. STYLE is the environment page's own, so that the application
-// looks as it did there.
-export async function pageOf({ title, open, style, sources, machine, world }) {
+// looks as it did there, and ID what the browser keeps its data under.
+export async function pageOf({ title, id, open, style, sources, machine, world }) {
   const bar = `<div id="bar"><span>${inHtml(title)}</span><span class="space"></span>
       <button type="button" class="stop" title="Stop the running form (Cmd-. or Ctrl-.)">Stop</button>
       <button type="button" class="save" title="Download this world as a file, which Quokka can open">Download</button></div>`;
@@ -78,12 +78,16 @@ export async function pageOf({ title, open, style, sources, machine, world }) {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="application-id" content="${inHtml(id)}" />
     <title>${inHtml(title)}</title>
     <style>${style}
       .stopped { max-width: 560px; margin: 15vh auto; padding: 0 16px; }
       .stopped h1 { font-size: 20px; font-weight: 600; }
       .stopped .message { white-space: pre-wrap; overflow-wrap: anywhere; }
       .stopped .note { color: var(--q-dim); font-size: 12px; }
+      .notice { display: flex; align-items: center; gap: 10px; padding: 6px 12px;
+                border-bottom: 1px solid var(--q-rule); }
+      .notice .text { flex: 1; }
     </style>
   </head>
   <body>
@@ -101,11 +105,11 @@ await modules["application.js"].runApplication();
 }
 
 // Load FILES, an export's, into the new world IMAGE, and answer that world
-// saved, ready to start with SYSTEM's main view. An error says why the
-// program does not load alone. PAUSE is awaited between slices, with how many
-// milliseconds to wait, so that the page this runs in goes on meanwhile. After
-// LIMIT milliseconds the program is taken for one that never ends: the
-// person's Stop reaches their own world and not this one.
+// saved, ready to start with SYSTEM's main view, and the application's id. An
+// error says why the program does not load alone. PAUSE is awaited between
+// slices, with how many milliseconds to wait, so that the page this runs in
+// goes on meanwhile. After LIMIT milliseconds the program is taken for one
+// that never ends: the person's Stop reaches their own world and not this one.
 export async function installed(Quokka, image, system, files, pause, limit = 120_000) {
   const vm = new Quokka(image);
   const started = Date.now();
@@ -131,8 +135,8 @@ export async function installed(Quokka, image, system, files, pause, limit = 120
     const outcome = readAll(answer).pop();
     if (typeof outcome === "string") throw new Error(outcome);
     // Neither installed nor an error it could catch: the machine gave up.
-    if (!outcome || outcome.name !== "installed") throw new Error(said.trim() || "it did not load");
-    return vm.save();
+    if (!isSym(outcome?.[0], "installed")) throw new Error(said.trim() || "it did not load");
+    return { world: vm.save(), id: outcome[1] };
   } finally {
     vm.free();
   }
@@ -151,10 +155,10 @@ export async function exportPage(Quokka, system, open, files) {
     bytes(MACHINE),
     ...SCRIPTS.map(async (path) => (await fetched(path)).text()),
   ]);
-  const world = await installed(Quokka, image, system, files,
-                                (ms) => new Promise((resume) => setTimeout(resume, ms)));
+  const { world, id } = await installed(Quokka, image, system, files,
+                                        (ms) => new Promise((resume) => setTimeout(resume, ms)));
   return pageOf({
-    title: system, open, machine, world,
+    title: system, id, open, machine, world,
     style: document.querySelector("style").textContent,
     sources: SCRIPTS.map((path, i) => [path, texts[i]]),
   });

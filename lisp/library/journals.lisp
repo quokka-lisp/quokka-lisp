@@ -108,18 +108,11 @@
 
 ;;; The entries of the journal of KIND, as `(sequence . payload)`.
 (defun %journal-entries-of (kind)
-  (let ((text (%journal-entries kind))
-        (entries nil))
-    (do ((at 0)) ((>= at (length text)) (nreverse entries))
-      (let* ((colon (position #\: text :start at))
-             (count (and colon (parse-integer text :start at :end colon :junk-allowed t))))
-        (unless (and count (<= (+ colon 1 count) (length text))) (return (nreverse entries)))
-        (let* ((entry (subseq text (+ colon 1) (+ colon 1 count)))
-               (space (position #\Space entry))
-               (sequence (and space (parse-integer entry :end space :junk-allowed t))))
-          (when sequence
-            (push (cons sequence (subseq entry (+ space 1))) entries)))
-        (setq at (+ colon 1 count))))))
+  (mapcan (lambda (entry)
+            (let* ((space (position #\Space entry))
+                   (sequence (and space (parse-integer entry :end space :junk-allowed t))))
+              (and sequence (list (cons sequence (subseq entry (+ space 1)))))))
+          (%host-entries kind)))
 
 ;;; Replay the journals in the order their entries were made, skipping what
 ;;; this world already holds. Called when the environment starts. An entry

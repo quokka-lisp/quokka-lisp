@@ -575,8 +575,9 @@ Rolodex. An export writes your program and not your data: `*cards*` goes as
 its `defvar`, which makes a new store. A variable can be marked to go with
 its value, with `(save-with-value *cards*)`, and even then this store would
 arrive empty, because it is private. Your cards stay with you.
-(The cards they type into it are gone when they close the page; keeping them
-is not built yet, #344.) Someone who has Quokka may want the program's text
+The cards they type into it are kept in their browser, because `*cards*` is a
+journalled store, and if you send them a newer `rolodex.html`, their cards
+are in that one too. Someone who has Quokka may want the program's text
 instead, and this gives them that, as an archive of files:
 
 ```

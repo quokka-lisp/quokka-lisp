@@ -945,6 +945,8 @@
      (:packages ,@(%system-package-names system))
      ,@(and (system-main-view system) `((:main-view ,(system-main-view system))))
      ,@(and (system-layout system) `((:layout ,(system-layout system))))
+     ,@(and (%system-application-id system)
+            `((:application-id ,(%system-application-id system))))
      ,@(and (%system-documentation system) `((:documentation ,(%system-documentation system))))))
 
 ;;; Write SYSTEM as files on the image host, in a folder of its name, and

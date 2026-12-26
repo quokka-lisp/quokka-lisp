@@ -8,9 +8,9 @@
 > version (`define-ink`). Phase 8 builds the rest: `key-name`, key-up when a
 > tile loses the focus, all of `quokka-sound`, `viewer-running-changed`, and
 > images; until then those names are proposals. Systems are built (#327)
-> and so is export (#329), though an exported page does not yet keep a
-> player's keys and times (#344). Editing a slot of the running game in the inspector belongs to no
-> phase yet. The decisions the tutorial led to are in `docs/design.md`,
+> and so is export (#329), and an exported page keeps what is in its
+> journalled stores (#344). Editing a slot of the running game in the
+> inspector belongs to no phase yet. The decisions the tutorial led to are in `docs/design.md`,
 > *Games: frames, keys, sound and images*, and *Sound*. The Tower of Hanoi
 > tutorial introduces viewers, drawing and commands, and the Rolodex
 > tutorial introduces stores; read them first. The Common Lisp is real.

@@ -25,6 +25,7 @@ let failed = false;
 function check(what, ok, shown = "") {
   if (!ok) { failed = true; console.error(`FAILED: ${what}\n${shown}`); }
 }
+const worldOf = async (...given) => (await installed(Quokka, ...given)).world;
 const pause = async (ms) => { if (ms) await new Promise((resume) => setTimeout(resume, ms)); };
 
 // What a form given to VM prints.
@@ -70,7 +71,7 @@ const style = /<style>([\s\S]*?)<\/style>/.exec(text("index.html"))[1];
 const sources = SCRIPTS.map((path) => [path, text(path)]);
 mkdirSync(new URL("../target/pages/", import.meta.url), { recursive: true });
 async function write(file, title, open, world) {
-  const page = await pageOf({ title, open, style, sources, machine, world });
+  const page = await pageOf({ title, id: title, open, style, sources, machine, world });
   writeFileSync(new URL(`../target/pages/${file}`, import.meta.url), page);
   console.log(`target/pages/${file}: ${(page.length / 1048576).toFixed(1)} MB`);
 }
@@ -81,7 +82,7 @@ new Function(`return async () => {${bundle(sources).replace(/import\.meta/g, "({
 // The Tower of Hanoi, locked: the puzzle and its two buttons, and nothing of
 // the environment around them.
 const hanoi = filesOf("tower-of-hanoi", "hanoi", [1, 2, 3, 4, 5, 6, 9]);
-const locked = await installed(Quokka, read("application.qi"), "hanoi", hanoi, pause);
+const locked = await worldOf( read("application.qi"), "hanoi", hanoi, pause);
 let page = opened(locked);
 let shown = page.screen.dump();
 check("the puzzle is all there is", /^== Tower of Hanoi[^\n]*== \{?-?[^\n]*Back[^\n]*Forward[^\n]*\n/.test(shown), shown);
@@ -91,7 +92,7 @@ check("a key plays it", moved !== shown, moved);
 await write("hanoi.html", "hanoi", false, locked);
 
 // Open: the same, on a desktop of its own in the whole environment.
-const openWorld = await installed(Quokka, read("world.qi"), "hanoi", hanoi, pause);
+const openWorld = await worldOf( read("world.qi"), "hanoi", hanoi, pause);
 page = opened(openWorld);
 shown = page.screen.dump();
 check("an open page has the desktops", /Desktop 1/.test(shown) && /Tower of Hanoi/.test(shown), shown);
@@ -102,7 +103,7 @@ await write("hanoi-open.html", "hanoi", true, openWorld);
 const rolodex = filesOf("rolodex", "rolodex", [1, 2, 3, 4, 5, 6, 7, 8],
   '(store-add *cards* (make-instance (quote card) :name "John McCarthy")) (save-with-value *cards*)');
 check("the cards' store goes with its value", rolodex.some(([name]) => name === "rolodex/values.lisp"));
-const cards = await installed(Quokka, read("application.qi"), "rolodex", rolodex, pause);
+const cards = await worldOf( read("application.qi"), "rolodex", rolodex, pause);
 page = opened(cards);
 check("an empty Rolodex", /Rolodex/.test(page.screen.dump()) && !/McCarthy/.test(page.screen.dump()),
       page.screen.dump());
@@ -119,14 +120,14 @@ const small = (body) => [
 (define-system :small (:packages :small) (:main-view small-viewer))
 ${body}`],
 ];
-const refused = await installed(Quokka, read("application.qi"), "small",
+const refused = await worldOf( read("application.qi"), "small",
                                 small("(borrowed-from-scratch 1)"), pause)
   .then(() => "it loaded", (error) => error.message);
 check("what does not load says why", /BORROWED-FROM-SCRATCH/i.test(refused), refused);
 
 // A program may sleep as it loads; one that never ends is given up.
 const loading = (body, limit) =>
-  installed(Quokka, read("application.qi"), "small", small(body), pause, limit)
+  worldOf(read("application.qi"), "small", small(body), pause, limit)
     .then(() => "it loaded", (error) => error.message);
 for (const [body, limit, wanted] of [
   ["(sleep 0.2)", undefined, "it loaded"],
@@ -136,7 +137,7 @@ for (const [body, limit, wanted] of [
   check(`loading ${body}`, outcome === wanted, outcome);
 }
 
-const failing = await installed(Quokka, read("application.qi"), "small", small(
+const failing = await worldOf( read("application.qi"), "small", small(
   '(define-command (fail-now :applies-to small-viewer :keys (#\\f) :bar t) (v) (inner (list v "secret")))' +
   '(defun inner (x) (error "no such card: ~D" (length x)))'), pause);
 page = opened(failing);
@@ -146,7 +147,7 @@ check("an error stops the application", stopped?.[1][0] === "no such card: 2", p
 check("its report names the functions, not what they were given",
       /INNER/.test(stopped?.[1][1]) && !/secret/.test(stopped?.[1][1]), stopped?.[1][1]);
 await write("failing.html", "small", false, failing);
-const thread = await installed(Quokka, read("application.qi"), "small", small(
+const thread = await worldOf( read("application.qi"), "small", small(
   '(defmethod viewer-restarted ((v small-viewer))' +
   ' (quokka-thread:make-thread (lambda () (error "gone")) :name "worker"))'), pause);
 page = opened(thread);
@@ -163,7 +164,7 @@ for (const [body, wanted] of [
   ["(let ((l nil)) (loop (push v l)))", /^out of heap/],
   ["(deep v)", /probably because it ran out of memory/],
 ]) {
-  const full = await installed(Quokka, read("application.qi"), "small", small(
+  const full = await worldOf( read("application.qi"), "small", small(
     `(define-command (fill-up :applies-to small-viewer :keys (#\\f) :bar t) (v) ${body})` +
     "(defun deep (x) (cons x (deep x)))"), pause);
   page = opened(full);
@@ -172,11 +173,11 @@ for (const [body, wanted] of [
     what === "application-stopped" && wanted.test(args[0])), JSON.stringify(page.said));
 }
 
-const described = await installed(Quokka, read("application.qi"), "small",
+const described = await worldOf( read("application.qi"), "small",
                                   small("(inspect 7)"), pause).then(() => "it loaded", (e) => e.message);
 check("inspect is there", described === "it loaded", described);
 
-const unstarted = await installed(Quokka, read("application.qi"), "small", small(
+const unstarted = await worldOf( read("application.qi"), "small", small(
   '(defmethod initialize-instance :after ((v small-viewer) &key) (error "no good"))'), pause);
 page = opened(unstarted);
 check("a start that fails ends", !page.vm.busy() && /no good/.test(page.vm.take_output()), page.screen.dump());
@@ -184,12 +185,32 @@ await write("unstarted.html", "small", false, unstarted);
 // The same when the heap fills as it starts; by a recursion, no handler runs,
 // and the next start finds a surface half made.
 for (const body of ["(make-array 100000000000)", "(deep 1)"]) {
-  const world = await installed(Quokka, read("application.qi"), "small", small(
+  const world = await worldOf( read("application.qi"), "small", small(
     `(defun deep (x) (cons x (deep x)))
      (defmethod initialize-instance :after ((v small-viewer) &key) ${body})`), pause);
   page = opened(world);
   const stopped = page.said.some(([what]) => what === "application-stopped");
   check(`a start that fills the heap by ${body} ends`, stopped || !page.vm.busy(), page.screen.dump());
+}
+
+// Pages of an application that keeps what is entered (#344), for a real
+// browser: a version, a newer one, and one that cannot start on the data.
+for (const [file, version, check] of [["cards-1.html", 1, ""], ["cards-2.html", 2, ""],
+  ["cards-failing.html", 3, '(when (store-items *cards*) (error "too many cards"))']]) {
+  const world = await worldOf(read("application.qi"), "cards", [
+    ["cards/system.lisp", '(defpackage :cards (:use :common-lisp :quokka-ui :quokka-stores)) (load "cards/cards.lisp")'],
+    ["cards/cards.lisp", `(in-package :cards)
+(defclass card () ((name :initarg :name :accessor name)) (:metaclass stored-class))
+(defvar *cards* (make-store :journalled t :private t))
+(define-viewer card-viewer () () (:title "Cards"))
+(defmethod display-viewer ((v card-viewer) stream)
+  ${check}
+  (format stream "cards: ~:[none~;~:*~{~A~^, ~}~] (version ${version})" (mapcar #'name (store-items *cards*))))
+(define-command (add-card :applies-to card-viewer :keys (#\\a) :bar t) (v)
+  (store-add *cards* (make-instance 'card :name (format nil "card ~D" (+ 1 (length (store-items *cards*)))))))
+(define-system :cards (:packages :cards) (:main-view card-viewer))`],
+  ], pause);
+  await write(file, "cards", false, world);
 }
 
 if (failed) process.exit(1);

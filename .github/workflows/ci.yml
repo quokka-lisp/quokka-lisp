@@ -163,6 +163,9 @@ jobs:
       # and opened from the disk by the browser in the next step.
       - name: The tutorials' programs become web pages
         run: node scripts/export-page-test.mjs
+      # What such a page keeps (#344), read by newer versions of a program.
+      - name: An exported application's data outlives its version
+        run: node scripts/kept-test.mjs
       # And the page itself, in the runner's Chrome with no window: it
       # fetches the world, runs a form in slices between which the browser
       # has the thread, and the answer is found in the document.
